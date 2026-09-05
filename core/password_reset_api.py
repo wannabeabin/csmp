@@ -1,0 +1,179 @@
+"""
+密码重置相关 API
+- 用户提交重置申请（无需登录）
+- 管理员查看申请列表、处理申请（重置密码/拒绝）
+"""
+import secrets
+import string
+from django.contrib.auth.models import User
+from django.utils import timezone
+from rest_framework.views import APIView
+from rest_framework import status
+from rest_framework.response import Response
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.exceptions import PermissionDenied
+
+from .models import PasswordResetRequest, UserProfile
+
+
+def _is_admin(user):
+    """检查是否是管理员（超管或有用户管理权限）"""
+    if user.is_superuser:
+        return True
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    return profile.can_manage_users
+
+
+def _generate_temp_password(length=8):
+    """生成随机临时密码"""
+    alphabet = string.ascii_letters + string.digits
+    return ''.join(secrets.choice(alphabet) for _ in range(length))
+
+
+class PasswordResetRequestView(APIView):
+    """提交密码重置申请（无需登录）"""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        username = request.data.get('username')
+        reason = request.data.get('reason', '')
+
+        if not username:
+            return Response(
+                {'error': '请输入用户名'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            user = User.objects.get(username=username)
+        except User.DoesNotExist:
+            # 安全考虑：不提示用户是否存在，直接返回成功
+            return Response({
+                'message': '申请已提交，管理员会尽快处理',
+            })
+
+        # 检查是否有待处理的申请，避免重复提交
+        pending_count = PasswordResetRequest.objects.filter(
+            requester=user,
+            status='pending',
+        ).count()
+        if pending_count >= 3:
+            return Response(
+                {'error': '您已有多条待处理申请，请等待管理员处理'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        PasswordResetRequest.objects.create(
+            requester=user,
+            reason=reason[:500] if reason else '',
+        )
+
+        return Response({
+            'message': '申请已提交，管理员会尽快处理',
+        })
+
+
+class PasswordResetListView(APIView):
+    """管理员查看重置申请列表"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not _is_admin(request.user):
+            raise PermissionDenied('没有权限')
+
+        status_filter = request.query_params.get('status', '')
+        qs = PasswordResetRequest.objects.all()
+
+        if status_filter in ('pending', 'approved', 'rejected'):
+            qs = qs.filter(status=status_filter)
+
+        # 分页
+        try:
+            page = int(request.query_params.get('page', 1))
+            page_size = int(request.query_params.get('page_size', 20))
+        except (ValueError, TypeError):
+            page, page_size = 1, 20
+
+        total = qs.count()
+        start = (page - 1) * page_size
+        end = start + page_size
+        items = qs[start:end]
+
+        result = []
+        for req in items:
+            profile = getattr(req.requester, 'profile', None)
+            real_name = profile.real_name if profile and profile.real_name else ''
+            handled_by_name = ''
+            if req.handled_by:
+                h_profile = getattr(req.handled_by, 'profile', None)
+                handled_by_name = h_profile.real_name if h_profile and h_profile.real_name else req.handled_by.username
+
+            result.append({
+                'id': req.id,
+                'requester_username': req.requester.username,
+                'requester_real_name': real_name,
+                'reason': req.reason,
+                'status': req.status,
+                'status_label': req.get_status_display(),
+                'temp_password': req.temp_password if req.status == 'approved' else None,
+                'handled_by': handled_by_name,
+                'handled_at': req.handled_at.strftime('%Y-%m-%d %H:%M') if req.handled_at else '',
+                'handle_remark': req.handle_remark,
+                'created_at': req.created_at.strftime('%Y-%m-%d %H:%M'),
+            })
+
+        return Response({
+            'count': total,
+            'results': result,
+            'pending_count': PasswordResetRequest.objects.filter(status='pending').count(),
+        })
+
+
+class PasswordResetHandleView(APIView):
+    """管理员处理重置申请：重置密码或拒绝"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not _is_admin(request.user):
+            raise PermissionDenied('没有权限')
+
+        try:
+            req = PasswordResetRequest.objects.get(pk=pk)
+        except PasswordResetRequest.DoesNotExist:
+            return Response({'error': '申请不存在'}, status=status.HTTP_404_NOT_FOUND)
+
+        if req.status != 'pending':
+            return Response({'error': '该申请已处理'}, status=status.HTTP_400_BAD_REQUEST)
+
+        action = request.data.get('action')  # 'approve' or 'reject'
+        remark = request.data.get('remark', '')
+
+        if action == 'approve':
+            # 生成临时密码
+            temp_pwd = _generate_temp_password()
+            req.requester.set_password(temp_pwd)
+            req.requester.save()
+
+            req.status = 'approved'
+            req.temp_password = temp_pwd
+            req.handled_by = request.user
+            req.handled_at = timezone.now()
+            req.handle_remark = remark[:200]
+            req.save()
+
+            return Response({
+                'message': '密码已重置',
+                'temp_password': temp_pwd,
+            })
+
+        elif action == 'reject':
+            req.status = 'rejected'
+            req.handled_by = request.user
+            req.handled_at = timezone.now()
+            req.handle_remark = remark[:200]
+            req.save()
+
+            return Response({'message': '已拒绝该申请'})
+
+        else:
+            return Response({'error': '无效操作'}, status=status.HTTP_400_BAD_REQUEST)

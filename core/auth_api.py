@@ -1,0 +1,163 @@
+"""
+认证相关 API：登录、登出、获取当前用户信息
+"""
+from django.contrib.auth import authenticate, login, logout
+from django.db import IntegrityError
+from rest_framework import status
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.authtoken.models import Token
+
+from .models import UserProfile
+
+
+def get_user_permissions(user):
+    """获取用户权限 — 超级管理员自动拥有全部权限"""
+    if user.is_superuser:
+        return {
+            'can_view_dashboard': True,
+            'can_view_car_contracts': True,
+            'can_edit_car_contracts': True,
+            'can_view_bike_contracts': True,
+            'can_edit_bike_contracts': True,
+            'can_view_car_settlements': True,
+            'can_edit_car_settlements': True,
+            'can_view_bike_settlements': True,
+            'can_edit_bike_settlements': True,
+            'can_view_documents': True,
+            'can_edit_documents': True,
+            'can_view_misc': True,
+            'can_edit_misc': True,
+            'can_import': True,
+            'can_export': True,
+            'can_manage_users': True,
+            'can_view_payback': True,
+        }
+    profile, _ = UserProfile.objects.get_or_create(user=user)
+    return profile.get_permissions()
+
+
+class LoginView(APIView):
+    """登录 — 返回 Token 和用户信息"""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        username = request.data.get('username')
+        password = request.data.get('password')
+
+        if not username or not password:
+            return Response(
+                {'error': '请输入用户名和密码'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        user = authenticate(request, username=username, password=password)
+        if not user:
+            return Response(
+                {'error': '用户名或密码错误'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        if not user.is_active:
+            return Response(
+                {'error': '账号已被禁用'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        # 生成/获取 Token
+        token, _ = Token.objects.get_or_create(user=user)
+
+        # 确保有 profile
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+
+        return Response({
+            'token': token.key,
+            'user': {
+                'id': user.id,
+                'username': user.username,
+                'real_name': profile.real_name or user.username,
+                'email': user.email,
+                'is_staff': user.is_staff,
+                'is_superuser': user.is_superuser,
+            },
+            'permissions': get_user_permissions(user),
+        })
+
+
+class LogoutView(APIView):
+    """登出 — 销毁 Token"""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        try:
+            request.user.auth_token.delete()
+        except Token.DoesNotExist:
+            pass
+        return Response({'message': '登出成功'})
+
+
+class UserInfoView(APIView):
+    """获取当前用户信息和权限"""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+
+        return Response({
+            'user': {
+                'id': user.id,
+                'username': user.username,
+                'real_name': profile.real_name or user.username,
+                'email': user.email,
+                'is_staff': user.is_staff,
+                'is_superuser': user.is_superuser,
+            },
+            'permissions': get_user_permissions(user),
+        })
+
+    def put(self, request):
+        """修改当前用户基本信息（姓名、密码等）"""
+        user = request.user
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+
+        real_name = request.data.get('real_name')
+        email = request.data.get('email')
+        old_password = request.data.get('old_password')
+        new_password = request.data.get('new_password')
+
+        if real_name is not None:
+            profile.real_name = real_name
+        if email is not None:
+            user.email = email
+            user.save()
+
+        # 修改密码
+        if old_password and new_password:
+            if not user.check_password(old_password):
+                return Response(
+                    {'error': '原密码错误'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            user.set_password(new_password)
+            user.save()
+            # 重新生成 token
+            Token.objects.filter(user=user).delete()
+            token = Token.objects.create(user=user)
+            profile.save()
+            return Response({
+                'message': '密码修改成功，请重新登录',
+                'token': token.key,
+            })
+
+        profile.save()
+        return Response({
+            'message': '更新成功',
+            'user': {
+                'id': user.id,
+                'username': user.username,
+                'real_name': profile.real_name or user.username,
+                'email': user.email,
+            },
+        })

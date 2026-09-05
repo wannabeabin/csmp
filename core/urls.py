@@ -1,0 +1,64 @@
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .api_views import (
+    CarContractViewSet,
+    BikeContractViewSet,
+    CarSettlementViewSet,
+    BikeSettlementViewSet,
+    ProjectDocumentViewSet,
+    MiscellaneousRecordViewSet,
+    DashboardViewSet,
+)
+from .auth_api import LoginView, LogoutView, UserInfoView
+from .warning_api import ContractExpiryWarningView
+from .import_export_api import TemplateDownloadView, ImportView, ExportView
+from .user_api import UserViewSet
+from .password_reset_api import (
+    PasswordResetRequestView,
+    PasswordResetListView,
+    PasswordResetHandleView,
+)
+
+router = DefaultRouter()
+
+# 合同管理
+router.register(r'car-contracts', CarContractViewSet, basename='car-contract')
+router.register(r'bike-contracts', BikeContractViewSet, basename='bike-contract')
+
+# 结算管理
+router.register(r'car-settlements', CarSettlementViewSet, basename='car-settlement')
+router.register(r'bike-settlements', BikeSettlementViewSet, basename='bike-settlement')
+
+# 项目文件
+router.register(r'project-documents', ProjectDocumentViewSet, basename='project-document')
+
+# 杂项备查
+router.register(r'misc-records', MiscellaneousRecordViewSet, basename='misc-record')
+
+# 首页看板
+router.register(r'dashboard', DashboardViewSet, basename='dashboard')
+
+# 用户管理
+router.register(r'users', UserViewSet, basename='user')
+
+urlpatterns = [
+    path('', include(router.urls)),
+
+    # 认证
+    path('auth/login/', LoginView.as_view(), name='auth-login'),
+    path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
+    path('auth/userinfo/', UserInfoView.as_view(), name='auth-userinfo'),
+
+    # 合同到期预警
+    path('warning/contract-expiry/', ContractExpiryWarningView.as_view(), name='warning-contract-expiry'),
+
+    # 导入导出
+    path('<str:data_type>/template/', TemplateDownloadView.as_view(), name='template-download'),
+    path('<str:data_type>/import/', ImportView.as_view(), name='data-import'),
+    path('<str:data_type>/export/', ExportView.as_view(), name='data-export'),
+
+    # 密码重置
+    path('password-reset/request/', PasswordResetRequestView.as_view(), name='password-reset-request'),
+    path('password-reset/list/', PasswordResetListView.as_view(), name='password-reset-list'),
+    path('password-reset/<int:pk>/handle/', PasswordResetHandleView.as_view(), name='password-reset-handle'),
+]

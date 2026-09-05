@@ -1,0 +1,214 @@
+<template>
+  <el-container class="layout-container">
+    <!-- 侧边栏 -->
+    <el-aside :width="isCollapse ? '64px' : '220px'" class="sidebar">
+      <div class="logo">
+        <el-icon size="24" color="#fff"><Lightning /></el-icon>
+        <span v-if="!isCollapse" class="logo-text">充电桩管理系统</span>
+      </div>
+      <el-menu
+        :default-active="activeMenu"
+        :collapse="isCollapse"
+        :collapse-transition="false"
+        background-color="#001529"
+        text-color="#b7c0cc"
+        active-text-color="#409eff"
+        router
+      >
+        <template v-for="item in menuList" :key="item.path">
+          <el-menu-item :index="item.path" v-if="hasPerm(item.perm)">
+            <el-icon><component :is="item.icon" /></el-icon>
+            <template #title>{{ item.title }}</template>
+          </el-menu-item>
+        </template>
+      </el-menu>
+    </el-aside>
+
+    <!-- 主区域 -->
+    <el-container>
+      <!-- 顶部 -->
+      <el-header class="header">
+        <div class="header-left">
+          <el-icon class="collapse-btn" @click="isCollapse = !isCollapse">
+            <component :is="isCollapse ? 'Expand' : 'Fold'" />
+          </el-icon>
+          <el-breadcrumb separator="/">
+            <el-breadcrumb-item :to="{ path: '/dashboard' }">首页</el-breadcrumb-item>
+            <el-breadcrumb-item v-if="currentPageTitle">{{ currentPageTitle }}</el-breadcrumb-item>
+          </el-breadcrumb>
+        </div>
+        <div class="header-right">
+          <el-dropdown @command="handleCommand">
+            <span class="user-info">
+              <el-avatar :size="32" style="background: #409eff">
+                {{ userStore.userInfo?.real_name?.charAt(0) || userStore.userInfo?.username?.charAt(0) }}
+              </el-avatar>
+              <span class="username">{{ userStore.userInfo?.real_name || userStore.userInfo?.username }}</span>
+              <el-icon><ArrowDown /></el-icon>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="profile">
+                  <el-icon><Setting /></el-icon>个人设置
+                </el-dropdown-item>
+                <el-dropdown-item command="logout" divided>
+                  <el-icon><SwitchButton /></el-icon>退出登录
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </el-header>
+
+      <!-- 内容区 -->
+      <el-main class="main-content">
+        <router-view v-slot="{ Component }">
+          <transition name="fade" mode="out-in">
+            <component :is="Component" />
+          </transition>
+        </router-view>
+      </el-main>
+    </el-container>
+  </el-container>
+</template>
+
+<script setup>
+import { ref, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useUserStore } from '@/stores/user'
+import { ElMessageBox, ElMessage } from 'element-plus'
+
+const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+
+const isCollapse = ref(false)
+
+const activeMenu = computed(() => route.path)
+
+const currentPageTitle = computed(() => route.meta?.title || '')
+
+// 菜单配置
+const menuList = [
+  { path: '/dashboard', title: '首页看板', icon: 'DataAnalysis', perm: 'can_view_dashboard' },
+  { path: '/car-contracts', title: '汽车合同', icon: 'Van', perm: 'can_view_car_contracts' },
+  { path: '/bike-contracts', title: '单车合同', icon: 'Bicycle', perm: 'can_view_bike_contracts' },
+  { path: '/car-settlements', title: '汽车结算', icon: 'Money', perm: 'can_view_car_settlements' },
+  { path: '/bike-settlements', title: '单车结算', icon: 'Wallet', perm: 'can_view_bike_settlements' },
+  { path: '/documents', title: '项目文件', icon: 'Folder', perm: 'can_view_documents' },
+  { path: '/misc', title: '杂项备查', icon: 'Collection', perm: 'can_view_misc' },
+  { path: '/payback', title: '回本预测', icon: 'TrendCharts', perm: 'can_view_payback' },
+  { path: '/users', title: '用户管理', icon: 'User', perm: 'can_manage_users' },
+]
+
+const hasPerm = (perm) => userStore.hasPerm(perm)
+
+const handleCommand = async (command) => {
+  if (command === 'profile') {
+    router.push('/profile')
+  } else if (command === 'logout') {
+    try {
+      await ElMessageBox.confirm('确定要退出登录吗？', '提示', {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning',
+      })
+      await userStore.logout()
+      ElMessage.success('已退出登录')
+      router.push('/login')
+    } catch (e) {
+      // 取消
+    }
+  }
+}
+</script>
+
+<style scoped>
+.layout-container {
+  height: 100vh;
+}
+
+.sidebar {
+  background: #001529;
+  transition: width 0.2s;
+  overflow: hidden;
+}
+
+.logo {
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  border-bottom: 1px solid #1f2d3d;
+}
+
+.logo-text {
+  white-space: nowrap;
+}
+
+:deep(.el-menu) {
+  border-right: none;
+}
+
+.header {
+  background: #fff;
+  border-bottom: 1px solid #e4e7ed;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 20px;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.collapse-btn {
+  font-size: 20px;
+  cursor: pointer;
+  color: #606266;
+}
+
+.collapse-btn:hover {
+  color: #409eff;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+}
+
+.user-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: #606266;
+}
+
+.username {
+  font-size: 14px;
+}
+
+.main-content {
+  padding: 20px;
+  background: #f0f2f5;
+  overflow-y: auto;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+</style>
