@@ -15,15 +15,41 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
 from django.conf import settings
 from django.conf.urls.static import static
+from django.views.static import serve
+from django.http import HttpResponse
+from pathlib import Path
+import os
+
+
+def serve_frontend(request):
+    """返回前端 index.html，支持 Vue Router 前端路由"""
+    index_path = settings.FRONTEND_DIST / 'index.html'
+    if index_path.exists():
+        return HttpResponse(index_path.read_text(encoding='utf-8'), content_type='text/html')
+    return HttpResponse('前端未构建，请先运行构建命令。', content_type='text/plain', status=503)
+
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/', include('core.urls')),
 ]
 
+# 媒体文件
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
+
+# 前端静态资源（构建后的 JS/CSS）
+frontend_static = settings.FRONTEND_DIST / 'static'
+if frontend_static.exists():
+    urlpatterns += [
+        re_path(r'^static/(?P<path>.*)$', serve, {'document_root': str(frontend_static)}),
+    ]
+
+# 前端 SPA catch-all（所有非 API、非 admin 的路由都返回 index.html）
+urlpatterns += [
+    re_path(r'^(?!api/|admin/|media/|static/).*$', serve_frontend),
+]

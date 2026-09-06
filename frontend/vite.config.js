@@ -10,6 +10,10 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src'),
     },
   },
+  build: {
+    outDir: 'dist',
+    assetsDir: 'static',
+  },
   server: {
     port: 5173,
     host: '0.0.0.0',
