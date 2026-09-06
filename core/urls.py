@@ -12,6 +12,7 @@ from .api_views import (
 from .auth_api import LoginView, LogoutView, UserInfoView
 from .warning_api import ContractExpiryWarningView
 from .import_export_api import TemplateDownloadView, ImportView, ExportView
+from .settlement_sheet_api import SettlementSheetView
 from .user_api import UserViewSet
 from .password_reset_api import (
     PasswordResetRequestView,
@@ -56,6 +57,7 @@ urlpatterns = [
     path('<str:data_type>/template/', TemplateDownloadView.as_view(), name='template-download'),
     path('<str:data_type>/import/', ImportView.as_view(), name='data-import'),
     path('<str:data_type>/export/', ExportView.as_view(), name='data-export'),
+    path('<str:data_type>/settlement-sheet/', SettlementSheetView.as_view(), name='settlement-sheet'),
 
     # 密码重置
     path('password-reset/request/', PasswordResetRequestView.as_view(), name='password-reset-request'),

@@ -65,6 +65,13 @@
           >
             <el-icon><Download /></el-icon>导出
           </el-button>
+          <el-button
+            v-if="canExport"
+            type="warning"
+            @click="sheetDialogVisible = true"
+          >
+            <el-icon><Document /></el-icon>生成结算单
+          </el-button>
         </div>
         <div class="toolbar-right">
           <span style="color: #909399; font-size: 13px">
@@ -276,6 +283,52 @@
         >开始导入</el-button>
       </template>
     </el-dialog>
+
+    <!-- 生成结算单弹窗 -->
+    <el-dialog v-model="sheetDialogVisible" title="生成项目结算单" width="480px">
+      <el-alert
+        title="选择项目和日期范围，系统将自动生成结算单 Excel（每个费用类型一个 Sheet）"
+        type="info"
+        show-icon
+        :closable="false"
+        style="margin-bottom: 16px"
+      />
+      <el-form :model="sheetForm" label-width="100px">
+        <el-form-item label="项目名称" required>
+          <el-select
+            v-model="sheetForm.project_name"
+            filterable
+            placeholder="选择或输入项目名称"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="name in allProjectNames"
+              :key="name"
+              :label="name"
+              :value="name"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="结算周期">
+          <el-date-picker
+            v-model="sheetForm.period_range"
+            type="daterange"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            value-format="YYYY-MM-DD"
+            style="width: 100%"
+          />
+          <div style="font-size: 12px; color: #909399; margin-top: 4px">不选则包含该项目全部结算记录</div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="sheetDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="sheetLoading" @click="handleGenerateSheet">
+          生成并下载
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -290,6 +343,8 @@ import {
   downloadTemplate,
   importData,
   exportData,
+  generateSettlementSheet,
+  getContractList,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -532,8 +587,52 @@ const handleExport = () => {
   ElMessage.success('导出中，请稍候...')
 }
 
+// 生成结算单
+const sheetDialogVisible = ref(false)
+const sheetLoading = ref(false)
+const allProjectNames = ref([])
+const sheetForm = reactive({
+  project_name: '',
+  period_range: [],
+})
+
+const loadAllProjects = async () => {
+  try {
+    const res = await getContractList(props.settlementType, { page_size: 1000 })
+    const names = [...new Set((res.results || []).map((item) => item.project_name))]
+    allProjectNames.value = names
+  } catch (e) {
+    // 失败就用当前列表里的项目名
+    allProjectNames.value = existingProjects.value
+  }
+}
+
+const handleGenerateSheet = async () => {
+  if (!sheetForm.project_name) {
+    ElMessage.warning('请选择项目名称')
+    return
+  }
+  sheetLoading.value = true
+  try {
+    const dataType = `${props.settlementType}-settlements`
+    const params = { project_name: sheetForm.project_name }
+    if (sheetForm.period_range && sheetForm.period_range.length === 2) {
+      params.period_start = sheetForm.period_range[0]
+      params.period_end = sheetForm.period_range[1]
+    }
+    await generateSettlementSheet(dataType, params)
+    ElMessage.success('结算单生成成功')
+    sheetDialogVisible.value = false
+  } catch (e) {
+    ElMessage.error(e.message || '生成失败')
+  } finally {
+    sheetLoading.value = false
+  }
+}
+
 onMounted(() => {
   loadList()
+  loadAllProjects()
 })
 </script>
 

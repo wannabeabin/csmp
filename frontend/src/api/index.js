@@ -125,6 +125,36 @@ export const exportData = (dataType, params) => {
   })
 }
 
+// 生成项目结算单
+export const generateSettlementSheet = (dataType, params) => {
+  const token = localStorage.getItem('token')
+  const queryStr = new URLSearchParams(params || {}).toString()
+  const url = `/api/${dataType}/settlement-sheet/?${queryStr}`
+
+  return fetch(url, {
+    headers: { 'Authorization': `Token ${token}` },
+  }).then((res) => {
+    if (!res.ok) {
+      return res.json().then((data) => {
+        throw new Error(data.error || '生成失败')
+      }).catch(() => {
+        throw new Error('生成失败')
+      })
+    }
+    return res.blob()
+  }).then((blob) => {
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    // 从 Content-Disposition 提取文件名
+    link.download = params?.project_name ? `${params.project_name}_结算单.xlsx` : '结算单.xlsx'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+  })
+}
+
 // ============================================================
 // 密码重置
 // ============================================================
