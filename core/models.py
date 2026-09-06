@@ -138,6 +138,14 @@ class CarContract(BaseContract):
         db_table = 'car_contracts'
         verbose_name = '汽车合同'
         verbose_name_plural = '汽车合同'
+        indexes = [
+            models.Index(fields=['project_name']),
+            models.Index(fields=['contract_code']),
+            models.Index(fields=['status']),
+            models.Index(fields=['city']),
+            models.Index(fields=['end_date']),
+            models.Index(fields=['project_id']),
+        ]
 
 
 class BikeContract(BaseContract):
@@ -146,6 +154,14 @@ class BikeContract(BaseContract):
         db_table = 'bike_contracts'
         verbose_name = '单车合同'
         verbose_name_plural = '单车合同'
+        indexes = [
+            models.Index(fields=['project_name']),
+            models.Index(fields=['contract_code']),
+            models.Index(fields=['status']),
+            models.Index(fields=['city']),
+            models.Index(fields=['end_date']),
+            models.Index(fields=['project_id']),
+        ]
 
 
 # ============================================================
@@ -207,6 +223,14 @@ class CarSettlement(BaseSettlement):
         db_table = 'car_settlements'
         verbose_name = '汽车结算'
         verbose_name_plural = '汽车结算'
+        indexes = [
+            models.Index(fields=['project_name']),
+            models.Index(fields=['fee_type']),
+            models.Index(fields=['project_name', 'fee_type']),
+            models.Index(fields=['period_start']),
+            models.Index(fields=['is_paid']),
+            models.Index(fields=['contract_id']),
+        ]
 
 
 class BikeSettlement(BaseSettlement):
@@ -215,6 +239,14 @@ class BikeSettlement(BaseSettlement):
         db_table = 'bike_settlements'
         verbose_name = '单车结算'
         verbose_name_plural = '单车结算'
+        indexes = [
+            models.Index(fields=['project_name']),
+            models.Index(fields=['fee_type']),
+            models.Index(fields=['project_name', 'fee_type']),
+            models.Index(fields=['period_start']),
+            models.Index(fields=['is_paid']),
+            models.Index(fields=['contract_id']),
+        ]
 
 
 # ============================================================
