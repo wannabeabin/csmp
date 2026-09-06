@@ -52,6 +52,11 @@ Thumbs.db
 *.backup
 *.tar.gz
 *.zip
+backups/
+
+# 服务运行时文件
+.service.pid
+service.log
 
 # TRAE 上传目录
 .uploads/
