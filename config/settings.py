@@ -78,18 +78,53 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
+#
+# 切换数据库说明：
+#   SQLite（默认）: 无需额外配置，适合开发和小规模使用
+#   PostgreSQL  : 设置 DB_ENGINE=postgres 并配置 DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD
+#   MySQL       : 设置 DB_ENGINE=mysql 并配置相关环境变量
+#   达梦(DM)    : 需安装 django-dm 驱动，设置 DB_ENGINE=dm
+#   人大金仓(KS): 需安装 django-kingbase 驱动，设置 DB_ENGINE=postgresql（兼容 PG 协议）
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-        # 开启 WAL 模式：写入时不阻塞读取，断电时损坏概率更低
-        'OPTIONS': {
-            'journal_mode': 'WAL',
-            'synchronous': 'NORMAL',
-        },
+_DB_ENGINE = os.environ.get('DB_ENGINE', 'sqlite').lower()
+
+if _DB_ENGINE in ('postgres', 'postgresql', 'psql'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ.get('DB_NAME', 'csmp'),
+            'USER': os.environ.get('DB_USER', 'csmp'),
+            'PASSWORD': os.environ.get('DB_PASSWORD', ''),
+            'HOST': os.environ.get('DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DB_PORT', '5432'),
+            'OPTIONS': {
+                'options': '-c search_path=public',
+            },
+        }
     }
-}
+elif _DB_ENGINE in ('mysql', 'mariadb'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': os.environ.get('DB_NAME', 'csmp'),
+            'USER': os.environ.get('DB_USER', 'csmp'),
+            'PASSWORD': os.environ.get('DB_PASSWORD', ''),
+            'HOST': os.environ.get('DB_HOST', 'localhost'),
+            'PORT': os.environ.get('DB_PORT', '3306'),
+            'OPTIONS': {
+                'charset': 'utf8mb4',
+                'sql_mode': 'STRICT_TRANS_TABLES',
+            },
+        }
+    }
+else:
+    # 默认 SQLite
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
 
 
 # Password validation

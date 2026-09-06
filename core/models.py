@@ -195,6 +195,7 @@ class BaseSettlement(models.Model):
         null=True,
         blank=True,
         related_name='+',
+        db_constraint=False,
         verbose_name='录入人',
     )
 
@@ -285,6 +286,7 @@ class ProjectDocumentLink(models.Model):
         ProjectDocumentMain,
         on_delete=models.CASCADE,
         related_name='project_links',
+        db_constraint=False,
         verbose_name='关联文件',
     )
     project_name = models.CharField('小区名称', max_length=100)
@@ -348,6 +350,7 @@ class UserProfile(models.Model):
         User,
         on_delete=models.CASCADE,
         related_name='profile',
+        db_constraint=False,
         verbose_name='用户',
     )
     real_name = models.CharField('真实姓名', max_length=50, blank=True, null=True)
@@ -423,6 +426,7 @@ class PasswordResetRequest(models.Model):
         User,
         on_delete=models.CASCADE,
         related_name='password_reset_requests',
+        db_constraint=False,
         verbose_name='申请人',
     )
     reason = models.TextField('申请原因', max_length=500, blank=True, null=True)
@@ -436,6 +440,7 @@ class PasswordResetRequest(models.Model):
         null=True,
         blank=True,
         related_name='+',
+        db_constraint=False,
         verbose_name='处理人',
     )
     handled_at = models.DateTimeField('处理时间', blank=True, null=True)
