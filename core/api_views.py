@@ -234,6 +234,18 @@ class DashboardViewSet(viewsets.ViewSet):
         today = timezone.now().date()
         first_day_of_month = today.replace(day=1)
 
+        # 本月已付（按付款日期）
+        car_paid_this_month = CarSettlement.objects.filter(
+            paid_date__gte=first_day_of_month,
+            paid_date__lte=today,
+            is_paid=True,
+        ).aggregate(total=Sum('amount'))['total'] or 0
+        bike_paid_this_month = BikeSettlement.objects.filter(
+            paid_date__gte=first_day_of_month,
+            paid_date__lte=today,
+            is_paid=True,
+        ).aggregate(total=Sum('amount'))['total'] or 0
+
         # —— 汽车合同统计 ——
         car_total = CarContract.objects.values('contract_code').distinct().count()
         car_active = CarContract.objects.filter(
@@ -260,13 +272,6 @@ class DashboardViewSet(viewsets.ViewSet):
         )
         car_settlements = {k: (v or 0) for k, v in car_agg.items()}
 
-        car_payable_this_month = CarSettlement.objects.filter(
-            period_end__gte=first_day_of_month, is_paid=False
-        ).aggregate(total=Sum('amount'))['total'] or 0
-        car_overdue = CarSettlement.objects.filter(
-            period_end__lt=today, is_paid=False
-        ).aggregate(total=Sum('amount'))['total'] or 0
-
         # —— 单车结算统计 ——
         bike_agg = BikeSettlement.objects.aggregate(
             total_amount=Sum('amount'),
@@ -274,13 +279,6 @@ class DashboardViewSet(viewsets.ViewSet):
             paid_amount=Sum('amount', filter=Q(is_paid=True)),
         )
         bike_settlements = {k: (v or 0) for k, v in bike_agg.items()}
-
-        bike_payable_this_month = BikeSettlement.objects.filter(
-            period_end__gte=first_day_of_month, is_paid=False
-        ).aggregate(total=Sum('amount'))['total'] or 0
-        bike_overdue = BikeSettlement.objects.filter(
-            period_end__lt=today, is_paid=False
-        ).aggregate(total=Sum('amount'))['total'] or 0
 
         # —— 汽车费用类型分布 ——
         car_fee_breakdown = list(
@@ -333,22 +331,19 @@ class DashboardViewSet(viewsets.ViewSet):
                     'total_amount': car_settlements['total_amount'] or 0,
                     'paid_amount': car_settlements['paid_amount'] or 0,
                     'unpaid_amount': car_settlements['unpaid_amount'] or 0,
-                    'payable_this_month': car_payable_this_month,
-                    'overdue_amount': car_overdue,
+                    'paid_this_month': car_paid_this_month,
                 },
                 'bike': {
                     'total_amount': bike_settlements['total_amount'] or 0,
                     'paid_amount': bike_settlements['paid_amount'] or 0,
                     'unpaid_amount': bike_settlements['unpaid_amount'] or 0,
-                    'payable_this_month': bike_payable_this_month,
-                    'overdue_amount': bike_overdue,
+                    'paid_this_month': bike_paid_this_month,
                 },
                 'combined': {
                     'total_amount': (car_settlements['total_amount'] or 0) + (bike_settlements['total_amount'] or 0),
                     'paid_amount': (car_settlements['paid_amount'] or 0) + (bike_settlements['paid_amount'] or 0),
                     'unpaid_amount': (car_settlements['unpaid_amount'] or 0) + (bike_settlements['unpaid_amount'] or 0),
-                    'payable_this_month': car_payable_this_month + bike_payable_this_month,
-                    'overdue_amount': car_overdue + bike_overdue,
+                    'paid_this_month': car_paid_this_month + bike_paid_this_month,
                 },
             },
             'fee_breakdown': {

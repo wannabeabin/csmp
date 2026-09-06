@@ -32,11 +32,11 @@
         <el-card shadow="hover" class="stat-card card-orange">
           <div class="card-icon"><el-icon><Coin /></el-icon></div>
           <div class="card-content">
-            <div class="card-label">本月应付</div>
-            <div class="card-value">¥{{ formatMoney(dashboard?.settlements?.combined?.payable_this_month) }}</div>
+            <div class="card-label">本月已付</div>
+            <div class="card-value">¥{{ formatMoney(dashboard?.settlements?.combined?.paid_this_month) }}</div>
             <div class="card-sub">
-              汽车 ¥{{ formatMoney(dashboard?.settlements?.car?.payable_this_month) }} / 
-              单车 ¥{{ formatMoney(dashboard?.settlements?.bike?.payable_this_month) }}
+              汽车 ¥{{ formatMoney(dashboard?.settlements?.car?.paid_this_month) }} / 
+              单车 ¥{{ formatMoney(dashboard?.settlements?.bike?.paid_this_month) }}
             </div>
           </div>
         </el-card>
@@ -45,11 +45,11 @@
         <el-card shadow="hover" class="stat-card card-red">
           <div class="card-icon"><el-icon><Warning /></el-icon></div>
           <div class="card-content">
-            <div class="card-label">逾期未付</div>
-            <div class="card-value">¥{{ formatMoney(dashboard?.settlements?.combined?.overdue_amount) }}</div>
+            <div class="card-label">未付金额</div>
+            <div class="card-value">¥{{ formatMoney(dashboard?.settlements?.combined?.unpaid_amount) }}</div>
             <div class="card-sub">
-              汽车 ¥{{ formatMoney(dashboard?.settlements?.car?.overdue_amount) }} / 
-              单车 ¥{{ formatMoney(dashboard?.settlements?.bike?.overdue_amount) }}
+              汽车 ¥{{ formatMoney(dashboard?.settlements?.car?.unpaid_amount) }} / 
+              单车 ¥{{ formatMoney(dashboard?.settlements?.bike?.unpaid_amount) }}
             </div>
           </div>
         </el-card>
