@@ -35,8 +35,7 @@
 ```
 .
 ├── manage.py                    # Django 入口
-├── csmp.bat                     # Windows 服务管理脚本
-├── csmp.sh                      # Linux/macOS 服务管理脚本
+├── cli.py                         # 服务管理脚本（跨平台 Python）
 ├── config/                      # Django 项目配置
 │   ├── settings.py
 │   ├── urls.py
@@ -77,18 +76,15 @@
 - Python >= 3.10
 - Node.js >= 18
 
-### 方式一：使用服务管理脚本
+### 方式一：使用服务管理脚本（推荐）
 
 ```bash
-# Windows
-csmp.bat start
-
-# Linux/macOS
-chmod +x csmp.sh
-./csmp.sh start
+python cli.py start
 ```
 
 脚本自动完成：安装依赖 -> 构建前端 -> 数据库迁移 -> 收集静态文件 -> 启动服务
+
+> Windows / Linux / macOS 通用，需先安装 Python 3.10+
 
 ### 方式二：手动启动
 
@@ -117,11 +113,11 @@ npm run dev
 
 | 命令 | 说明 |
 |------|------|
-| `csmp.bat start` / `./csmp.sh start` | 启动服务（自动检查依赖、构建前端、迁移数据库） |
-| `csmp.bat stop` / `./csmp.sh stop` | 停止服务 |
-| `csmp.bat restart` / `./csmp.sh restart` | 重启服务 |
-| `csmp.bat status` / `./csmp.sh status` | 查看运行状态、数据库信息、备份信息 |
-| `csmp.bat backup` / `./csmp.sh backup` | 备份数据库（自动停止->备份->恢复运行，保留最近30份） |
+| `python cli.py start` | 启动服务（自动检查依赖、构建前端、迁移数据库） |
+| `python cli.py stop` | 停止服务 |
+| `python cli.py restart` | 重启服务 |
+| `python cli.py status` | 查看运行状态、数据库信息、备份信息 |
+| `python cli.py backup` | 备份数据库（自动停止->备份->恢复运行，保留最近30份） |
 
 ## API 概览
 
