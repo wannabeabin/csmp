@@ -17,6 +17,14 @@ set "BACKUP_DIR=%PROJECT_DIR%\backups"
 set "PORT=8000"
 set "PYTHON=python"
 
+if "%1"=="" goto :usage
+if "%1"=="start" goto :start
+if "%1"=="stop" goto :stop
+if "%1"=="restart" goto :restart
+if "%1"=="status" goto :status
+if "%1"=="backup" goto :backup
+goto :usage
+
 REM ---------- 检查 Python 环境 ----------
 :check_env
 %PYTHON% --version >nul 2>&1
@@ -35,17 +43,6 @@ if %errorlevel% neq 0 (
 )
 goto :eof
 
-if "%1"=="" goto :usage
-if "%1"=="start" goto :start
-if "%1"=="stop" goto :stop
-if "%1"=="restart" goto :restart
-if "%1"=="status" goto :status
-if "%1"=="backup" goto :backup
-goto :usage
-
-REM ============================================
-REM 检查服务是否在运行
-REM ============================================
 :check_running
 if not exist "%PID_FILE%" (
     set "RUNNING=0"
