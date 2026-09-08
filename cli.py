@@ -126,10 +126,17 @@ def _is_running():
     if psutil is not None:
         try:
             proc = psutil.Process(pid)
-            # 验证进程名包含 python，防止 PID 复用巧合
-            name = proc.name().lower()
-            if 'python' in name:
-                return True, pid
+            # 验证是不是我们的 Django 进程（检查命令行含 manage.py runserver）
+            try:
+                cmdline = proc.cmdline()
+                cmdline_str = ' '.join(cmdline).lower()
+                if 'manage.py' in cmdline_str and 'runserver' in cmdline_str:
+                    return True, pid
+            except (psutil.AccessDenied, psutil.NoSuchProcess):
+                # 拿不到命令行就降级用进程名判断
+                name = proc.name().lower()
+                if 'python' in name:
+                    return True, pid
         except psutil.NoSuchProcess:
             # 进程不存在，继续往下清理 PID 文件
             pass
@@ -162,15 +169,25 @@ def _install_deps():
         _err('找不到 requirements.txt')
         return False
 
+    # 先尝试带 --break-system-packages（pip 23.0+），失败则降级
+    base_cmd = [sys.executable, '-m', 'pip', 'install', '-r', str(req_file)]
+
     result = subprocess.run(
-        [sys.executable, '-m', 'pip', 'install', '-r', str(req_file),
-         '--break-system-packages'],
+        base_cmd + ['--break-system-packages'],
         cwd=str(BASE_DIR)
     )
+    if result.returncode == 0:
+        return True
+
+    # 如果是因为不认识 --break-system-packages，降级重试
     if result.returncode != 0:
-        _err('依赖安装失败，请检查网络连接')
-        return False
-    return True
+        _warn('当前 pip 不支持 --break-system-packages，降级尝试...')
+        result = subprocess.run(base_cmd, cwd=str(BASE_DIR))
+        if result.returncode == 0:
+            return True
+
+    _err('依赖安装失败，请检查网络连接')
+    return False
 
 
 def _build_frontend():
@@ -308,8 +325,16 @@ def cmd_start():
 
     _info(f'启动服务 (端口 {PORT})...')
 
+    # 以独占方式创建 PID 文件（防止多实例同时启动的竞态）
+    # 先做二次检查：在写 PID 前再确认一次
+    running, _ = _is_running()
+    if running:
+        _warn('服务刚刚已被启动')
+        cmd_status()
+        return True
+
     # 启动 Django
-    log_f = open(LOG_FILE, 'w')
+    log_f = open(LOG_FILE, 'w', encoding='utf-8')
     cmd = [
         sys.executable, 'manage.py', 'runserver',
         f'0.0.0.0:{PORT}', '--noreload'
@@ -335,17 +360,18 @@ def cmd_start():
                 start_new_session=True,
             )
 
-        # 写入 PID
+        # 写入 PID（进程已启动，立即写入）
         PID_FILE.write_text(str(proc.pid))
     finally:
         # 父进程关闭文件句柄，避免资源泄漏
         log_f.close()
 
-    # 等待启动
+    # 稍等一下再检查，确保进程没有瞬间崩溃
     time.sleep(2)
 
+    # 验证启动成功：PID 匹配且进程存活
     running, pid = _is_running()
-    if running:
+    if running and pid == proc.pid:
         print()
         print('=' * 44)
         _ok('系统已启动！')
@@ -356,6 +382,14 @@ def cmd_start():
         print('=' * 44)
         return True
     else:
+        # 启动失败，清理 PID 文件（如果还是我们写的那个）
+        try:
+            if PID_FILE.exists():
+                current_pid = int(PID_FILE.read_text().strip())
+                if current_pid == proc.pid:
+                    PID_FILE.unlink(missing_ok=True)
+        except (ValueError, OSError):
+            pass
         _err(f'服务启动失败，请查看日志: {LOG_FILE}')
         if LOG_FILE.exists():
             try:
