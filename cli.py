@@ -15,7 +15,6 @@ CSMP 充电桩合同与结算管理系统 - 服务管理脚本
 
 import os
 import sys
-import csv
 import time
 import shutil
 import subprocess
@@ -98,6 +97,15 @@ def _check_python():
         return False, f'Django 未安装 ({e})'
 
 
+def _get_psutil():
+    """获取 psutil 模块，未安装则返回 None"""
+    try:
+        import psutil
+        return psutil
+    except ImportError:
+        return None
+
+
 def _is_running():
     """检查服务是否在运行，返回 (是否运行, PID)"""
     if not PID_FILE.exists():
@@ -113,28 +121,25 @@ def _is_running():
         PID_FILE.unlink(missing_ok=True)
         return False, None
 
-    # 检查进程是否存活
-    if _is_windows():
+    # 检查进程是否存活（优先用 psutil，跨平台统一）
+    psutil = _get_psutil()
+    if psutil is not None:
         try:
-            result = subprocess.run(
-                ['tasklist', '/fi', f'PID eq {pid}', '/fo', 'csv', '/nh'],
-                capture_output=True, text=True
-            )
-            # tasklist CSV 列顺序：映像名, PID, 会话名, 会话#, 内存使用
-            # PID 在第 1 列（索引 1）
-            if result.stdout.strip():
-                reader = csv.reader(result.stdout.strip().splitlines())
-                for row in reader:
-                    if len(row) >= 2 and row[1].isdigit() and int(row[1]) == pid:
-                        return True, pid
-        except Exception:
+            proc = psutil.Process(pid)
+            # 验证进程名包含 python，防止 PID 复用巧合
+            name = proc.name().lower()
+            if 'python' in name:
+                return True, pid
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
     else:
-        try:
-            os.kill(pid, 0)
-            return True, pid
-        except (OSError, ProcessLookupError):
-            pass
+        # psutil 未安装时的降级方案（非 Windows 用 os.kill）
+        if not _is_windows():
+            try:
+                os.kill(pid, 0)
+                return True, pid
+            except (OSError, ProcessLookupError):
+                pass
 
     # 进程不存在，清理 PID 文件
     PID_FILE.unlink(missing_ok=True)
@@ -355,22 +360,42 @@ def cmd_stop():
 
     _info(f'停止服务 (PID: {pid})...')
 
-    if _is_windows():
-        subprocess.run(['taskkill', '/pid', str(pid), '/f'], capture_output=True)
-    else:
+    psutil = _get_psutil()
+    if psutil is not None:
+        # 使用 psutil 优雅停止（先 SIGTERM，超时则 SIGKILL）
         try:
-            os.kill(pid, 15)  # SIGTERM
-            for _ in range(50):
-                try:
-                    os.kill(pid, 0)
-                    time.sleep(0.1)
-                except (OSError, ProcessLookupError):
-                    break
-            else:
-                os.kill(pid, 9)  # SIGKILL
-                time.sleep(1)
-        except (OSError, ProcessLookupError):
+            proc = psutil.Process(pid)
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except psutil.TimeoutExpired:
+                _warn('进程未响应，强制终止...')
+                proc.kill()
+                proc.wait(timeout=3)
+        except psutil.NoSuchProcess:
             pass
+        except psutil.AccessDenied:
+            _warn('无权限终止进程，请手动停止')
+            return False
+    else:
+        # psutil 未安装时的降级方案
+        if _is_windows():
+            _warn('psutil 未安装，无法在 Windows 下停止服务，请先安装依赖')
+            return False
+        else:
+            try:
+                os.kill(pid, 15)  # SIGTERM
+                for _ in range(50):
+                    try:
+                        os.kill(pid, 0)
+                        time.sleep(0.1)
+                    except (OSError, ProcessLookupError):
+                        break
+                else:
+                    os.kill(pid, 9)  # SIGKILL
+                    time.sleep(1)
+            except (OSError, ProcessLookupError):
+                pass
 
     PID_FILE.unlink(missing_ok=True)
     _ok('服务已停止')
