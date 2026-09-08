@@ -1,13 +1,12 @@
-ï»¿@echo off
-chcp 65001 >nul 2>&1
+@echo off
 REM ============================================
-REM CSMP å……ç”µæ¡©åˆåŒä¸Žç»“ç®—ç®¡ç†ç³»ç»Ÿ - æœåŠ¡ç®¡ç†è„šæœ¬ (Windows)
-REM ç”¨æ³•:
-REM   csmp.bat start    å¯åŠ¨æœåŠ¡
-REM   csmp.bat stop     åœæ­¢æœåŠ¡
-REM   csmp.bat restart  é‡å¯æœåŠ¡
-REM   csmp.bat status   æŸ¥çœ‹çŠ¶æ€
-REM   csmp.bat backup   å¤‡ä»½æ•°æ®åº“ï¼ˆè‡ªåŠ¨åœæ­¢â†’å¤‡ä»½â†’é‡å¯ï¼‰
+REM CSMP ³äµç×®ºÏÍ¬Óë½áËã¹ÜÀíÏµÍ³ - ·þÎñ¹ÜÀí½Å±¾ (Windows)
+REM ÓÃ·¨:
+REM   csmp.bat start    Æô¶¯·þÎñ
+REM   csmp.bat stop     Í£Ö¹·þÎñ
+REM   csmp.bat restart  ÖØÆô·þÎñ
+REM   csmp.bat status   ²é¿´×´Ì¬
+REM   csmp.bat backup   ±¸·ÝÊý¾Ý¿â£¨×Ô¶¯Í£Ö¹¡ú±¸·Ý¡úÖØÆô£©
 REM ============================================
 
 cd /d "%~dp0"
@@ -18,16 +17,16 @@ set "BACKUP_DIR=%PROJECT_DIR%\backups"
 set "PORT=8000"
 set "PYTHON=python"
 
-REM ---------- æ£€æŸ¥ Python çŽ¯å¢ƒ ----------
+REM ---------- ¼ì²é Python »·¾³ ----------
 :check_env
 %PYTHON% --version >nul 2>&1
 if %errorlevel% neq 0 (
-    echo [ERROR] æœªæ‰¾åˆ° Pythonï¼Œè¯·å…ˆå®‰è£… Python 3.10+ å¹¶æ·»åŠ åˆ° PATH
+    echo [ERROR] Î´ÕÒµ½ Python£¬ÇëÏÈ°²×° Python 3.10+ ²¢Ìí¼Óµ½ PATH
     pause
     exit /b 1
 )
 
-REM æ£€æŸ¥ Django æ˜¯å¦å·²å®‰è£…
+REM ¼ì²é Django ÊÇ·ñÒÑ°²×°
 %PYTHON% -c "import django; print(django.VERSION)" >nul 2>&1
 if %errorlevel% neq 0 (
     set "NEED_INSTALL=1"
@@ -45,7 +44,7 @@ if "%1"=="backup" goto :backup
 goto :usage
 
 REM ============================================
-REM æ£€æŸ¥æœåŠ¡æ˜¯å¦åœ¨è¿è¡Œ
+REM ¼ì²é·þÎñÊÇ·ñÔÚÔËÐÐ
 REM ============================================
 :check_running
 if not exist "%PID_FILE%" (
@@ -63,38 +62,38 @@ set "RUNNING=1"
 goto :eof
 
 REM ============================================
-REM å®‰è£…ä¾èµ–å¹¶æž„å»º
+REM °²×°ÒÀÀµ²¢¹¹½¨
 REM ============================================
 :prepare
 if defined NEED_INSTALL (
-    echo [INFO]  å®‰è£…ä¾èµ–...
+    echo [INFO]  °²×°ÒÀÀµ...
     %PYTHON% -m pip install -r requirements.txt
     if %errorlevel% neq 0 (
-        echo [ERROR] ä¾èµ–å®‰è£…å¤±è´¥ï¼Œè¯·æ£€æŸ¥ç½‘ç»œè¿žæŽ¥æˆ–æ‰‹åŠ¨æ‰§è¡Œï¼špip install -r requirements.txt
+        echo [ERROR] ÒÀÀµ°²×°Ê§°Ü£¬Çë¼ì²éÍøÂçÁ¬½Ó»òÊÖ¶¯Ö´ÐÐ£ºpip install -r requirements.txt
         pause
         exit /b 1
     )
     set "NEED_INSTALL="
 ) else (
-    echo [INFO]  æ£€æŸ¥ä¾èµ–...
+    echo [INFO]  ¼ì²éÒÀÀµ...
     %PYTHON% -m pip install -r requirements.txt -q >nul 2>&1
 )
 
 if not exist "frontend\dist\index.html" (
-    echo [INFO]  æž„å»ºå‰ç«¯...
+    echo [INFO]  ¹¹½¨Ç°¶Ë...
     pushd frontend
     if not exist "node_modules" call npm install 2>nul
     call npx vite build 2>nul
     popd
 ) else (
-    REM æ£€æŸ¥æºç æ˜¯å¦æ¯” dist æ–°
+    REM ¼ì²éÔ´ÂëÊÇ·ñ±È dist ÐÂ
     for /f "delims=" %%i in ('dir /b /s frontend\src\*.vue frontend\src\*.js 2^>nul ^| findstr /v node_modules') do (
         if "%%~ti" GTR "frontend\dist\index.html" (
             set "NEED_BUILD=1"
         )
     )
     if defined NEED_BUILD (
-        echo [INFO]  æºç å·²æ›´æ–°ï¼Œé‡æ–°æž„å»ºå‰ç«¯...
+        echo [INFO]  Ô´ÂëÒÑ¸üÐÂ£¬ÖØÐÂ¹¹½¨Ç°¶Ë...
         pushd frontend
         call npx vite build 2>nul
         popd
@@ -102,29 +101,29 @@ if not exist "frontend\dist\index.html" (
     )
 )
 
-echo [INFO]  æ•°æ®åº“è¿ç§»...
+echo [INFO]  Êý¾Ý¿âÇ¨ÒÆ...
 %PYTHON% manage.py migrate 2>nul
-echo [INFO]  æ”¶é›†é™æ€æ–‡ä»¶...
+echo [INFO]  ÊÕ¼¯¾²Ì¬ÎÄ¼þ...
 %PYTHON% manage.py collectstatic --noinput 2>nul
 goto :eof
 
 REM ============================================
-REM å¯åŠ¨æœåŠ¡
+REM Æô¶¯·þÎñ
 REM ============================================
 :start
 call :check_running
 if "%RUNNING%"=="1" (
-    echo [WARN]  æœåŠ¡å·²åœ¨è¿è¡Œä¸­ ^(PID: %PID%^)
+    echo [WARN]  ·þÎñÒÑÔÚÔËÐÐÖÐ ^(PID: %PID%^)
     goto :status
 )
 
 call :check_env
 call :prepare
 
-echo [INFO]  å¯åŠ¨æœåŠ¡ ^(ç«¯å£ %PORT%^)...
+echo [INFO]  Æô¶¯·þÎñ ^(¶Ë¿Ú %PORT%^)...
 start /b "" %PYTHON% manage.py runserver 0.0.0.0:%PORT > "%PROJECT_DIR%\service.log" 2>&1
 
-REM èŽ·å–æœ€æ–°å¯åŠ¨çš„ python è¿›ç¨‹ PID
+REM »ñÈ¡×îÐÂÆô¶¯µÄ python ½ø³Ì PID
 for /f "tokens=2" %%i in ('tasklist /fi "imagename eq python.exe" /fo list 2^>nul ^| findstr "PID"') do (
     set "PID=%%i"
 )
@@ -135,86 +134,86 @@ call :check_running
 if "%RUNNING%"=="1" (
     echo.
     echo ============================================
-    echo [OK]    ç³»ç»Ÿå·²å¯åŠ¨ï¼
+    echo [OK]    ÏµÍ³ÒÑÆô¶¯£¡
     echo.
-    echo   è®¿é—®åœ°å€: http://localhost:%PORT%
-    echo   ç®¡ç†åŽå°: http://localhost:%PORT%/admin/
-    echo   è¿è¡Œæ—¥å¿—: %PROJECT_DIR%\service.log
+    echo   ·ÃÎÊµØÖ·: http://localhost:%PORT%
+    echo   ¹ÜÀíºóÌ¨: http://localhost:%PORT%/admin/
+    echo   ÔËÐÐÈÕÖ¾: %PROJECT_DIR%\service.log
     echo ============================================
 ) else (
-    echo [ERROR] æœåŠ¡å¯åŠ¨å¤±è´¥ï¼Œè¯·æŸ¥çœ‹æ—¥å¿—: %PROJECT_DIR%\service.log
+    echo [ERROR] ·þÎñÆô¶¯Ê§°Ü£¬Çë²é¿´ÈÕÖ¾: %PROJECT_DIR%\service.log
     type "%PROJECT_DIR%\service.log" 2>nul
 )
 goto :eof
 
 REM ============================================
-REM åœæ­¢æœåŠ¡
+REM Í£Ö¹·þÎñ
 REM ============================================
 :stop
 call :check_running
 if "%RUNNING%"=="0" (
-    echo [WARN]  æœåŠ¡æœªåœ¨è¿è¡Œ
+    echo [WARN]  ·þÎñÎ´ÔÚÔËÐÐ
     goto :eof
 )
 
-echo [INFO]  åœæ­¢æœåŠ¡ ^(PID: %PID%^)...
+echo [INFO]  Í£Ö¹·þÎñ ^(PID: %PID%^)...
 taskkill /pid %PID% /f 2>nul
 timeout /t 2 /nobreak >nul
 
 del /f /q "%PID_FILE%" 2>nul
-echo [OK]    æœåŠ¡å·²åœæ­¢
+echo [OK]    ·þÎñÒÑÍ£Ö¹
 goto :eof
 
 REM ============================================
-REM é‡å¯æœåŠ¡
+REM ÖØÆô·þÎñ
 REM ============================================
 :restart
-echo [INFO]  é‡å¯æœåŠ¡...
+echo [INFO]  ÖØÆô·þÎñ...
 call :stop
 timeout /t 1 /nobreak >nul
 call :start
 goto :eof
 
 REM ============================================
-REM æŸ¥çœ‹çŠ¶æ€
+REM ²é¿´×´Ì¬
 REM ============================================
 :status
 echo.
 echo ============================================
-echo   CSMP æœåŠ¡çŠ¶æ€
+echo   CSMP ·þÎñ×´Ì¬
 echo ============================================
 
 call :check_running
 if "%RUNNING%"=="1" (
-    echo [OK]    è¿è¡ŒçŠ¶æ€: æ­£åœ¨è¿è¡Œ
+    echo [OK]    ÔËÐÐ×´Ì¬: ÕýÔÚÔËÐÐ
     echo   PID:     %PID%
-    echo   ç«¯å£:    %PORT%
-    echo   è®¿é—®:    http://localhost:%PORT%
+    echo   ¶Ë¿Ú:    %PORT%
+    echo   ·ÃÎÊ:    http://localhost:%PORT%
 
-    REM æ£€æŸ¥ç«¯å£æ˜¯å¦å¯è®¿é—®
-    powershell -command "try { $r = Invoke-WebRequest -Uri 'http://localhost:%PORT%/' -TimeoutSec 3 -UseBasicParsing; Write-Host '  HTTP å“åº”: æ­£å¸¸ ('$($r.StatusCode')' } catch { Write-Host '  HTTP å“åº”: å¼‚å¸¸' }" 2>nul
+    REM ¼ì²é¶Ë¿ÚÊÇ·ñ¿É·ÃÎÊ
+    powershell -command "try { $r = Invoke-WebRequest -Uri 'http://localhost:%PORT%/' -TimeoutSec 3 -UseBasicParsing; Write-Host '  HTTP ÏìÓ¦: Õý³£ ('$($r.StatusCode')' } catch { Write-Host '  HTTP ÏìÓ¦: Òì³£' }" 2>nul
 ) else (
-    echo [ERROR] è¿è¡ŒçŠ¶æ€: å·²åœæ­¢
+    echo [ERROR] ÔËÐÐ×´Ì¬: ÒÑÍ£Ö¹
 )
 
-REM æ•°æ®åº“æ–‡ä»¶ä¿¡æ¯
+REM Êý¾Ý¿âÎÄ¼þÐÅÏ¢
 if exist "%DB_FILE%" (
     for %%A in ("%DB_FILE%") do (
-        echo   æ•°æ®åº“:  %%~zA bytes ^(æœ€åŽä¿®æ”¹: %%~tA^)
+        echo   Êý¾Ý¿â:  %%~zA bytes ^(×îºóÐÞ¸Ä: %%~tA^)
     )
 ) else (
-    echo   æ•°æ®åº“:  æœªæ‰¾åˆ° db.sqlite3
+    echo   Êý¾Ý¿â:  Î´ÕÒµ½ db.sqlite3
 )
 
-REM å¤‡ä»½æ–‡ä»¶ä¿¡æ¯
+REM ±¸·ÝÎÄ¼þÐÅÏ¢
 if exist "%BACKUP_DIR%" (
     dir /b "%BACKUP_DIR%\*.sqlite3" 2>nul | find /c /v "" > "%TEMP%\csmp_count.txt"
     set /p BACKUP_COUNT=<"%TEMP%\csmp_count.txt"
     del "%TEMP%\csmp_count.txt" 2>nul
     if "%BACKUP_COUNT%"=="" set "BACKUP_COUNT=0"
-    echo   å¤‡ä»½æ•°:  %BACKUP_COUNT% ä»½
+    echo   ±¸·ÝÊý:  %BACKUP_COUNT% ·Ý
 ) else (
-    echo   å¤‡ä»½æ•°:  0 ä»½
+    echo   ±¸·ÝÊý:  0 ·Ý
 )
 
 echo ============================================
@@ -222,24 +221,24 @@ echo.
 goto :eof
 
 REM ============================================
-REM å¤‡ä»½æ•°æ®åº“
+REM ±¸·ÝÊý¾Ý¿â
 REM ============================================
 :backup
-echo [INFO]  å¼€å§‹æ•°æ®åº“å¤‡ä»½...
+echo [INFO]  ¿ªÊ¼Êý¾Ý¿â±¸·Ý...
 
-REM åˆ›å»ºå¤‡ä»½ç›®å½•
+REM ´´½¨±¸·ÝÄ¿Â¼
 if not exist "%BACKUP_DIR%" mkdir "%BACKUP_DIR%"
 
 set "WAS_RUNNING=0"
 call :check_running
 if "%RUNNING%"=="1" (
-    echo [WARN]  æœåŠ¡æ­£åœ¨è¿è¡Œï¼Œå…ˆåœæ­¢æœåŠ¡ä»¥é˜²æ­¢æ•°æ®åº“æ–‡ä»¶æŸå...
+    echo [WARN]  ·þÎñÕýÔÚÔËÐÐ£¬ÏÈÍ£Ö¹·þÎñÒÔ·ÀÖ¹Êý¾Ý¿âÎÄ¼þËð»µ...
     call :stop
     set "WAS_RUNNING=1"
     timeout /t 1 /nobreak >nul
 )
 
-REM ç”Ÿæˆå¤‡ä»½æ–‡ä»¶å
+REM Éú³É±¸·ÝÎÄ¼þÃû
 for /f "tokens=2 delims==" %%a in ('wmic OS Get localdatetime ^| find "="') do set "datetime=%%a"
 set "TIMESTAMP=%datetime:~0,8%_%datetime:~8,6%"
 set "BACKUP_FILE=%BACKUP_DIR%\db_%TIMESTAMP%.sqlite3"
@@ -249,40 +248,40 @@ if exist "%DB_FILE%" (
     for %%A in ("%BACKUP_FILE%") do set "BKP_SIZE=%%~zA"
     echo.
     echo ============================================
-    echo [OK]    æ•°æ®åº“å¤‡ä»½æˆåŠŸï¼
-    echo   å¤‡ä»½è·¯å¾„: %BACKUP_FILE%
-    echo   æ–‡ä»¶å¤§å°: %BKP_SIZE% bytes
+    echo [OK]    Êý¾Ý¿â±¸·Ý³É¹¦£¡
+    echo   ±¸·ÝÂ·¾¶: %BACKUP_FILE%
+    echo   ÎÄ¼þ´óÐ¡: %BKP_SIZE% bytes
     echo ============================================
 ) else (
-    echo [ERROR] æ•°æ®åº“æ–‡ä»¶ä¸å­˜åœ¨: %DB_FILE%
+    echo [ERROR] Êý¾Ý¿âÎÄ¼þ²»´æÔÚ: %DB_FILE%
 )
 
-REM æ¸…ç†æ—§å¤‡ä»½ï¼ˆä¿ç•™æœ€è¿‘30ä»½ï¼‰
+REM ÇåÀí¾É±¸·Ý£¨±£Áô×î½ü30·Ý£©
 for /f "skip=30 tokens=*" %%i in ('dir /b /o-d "%BACKUP_DIR%\*.sqlite3" 2^>nul') do (
     del /f /q "%BACKUP_DIR%\%%i" 2>nul
 )
 
-REM å¦‚æžœä¹‹å‰åœ¨è¿è¡Œï¼Œè‡ªåŠ¨é‡å¯
+REM Èç¹ûÖ®Ç°ÔÚÔËÐÐ£¬×Ô¶¯ÖØÆô
 if "%WAS_RUNNING%"=="1" (
-    echo [INFO]  æ¢å¤æœåŠ¡è¿è¡Œ...
+    echo [INFO]  »Ö¸´·þÎñÔËÐÐ...
     call :start
 )
 goto :eof
 
 REM ============================================
-REM ç”¨æ³•è¯´æ˜Ž
+REM ÓÃ·¨ËµÃ÷
 REM ============================================
 :usage
 echo.
-echo CSMP å……ç”µæ¡©åˆåŒä¸Žç»“ç®—ç®¡ç†ç³»ç»Ÿ - æœåŠ¡ç®¡ç†
+echo CSMP ³äµç×®ºÏÍ¬Óë½áËã¹ÜÀíÏµÍ³ - ·þÎñ¹ÜÀí
 echo.
-echo ç”¨æ³•: csmp.bat ^<å‘½ä»¤^>
+echo ÓÃ·¨: csmp.bat ^<ÃüÁî^>
 echo.
-echo å‘½ä»¤:
-echo   start     å¯åŠ¨æœåŠ¡ï¼ˆè‡ªåŠ¨æ£€æŸ¥ä¾èµ–ã€æž„å»ºå‰ç«¯ã€è¿ç§»æ•°æ®åº“ï¼‰
-echo   stop      åœæ­¢æœåŠ¡
-echo   restart   é‡å¯æœåŠ¡
-echo   status    æŸ¥çœ‹æœåŠ¡è¿è¡ŒçŠ¶æ€ã€æ•°æ®åº“ä¿¡æ¯ã€å¤‡ä»½ä¿¡æ¯
-echo   backup    å¤‡ä»½æ•°æ®åº“ï¼ˆè‡ªåŠ¨åœæ­¢â†’å¤‡ä»½â†’æ¢å¤è¿è¡Œï¼‰
+echo ÃüÁî:
+echo   start     Æô¶¯·þÎñ£¨×Ô¶¯¼ì²éÒÀÀµ¡¢¹¹½¨Ç°¶Ë¡¢Ç¨ÒÆÊý¾Ý¿â£©
+echo   stop      Í£Ö¹·þÎñ
+echo   restart   ÖØÆô·þÎñ
+echo   status    ²é¿´·þÎñÔËÐÐ×´Ì¬¡¢Êý¾Ý¿âÐÅÏ¢¡¢±¸·ÝÐÅÏ¢
+echo   backup    ±¸·ÝÊý¾Ý¿â£¨×Ô¶¯Í£Ö¹¡ú±¸·Ý¡ú»Ö¸´ÔËÐÐ£©
 echo.
 goto :eof
