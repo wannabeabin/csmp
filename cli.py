@@ -264,6 +264,12 @@ def _prepare():
         _info(f'{reason}，开始安装依赖...')
         if not _install_deps():
             return False
+    else:
+        # Django 已存在，但 psutil 可能缺失（老用户升级依赖时常见）
+        if _get_psutil() is None:
+            _info('缺少 psutil 依赖，正在安装...')
+            if not _install_deps():
+                return False
 
     # 构建前端
     if not _build_frontend():
