@@ -74,6 +74,12 @@ def _is_windows():
     return sys.platform.startswith('win')
 
 
+def _resolve_cmd(cmd):
+    """解析命令的完整路径，处理 Windows 下 .cmd/.bat 后缀问题"""
+    resolved = shutil.which(cmd)
+    return resolved if resolved else cmd
+
+
 def _pause_before_exit():
     """交互模式或命令行失败时，退出前等待用户按键，防止窗口一闪而过"""
     print()
@@ -185,8 +191,9 @@ def _build_frontend():
         return True
 
     # 检查 node
+    node_cmd = _resolve_cmd('node')
     try:
-        subprocess.run(['node', '--version'], capture_output=True, check=True)
+        subprocess.run([node_cmd, '--version'], capture_output=True, check=True)
     except (FileNotFoundError, subprocess.CalledProcessError):
         _err('未找到 Node.js，请先安装 Node.js 18+')
         return False
@@ -195,8 +202,9 @@ def _build_frontend():
     node_modules = frontend_dir / 'node_modules'
     if not node_modules.exists():
         _info('安装前端依赖...')
+        npm_cmd = _resolve_cmd('npm')
         result = subprocess.run(
-            ['npm', 'install'],
+            [npm_cmd, 'install'],
             cwd=str(frontend_dir)
         )
         if result.returncode != 0:
@@ -204,8 +212,9 @@ def _build_frontend():
             return False
 
     # 构建
+    npx_cmd = _resolve_cmd('npx')
     result = subprocess.run(
-        ['npx', 'vite', 'build'],
+        [npx_cmd, 'vite', 'build'],
         cwd=str(frontend_dir)
     )
     if result.returncode != 0:
