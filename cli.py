@@ -15,6 +15,7 @@ CSMP 充电桩合同与结算管理系统 - 服务管理脚本
 
 import os
 import sys
+import csv
 import time
 import subprocess
 from pathlib import Path
@@ -29,6 +30,22 @@ PORT = 8000
 
 # 标记：是否为交互模式（双击运行）
 _interactive = False
+
+
+# ---------- 终端颜色支持 ----------
+def _enable_ansi_colors():
+    """在 Windows 上启用 ANSI 转义码支持"""
+    if sys.platform.startswith('win'):
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            # ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+            kernel32.SetConsoleMode(kernel32.GetStdHandle(-11), 7)
+        except Exception:
+            pass
+
+
+_enable_ansi_colors()
 
 
 # ---------- 工具函数 ----------
@@ -71,8 +88,8 @@ def _check_python():
     try:
         import django  # noqa: F401
         return True, None
-    except ImportError:
-        return False, 'Django 未安装'
+    except Exception as e:
+        return False, f'Django 未安装 ({e})'
 
 
 def _is_running():
@@ -86,6 +103,10 @@ def _is_running():
         PID_FILE.unlink(missing_ok=True)
         return False, None
 
+    if pid <= 0:
+        PID_FILE.unlink(missing_ok=True)
+        return False, None
+
     # 检查进程是否存活
     if _is_windows():
         try:
@@ -93,8 +114,12 @@ def _is_running():
                 ['tasklist', '/fi', f'PID eq {pid}', '/fo', 'csv', '/nh'],
                 capture_output=True, text=True
             )
-            if str(pid) in result.stdout:
-                return True, pid
+            # 正确解析 CSV，精确匹配 PID 列（第一列）
+            if result.stdout.strip():
+                reader = csv.reader(result.stdout.strip().splitlines())
+                for row in reader:
+                    if row and row[0].isdigit() and int(row[0]) == pid:
+                        return True, pid
         except Exception:
             pass
     else:
@@ -118,7 +143,8 @@ def _install_deps():
         return False
 
     result = subprocess.run(
-        [sys.executable, '-m', 'pip', 'install', '-r', str(req_file)],
+        [sys.executable, '-m', 'pip', 'install', '-r', str(req_file),
+         '--break-system-packages'],
         cwd=str(BASE_DIR)
     )
     if result.returncode != 0:
@@ -240,18 +266,16 @@ def _prepare():
 
 # ---------- 命令实现 ----------
 def cmd_start():
-    """启动服务"""
+    """启动服务。返回 True 表示成功，False 表示失败"""
     running, pid = _is_running()
     if running:
         _warn(f'服务已在运行中 (PID: {pid})')
         cmd_status()
-        return
+        return True
 
     # 准备环境
     if not _prepare():
-        if _interactive:
-            _pause_before_exit()
-        sys.exit(1)
+        return False
 
     _info(f'启动服务 (端口 {PORT})...')
 
@@ -262,27 +286,31 @@ def cmd_start():
         f'0.0.0.0:{PORT}', '--noreload'
     ]
 
-    if _is_windows():
-        DETACHED_PROCESS = 0x00000008
-        CREATE_NEW_PROCESS_GROUP = 0x00000200
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(BASE_DIR),
-            stdout=log_f,
-            stderr=subprocess.STDOUT,
-            creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
-        )
-    else:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(BASE_DIR),
-            stdout=log_f,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+    try:
+        if _is_windows():
+            DETACHED_PROCESS = 0x00000008
+            CREATE_NEW_PROCESS_GROUP = 0x00000200
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(BASE_DIR),
+                stdout=log_f,
+                stderr=subprocess.STDOUT,
+                creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+            )
+        else:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(BASE_DIR),
+                stdout=log_f,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
 
-    # 写入 PID
-    PID_FILE.write_text(str(proc.pid))
+        # 写入 PID
+        PID_FILE.write_text(str(proc.pid))
+    finally:
+        # 父进程关闭文件句柄，避免资源泄漏
+        log_f.close()
 
     # 等待启动
     time.sleep(2)
@@ -297,13 +325,15 @@ def cmd_start():
         print(f'  管理后台: http://localhost:{PORT}/admin/')
         print(f'  运行日志: {LOG_FILE}')
         print('=' * 44)
+        return True
     else:
         _err(f'服务启动失败，请查看日志: {LOG_FILE}')
         if LOG_FILE.exists():
-            print(LOG_FILE.read_text())
-        if _interactive:
-            _pause_before_exit()
-        sys.exit(1)
+            try:
+                print(LOG_FILE.read_text())
+            except Exception:
+                pass
+        return False
 
 
 def cmd_stop():
@@ -341,7 +371,7 @@ def cmd_restart():
     _info('重启服务...')
     cmd_stop()
     time.sleep(1)
-    cmd_start()
+    return cmd_start()
 
 
 def cmd_status():
@@ -393,7 +423,7 @@ def cmd_status():
 
 
 def cmd_backup():
-    """备份数据库"""
+    """备份数据库。返回 True 表示备份成功"""
     _info('开始数据库备份...')
 
     BACKUP_DIR.mkdir(exist_ok=True)
@@ -411,9 +441,7 @@ def cmd_backup():
         if was_running:
             _info('恢复服务运行...')
             cmd_start()
-        if _interactive:
-            _pause_before_exit()
-        sys.exit(1)
+        return False
 
     # 生成备份文件
     timestamp = time.strftime('%Y%m%d_%H%M%S')
@@ -437,10 +465,14 @@ def cmd_backup():
         for old in backups[30:]:
             old.unlink()
 
-    # 如果之前在运行，恢复
+    # 如果之前在运行，尝试恢复
     if was_running:
         _info('恢复服务运行...')
-        cmd_start()
+        if not cmd_start():
+            _warn('备份成功，但服务恢复启动失败，请手动启动')
+            return True  # 备份本身是成功的
+
+    return True
 
 
 # ---------- 交互式菜单 ----------
@@ -488,13 +520,19 @@ def show_menu():
 
         if not choice.isdigit():
             _warn('请输入数字')
-            input('按回车键继续...')
+            try:
+                input('按回车键继续...')
+            except (EOFError, KeyboardInterrupt):
+                break
             continue
 
         idx = int(choice)
         if idx < 1 or idx > len(MENU_ITEMS):
             _warn(f'请输入 1-{len(MENU_ITEMS)} 之间的数字')
-            input('按回车键继续...')
+            try:
+                input('按回车键继续...')
+            except (EOFError, KeyboardInterrupt):
+                break
             continue
 
         name, func = MENU_ITEMS[idx - 1]
@@ -511,10 +549,6 @@ def show_menu():
 
         try:
             func()
-        except SystemExit:
-            # 子命令内部 sys.exit 的情况
-            # 交互模式下不要退出整个程序，回到菜单
-            pass
         except Exception as e:
             _err(f'发生异常: {e}')
 
@@ -557,7 +591,11 @@ def main():
         print()
         sys.exit(1)
 
-    COMMANDS[cmd]()
+    result = COMMANDS[cmd]()
+
+    # 命令行模式下，失败时返回非零退出码
+    if result is False:
+        sys.exit(1)
 
 
 if __name__ == '__main__':
