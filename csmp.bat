@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 chcp 65001 >nul 2>&1
 REM ============================================
 REM CSMP 充电桩合同与结算管理系统 - 服务管理脚本 (Windows)
@@ -17,6 +17,24 @@ set "DB_FILE=%PROJECT_DIR%\db.sqlite3"
 set "BACKUP_DIR=%PROJECT_DIR%\backups"
 set "PORT=8000"
 set "PYTHON=python"
+
+REM ---------- 检查 Python 环境 ----------
+:check_env
+%PYTHON% --version >nul 2>&1
+if %errorlevel% neq 0 (
+    echo [ERROR] 未找到 Python，请先安装 Python 3.10+ 并添加到 PATH
+    pause
+    exit /b 1
+)
+
+REM 检查 Django 是否已安装
+%PYTHON% -c "import django; print(django.VERSION)" >nul 2>&1
+if %errorlevel% neq 0 (
+    set "NEED_INSTALL=1"
+) else (
+    set "NEED_INSTALL="
+)
+goto :eof
 
 if "%1"=="" goto :usage
 if "%1"=="start" goto :start
@@ -48,8 +66,19 @@ REM ============================================
 REM 安装依赖并构建
 REM ============================================
 :prepare
-echo [INFO]  检查依赖...
-%PYTHON% -m pip install -r requirements.txt -q 2>nul
+if defined NEED_INSTALL (
+    echo [INFO]  安装依赖...
+    %PYTHON% -m pip install -r requirements.txt
+    if %errorlevel% neq 0 (
+        echo [ERROR] 依赖安装失败，请检查网络连接或手动执行：pip install -r requirements.txt
+        pause
+        exit /b 1
+    )
+    set "NEED_INSTALL="
+) else (
+    echo [INFO]  检查依赖...
+    %PYTHON% -m pip install -r requirements.txt -q >nul 2>&1
+)
 
 if not exist "frontend\dist\index.html" (
     echo [INFO]  构建前端...
@@ -89,6 +118,7 @@ if "%RUNNING%"=="1" (
     goto :status
 )
 
+call :check_env
 call :prepare
 
 echo [INFO]  启动服务 ^(端口 %PORT%^)...
