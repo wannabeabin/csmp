@@ -17,7 +17,9 @@ import os
 import sys
 import csv
 import time
+import shutil
 import subprocess
+import urllib.request
 from pathlib import Path
 
 # ---------- 基础配置 ----------
@@ -28,9 +30,6 @@ BACKUP_DIR = BASE_DIR / 'backups'
 LOG_FILE = BASE_DIR / 'service.log'
 PORT = 8000
 
-# 标记：是否为交互模式（双击运行）
-_interactive = False
-
 
 # ---------- 终端颜色支持 ----------
 def _enable_ansi_colors():
@@ -38,9 +37,18 @@ def _enable_ansi_colors():
     if sys.platform.startswith('win'):
         try:
             import ctypes
+            from ctypes import wintypes
             kernel32 = ctypes.windll.kernel32
-            # ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
-            kernel32.SetConsoleMode(kernel32.GetStdHandle(-11), 7)
+            STD_OUTPUT_HANDLE = -11
+            ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+
+            h_stdout = kernel32.GetStdHandle(STD_OUTPUT_HANDLE)
+            mode = wintypes.DWORD()
+            if kernel32.GetConsoleMode(h_stdout, ctypes.byref(mode)):
+                kernel32.SetConsoleMode(
+                    h_stdout,
+                    mode.value | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+                )
         except Exception:
             pass
 
@@ -67,20 +75,12 @@ def _is_windows():
 
 
 def _pause_before_exit():
-    """交互模式下，退出前等待用户按键"""
-    if _interactive:
-        print()
-        try:
-            input('按回车键退出...')
-        except (EOFError, KeyboardInterrupt):
-            pass
-
-
-def _fatal(msg):
-    """致命错误：显示错误并退出（交互模式下等待按键）"""
-    _err(msg)
-    _pause_before_exit()
-    sys.exit(1)
+    """交互模式或命令行失败时，退出前等待用户按键，防止窗口一闪而过"""
+    print()
+    try:
+        input('按回车键退出...')
+    except (EOFError, KeyboardInterrupt):
+        pass
 
 
 def _check_python():
@@ -114,11 +114,12 @@ def _is_running():
                 ['tasklist', '/fi', f'PID eq {pid}', '/fo', 'csv', '/nh'],
                 capture_output=True, text=True
             )
-            # 正确解析 CSV，精确匹配 PID 列（第一列）
+            # tasklist CSV 列顺序：映像名, PID, 会话名, 会话#, 内存使用
+            # PID 在第 1 列（索引 1）
             if result.stdout.strip():
                 reader = csv.reader(result.stdout.strip().splitlines())
                 for row in reader:
-                    if row and row[0].isdigit() and int(row[0]) == pid:
+                    if len(row) >= 2 and row[1].isdigit() and int(row[1]) == pid:
                         return True, pid
         except Exception:
             pass
@@ -337,11 +338,11 @@ def cmd_start():
 
 
 def cmd_stop():
-    """停止服务"""
+    """停止服务。返回 True 表示成功停止，False 表示服务未在运行"""
     running, pid = _is_running()
     if not running:
         _warn('服务未在运行')
-        return
+        return False
 
     _info(f'停止服务 (PID: {pid})...')
 
@@ -364,10 +365,11 @@ def cmd_stop():
 
     PID_FILE.unlink(missing_ok=True)
     _ok('服务已停止')
+    return True
 
 
 def cmd_restart():
-    """重启服务"""
+    """重启服务。返回 True 表示成功"""
     _info('重启服务...')
     cmd_stop()
     time.sleep(1)
@@ -375,7 +377,7 @@ def cmd_restart():
 
 
 def cmd_status():
-    """查看状态"""
+    """查看状态。返回 True"""
     print()
     print('=' * 44)
     print('  CSMP 服务状态')
@@ -390,7 +392,6 @@ def cmd_status():
 
         # 简单 HTTP 检查
         try:
-            import urllib.request
             req = urllib.request.Request(f'http://localhost:{PORT}/')
             resp = urllib.request.urlopen(req, timeout=3)
             _ok(f'HTTP 响应: 正常 ({resp.status})')
@@ -420,6 +421,7 @@ def cmd_status():
 
     print('=' * 44)
     print()
+    return True
 
 
 def cmd_backup():
@@ -447,7 +449,6 @@ def cmd_backup():
     timestamp = time.strftime('%Y%m%d_%H%M%S')
     backup_file = BACKUP_DIR / f'db_{timestamp}.sqlite3'
 
-    import shutil
     shutil.copy2(DB_FILE, backup_file)
 
     size = backup_file.stat().st_size
@@ -488,9 +489,6 @@ MENU_ITEMS = [
 
 def show_menu():
     """显示交互式菜单"""
-    global _interactive
-    _interactive = True
-
     while True:
         print()
         print('=' * 44)
@@ -589,12 +587,14 @@ def main():
         print('  python cli.py status    查看状态')
         print('  python cli.py backup    备份数据库')
         print()
+        _pause_before_exit()
         sys.exit(1)
 
     result = COMMANDS[cmd]()
 
-    # 命令行模式下，失败时返回非零退出码
+    # 命令行模式下，失败时暂停再退出（防止双击运行时窗口一闪而过）
     if result is False:
+        _pause_before_exit()
         sys.exit(1)
 
 
