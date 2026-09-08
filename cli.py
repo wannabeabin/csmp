@@ -106,6 +106,16 @@ def _get_psutil():
         return None
 
 
+def _unlink_safe(path):
+    """安全删除文件，兼容 Python 3.7 及以下（missing_ok 是 3.8+ 才有的）"""
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        pass
+
+
 def _is_running():
     """检查服务是否在运行，返回 (是否运行, PID)"""
     if not PID_FILE.exists():
@@ -114,11 +124,11 @@ def _is_running():
     try:
         pid = int(PID_FILE.read_text().strip())
     except (ValueError, OSError):
-        PID_FILE.unlink(missing_ok=True)
+        _unlink_safe(PID_FILE)
         return False, None
 
     if pid <= 0:
-        PID_FILE.unlink(missing_ok=True)
+        _unlink_safe(PID_FILE)
         return False, None
 
     # 检查进程是否存活（优先用 psutil，跨平台统一）
@@ -144,8 +154,9 @@ def _is_running():
             # 无权限查看，但进程肯定存在，不删 PID 文件
             return True, pid
     else:
-        # psutil 未安装时的降级方案（非 Windows 用 os.kill）
+        # psutil 未安装时的降级方案
         if not _is_windows():
+            # Linux/macOS 用 os.kill 检测
             try:
                 os.kill(pid, 0)
                 return True, pid
@@ -155,9 +166,13 @@ def _is_running():
             except OSError:
                 # 其他错误（如权限），保守认为进程还在
                 return True, pid
+        else:
+            # Windows 下没有 psutil 无法可靠检测进程
+            # 保守认为进程可能还在，不删 PID 文件，返回"未知"状态由调用方处理
+            return True, pid
 
     # 进程不存在，清理 PID 文件
-    PID_FILE.unlink(missing_ok=True)
+    _unlink_safe(PID_FILE)
     return False, None
 
 
@@ -223,7 +238,11 @@ def _build_frontend():
     # 检查 node
     node_cmd = _resolve_cmd('node')
     try:
-        subprocess.run([node_cmd, '--version'], capture_output=True, check=True)
+        subprocess.run(
+            [node_cmd, '--version'],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            check=True
+        )
     except (FileNotFoundError, subprocess.CalledProcessError):
         _err('未找到 Node.js，请先安装 Node.js 18+')
         return False
@@ -259,7 +278,8 @@ def _run_migrations():
     result = subprocess.run(
         [sys.executable, 'manage.py', 'migrate', '--noinput'],
         cwd=str(BASE_DIR),
-        capture_output=True, text=True
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        universal_newlines=True
     )
     if result.returncode != 0:
         _err('数据库迁移失败')
@@ -274,7 +294,8 @@ def _collect_static():
     result = subprocess.run(
         [sys.executable, 'manage.py', 'collectstatic', '--noinput'],
         cwd=str(BASE_DIR),
-        capture_output=True, text=True
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        universal_newlines=True
     )
     if result.returncode != 0:
         _warn('静态文件收集失败（不影响运行）')
@@ -340,6 +361,7 @@ def cmd_start():
         f'0.0.0.0:{PORT}', '--noreload'
     ]
 
+    proc = None
     try:
         if _is_windows():
             DETACHED_PROCESS = 0x00000008
@@ -362,6 +384,14 @@ def cmd_start():
 
         # 写入 PID（进程已启动，立即写入）
         PID_FILE.write_text(str(proc.pid))
+    except Exception as e:
+        _err(f'启动进程失败: {e}')
+        if LOG_FILE.exists():
+            try:
+                print(LOG_FILE.read_text(encoding='utf-8', errors='replace'))
+            except Exception:
+                pass
+        return False
     finally:
         # 父进程关闭文件句柄，避免资源泄漏
         log_f.close()
@@ -387,13 +417,13 @@ def cmd_start():
             if PID_FILE.exists():
                 current_pid = int(PID_FILE.read_text().strip())
                 if current_pid == proc.pid:
-                    PID_FILE.unlink(missing_ok=True)
+                    _unlink_safe(PID_FILE)
         except (ValueError, OSError):
             pass
         _err(f'服务启动失败，请查看日志: {LOG_FILE}')
         if LOG_FILE.exists():
             try:
-                print(LOG_FILE.read_text())
+                print(LOG_FILE.read_text(encoding='utf-8', errors='replace'))
             except Exception:
                 pass
         return False
@@ -445,7 +475,7 @@ def cmd_stop():
             except (OSError, ProcessLookupError):
                 pass
 
-    PID_FILE.unlink(missing_ok=True)
+    _unlink_safe(PID_FILE)
     _ok('服务已停止')
     return True
 
@@ -535,7 +565,14 @@ def cmd_backup():
     timestamp = time.strftime('%Y%m%d_%H%M%S')
     backup_file = BACKUP_DIR / f'db_{timestamp}.sqlite3'
 
-    shutil.copy2(DB_FILE, backup_file)
+    try:
+        shutil.copy2(DB_FILE, backup_file)
+    except Exception as e:
+        _err(f'数据库备份失败: {e}')
+        if was_running:
+            _info('恢复服务运行...')
+            cmd_start()
+        return False
 
     size = backup_file.stat().st_size
     print()
@@ -550,7 +587,10 @@ def cmd_backup():
     if len(backups) > 30:
         _info('清理旧备份（保留最近 30 份）...')
         for old in backups[30:]:
-            old.unlink()
+            try:
+                old.unlink()
+            except OSError:
+                _warn(f'清理旧备份失败: {old.name}')
 
     # 如果之前在运行，尝试恢复
     if was_running:
