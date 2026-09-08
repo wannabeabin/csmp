@@ -130,16 +130,24 @@ def _is_running():
             name = proc.name().lower()
             if 'python' in name:
                 return True, pid
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        except psutil.NoSuchProcess:
+            # 进程不存在，继续往下清理 PID 文件
             pass
+        except psutil.AccessDenied:
+            # 无权限查看，但进程肯定存在，不删 PID 文件
+            return True, pid
     else:
         # psutil 未安装时的降级方案（非 Windows 用 os.kill）
         if not _is_windows():
             try:
                 os.kill(pid, 0)
                 return True, pid
-            except (OSError, ProcessLookupError):
+            except ProcessLookupError:
+                # 进程不存在，继续往下清理
                 pass
+            except OSError:
+                # 其他错误（如权限），保守认为进程还在
+                return True, pid
 
     # 进程不存在，清理 PID 文件
     PID_FILE.unlink(missing_ok=True)
@@ -411,7 +419,9 @@ def cmd_stop():
 def cmd_restart():
     """重启服务。返回 True 表示成功"""
     _info('重启服务...')
-    cmd_stop()
+    if not cmd_stop():
+        _err('停止服务失败，无法重启')
+        return False
     time.sleep(1)
     return cmd_start()
 
@@ -474,7 +484,9 @@ def cmd_backup():
     running, pid = _is_running()
     if running:
         _warn('服务正在运行，先停止服务以防止数据库文件损坏...')
-        cmd_stop()
+        if not cmd_stop():
+            _err('无法停止服务，备份已取消（避免数据库文件损坏）')
+            return False
         was_running = True
         time.sleep(1)
 
