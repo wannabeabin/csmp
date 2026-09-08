@@ -4,12 +4,13 @@
 CSMP 充电桩合同与结算管理系统 - 服务管理脚本
 跨平台支持：Windows / Linux / macOS
 
-用法:
-    python cli.py start      启动服务
-    python cli.py stop       停止服务
-    python cli.py restart    重启服务
-    python cli.py status     查看状态
-    python cli.py backup     备份数据库（自动停止→备份→恢复运行）
+用法：
+  双击运行          →  显示交互式菜单，输入数字选择功能
+  命令行运行        →  python cli.py start
+                    →  python cli.py stop
+                    →  python cli.py restart
+                    →  python cli.py status
+                    →  python cli.py backup
 """
 
 import os
@@ -25,6 +26,9 @@ DB_FILE = BASE_DIR / 'db.sqlite3'
 BACKUP_DIR = BASE_DIR / 'backups'
 LOG_FILE = BASE_DIR / 'service.log'
 PORT = 8000
+
+# 标记：是否为交互模式（双击运行）
+_interactive = False
 
 
 # ---------- 工具函数 ----------
@@ -43,6 +47,23 @@ def _err(msg):
 
 def _is_windows():
     return sys.platform.startswith('win')
+
+
+def _pause_before_exit():
+    """交互模式下，退出前等待用户按键"""
+    if _interactive:
+        print()
+        try:
+            input('按回车键退出...')
+        except (EOFError, KeyboardInterrupt):
+            pass
+
+
+def _fatal(msg):
+    """致命错误：显示错误并退出（交互模式下等待按键）"""
+    _err(msg)
+    _pause_before_exit()
+    sys.exit(1)
 
 
 def _check_python():
@@ -228,6 +249,8 @@ def cmd_start():
 
     # 准备环境
     if not _prepare():
+        if _interactive:
+            _pause_before_exit()
         sys.exit(1)
 
     _info(f'启动服务 (端口 {PORT})...')
@@ -240,7 +263,6 @@ def cmd_start():
     ]
 
     if _is_windows():
-        # Windows: 使用 DETACHED_PROCESS 让进程独立运行
         DETACHED_PROCESS = 0x00000008
         CREATE_NEW_PROCESS_GROUP = 0x00000200
         proc = subprocess.Popen(
@@ -251,7 +273,6 @@ def cmd_start():
             creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
         )
     else:
-        # Linux/macOS: 使用 start_new_session
         proc = subprocess.Popen(
             cmd,
             cwd=str(BASE_DIR),
@@ -280,6 +301,8 @@ def cmd_start():
         _err(f'服务启动失败，请查看日志: {LOG_FILE}')
         if LOG_FILE.exists():
             print(LOG_FILE.read_text())
+        if _interactive:
+            _pause_before_exit()
         sys.exit(1)
 
 
@@ -297,7 +320,6 @@ def cmd_stop():
     else:
         try:
             os.kill(pid, 15)  # SIGTERM
-            # 等待 5 秒
             for _ in range(50):
                 try:
                     os.kill(pid, 0)
@@ -305,7 +327,6 @@ def cmd_stop():
                 except (OSError, ProcessLookupError):
                     break
             else:
-                # 还没死，强杀
                 os.kill(pid, 9)  # SIGKILL
                 time.sleep(1)
         except (OSError, ProcessLookupError):
@@ -390,6 +411,8 @@ def cmd_backup():
         if was_running:
             _info('恢复服务运行...')
             cmd_start()
+        if _interactive:
+            _pause_before_exit()
         sys.exit(1)
 
     # 生成备份文件
@@ -410,7 +433,7 @@ def cmd_backup():
     # 清理旧备份（保留 30 份）
     backups = sorted(BACKUP_DIR.glob('*.sqlite3'), key=lambda p: p.stat().st_mtime, reverse=True)
     if len(backups) > 30:
-        _info(f'清理旧备份（保留最近 30 份）...')
+        _info('清理旧备份（保留最近 30 份）...')
         for old in backups[30:]:
             old.unlink()
 
@@ -420,7 +443,89 @@ def cmd_backup():
         cmd_start()
 
 
-# ---------- 主入口 ----------
+# ---------- 交互式菜单 ----------
+MENU_ITEMS = [
+    ('启动服务', cmd_start),
+    ('停止服务', cmd_stop),
+    ('重启服务', cmd_restart),
+    ('查看状态', cmd_status),
+    ('备份数据库', cmd_backup),
+    ('退出', None),
+]
+
+
+def show_menu():
+    """显示交互式菜单"""
+    global _interactive
+    _interactive = True
+
+    while True:
+        print()
+        print('=' * 44)
+        print('  CSMP 充电桩合同与结算管理系统')
+        print('  服务管理')
+        print('=' * 44)
+
+        # 显示当前状态
+        running, pid = _is_running()
+        if running:
+            print(f'  当前状态: \033[32m运行中\033[0m (PID: {pid})')
+        else:
+            print(f'  当前状态: \033[31m已停止\033[0m')
+
+        print('-' * 44)
+
+        for i, (name, _) in enumerate(MENU_ITEMS, 1):
+            print(f'  {i}. {name}')
+
+        print('=' * 44)
+
+        try:
+            choice = input('\n请输入选项数字: ').strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+
+        if not choice.isdigit():
+            _warn('请输入数字')
+            input('按回车键继续...')
+            continue
+
+        idx = int(choice)
+        if idx < 1 or idx > len(MENU_ITEMS):
+            _warn(f'请输入 1-{len(MENU_ITEMS)} 之间的数字')
+            input('按回车键继续...')
+            continue
+
+        name, func = MENU_ITEMS[idx - 1]
+
+        if func is None:
+            # 退出
+            print()
+            _ok('再见！')
+            break
+
+        print()
+        print(f'--- {name} ---')
+        print()
+
+        try:
+            func()
+        except SystemExit:
+            # 子命令内部 sys.exit 的情况
+            # 交互模式下不要退出整个程序，回到菜单
+            pass
+        except Exception as e:
+            _err(f'发生异常: {e}')
+
+        print()
+        try:
+            input('按回车键返回菜单...')
+        except (EOFError, KeyboardInterrupt):
+            break
+
+
+# ---------- 命令行模式 ----------
 COMMANDS = {
     'start': cmd_start,
     'stop': cmd_stop,
@@ -431,22 +536,27 @@ COMMANDS = {
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+    # 无参数 → 交互模式
+    if len(sys.argv) < 2:
+        show_menu()
+        return
+
+    # 有参数 → 命令行模式
+    cmd = sys.argv[1]
+    if cmd not in COMMANDS:
         print()
         print('CSMP 充电桩合同与结算管理系统 - 服务管理')
         print()
-        print('用法: python cli.py <命令>')
+        print('用法:')
+        print('  python cli.py           交互式菜单（推荐双击运行）')
+        print('  python cli.py start     启动服务')
+        print('  python cli.py stop      停止服务')
+        print('  python cli.py restart   重启服务')
+        print('  python cli.py status    查看状态')
+        print('  python cli.py backup    备份数据库')
         print()
-        print('命令:')
-        print('  start     启动服务（自动检查依赖、构建前端、迁移数据库）')
-        print('  stop      停止服务')
-        print('  restart   重启服务')
-        print('  status    查看服务运行状态、数据库信息、备份信息')
-        print('  backup    备份数据库（自动停止→备份→恢复运行）')
-        print()
-        sys.exit(0 if len(sys.argv) < 2 else 1)
+        sys.exit(1)
 
-    cmd = sys.argv[1]
     COMMANDS[cmd]()
 
 
