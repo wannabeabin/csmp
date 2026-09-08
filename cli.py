@@ -106,16 +106,6 @@ def _get_psutil():
         return None
 
 
-def _unlink_safe(path):
-    """安全删除文件，兼容 Python 3.7 及以下（missing_ok 是 3.8+ 才有的）"""
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        pass
-    except OSError:
-        pass
-
-
 def _is_running():
     """检查服务是否在运行，返回 (是否运行, PID)"""
     if not PID_FILE.exists():
@@ -124,11 +114,11 @@ def _is_running():
     try:
         pid = int(PID_FILE.read_text().strip())
     except (ValueError, OSError):
-        _unlink_safe(PID_FILE)
+        PID_FILE.unlink(missing_ok=True)
         return False, None
 
     if pid <= 0:
-        _unlink_safe(PID_FILE)
+        PID_FILE.unlink(missing_ok=True)
         return False, None
 
     # 检查进程是否存活（优先用 psutil，跨平台统一）
@@ -168,11 +158,11 @@ def _is_running():
                 return True, pid
         else:
             # Windows 下没有 psutil 无法可靠检测进程
-            # 保守认为进程可能还在，不删 PID 文件，返回"未知"状态由调用方处理
+            # 保守认为进程可能还在，不删 PID 文件
             return True, pid
 
     # 进程不存在，清理 PID 文件
-    _unlink_safe(PID_FILE)
+    PID_FILE.unlink(missing_ok=True)
     return False, None
 
 
@@ -184,25 +174,15 @@ def _install_deps():
         _err('找不到 requirements.txt')
         return False
 
-    # 先尝试带 --break-system-packages（pip 23.0+），失败则降级
-    base_cmd = [sys.executable, '-m', 'pip', 'install', '-r', str(req_file)]
-
     result = subprocess.run(
-        base_cmd + ['--break-system-packages'],
+        [sys.executable, '-m', 'pip', 'install', '-r', str(req_file),
+         '--break-system-packages'],
         cwd=str(BASE_DIR)
     )
-    if result.returncode == 0:
-        return True
-
-    # 如果是因为不认识 --break-system-packages，降级重试
     if result.returncode != 0:
-        _warn('当前 pip 不支持 --break-system-packages，降级尝试...')
-        result = subprocess.run(base_cmd, cwd=str(BASE_DIR))
-        if result.returncode == 0:
-            return True
-
-    _err('依赖安装失败，请检查网络连接')
-    return False
+        _err('依赖安装失败，请检查网络连接')
+        return False
+    return True
 
 
 def _build_frontend():
@@ -238,11 +218,7 @@ def _build_frontend():
     # 检查 node
     node_cmd = _resolve_cmd('node')
     try:
-        subprocess.run(
-            [node_cmd, '--version'],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            check=True
-        )
+        subprocess.run([node_cmd, '--version'], capture_output=True, check=True)
     except (FileNotFoundError, subprocess.CalledProcessError):
         _err('未找到 Node.js，请先安装 Node.js 18+')
         return False
@@ -278,8 +254,7 @@ def _run_migrations():
     result = subprocess.run(
         [sys.executable, 'manage.py', 'migrate', '--noinput'],
         cwd=str(BASE_DIR),
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        universal_newlines=True
+        capture_output=True, text=True
     )
     if result.returncode != 0:
         _err('数据库迁移失败')
@@ -294,8 +269,7 @@ def _collect_static():
     result = subprocess.run(
         [sys.executable, 'manage.py', 'collectstatic', '--noinput'],
         cwd=str(BASE_DIR),
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        universal_newlines=True
+        capture_output=True, text=True
     )
     if result.returncode != 0:
         _warn('静态文件收集失败（不影响运行）')
@@ -346,8 +320,7 @@ def cmd_start():
 
     _info(f'启动服务 (端口 {PORT})...')
 
-    # 以独占方式创建 PID 文件（防止多实例同时启动的竞态）
-    # 先做二次检查：在写 PID 前再确认一次
+    # 二次检查：写 PID 前再确认一次，防止竞态
     running, _ = _is_running()
     if running:
         _warn('服务刚刚已被启动')
@@ -417,7 +390,7 @@ def cmd_start():
             if PID_FILE.exists():
                 current_pid = int(PID_FILE.read_text().strip())
                 if current_pid == proc.pid:
-                    _unlink_safe(PID_FILE)
+                    PID_FILE.unlink(missing_ok=True)
         except (ValueError, OSError):
             pass
         _err(f'服务启动失败，请查看日志: {LOG_FILE}')
@@ -475,7 +448,7 @@ def cmd_stop():
             except (OSError, ProcessLookupError):
                 pass
 
-    _unlink_safe(PID_FILE)
+    PID_FILE.unlink(missing_ok=True)
     _ok('服务已停止')
     return True
 
