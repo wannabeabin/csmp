@@ -182,6 +182,11 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
+              <el-form-item label="项目投入">
+                <el-switch v-model="permForm.can_view_investments" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
               <el-form-item label="项目文件">
                 <el-switch v-model="permForm.can_view_documents" />
               </el-form-item>
@@ -192,8 +197,18 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
+              <el-form-item label="往来单位">
+                <el-switch v-model="permForm.can_view_business_partners" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
               <el-form-item label="回本预测">
                 <el-switch v-model="permForm.can_view_payback" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="操作日志">
+                <el-switch v-model="permForm.can_view_logs" />
               </el-form-item>
             </el-col>
           </el-row>
@@ -221,6 +236,11 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
+              <el-form-item label="编辑项目投入">
+                <el-switch v-model="permForm.can_edit_investments" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
               <el-form-item label="编辑项目文件">
                 <el-switch v-model="permForm.can_edit_documents" />
               </el-form-item>
@@ -228,6 +248,11 @@
             <el-col :span="12">
               <el-form-item label="编辑杂项备查">
                 <el-switch v-model="permForm.can_edit_misc" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="编辑往来单位">
+                <el-switch v-model="permForm.can_edit_business_partners" />
               </el-form-item>
             </el-col>
           </el-row>

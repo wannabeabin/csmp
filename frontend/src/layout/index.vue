@@ -95,10 +95,14 @@ const menuList = [
   { path: '/bike-contracts', title: '单车合同', icon: 'Bicycle', perm: 'can_view_bike_contracts' },
   { path: '/car-settlements', title: '汽车结算', icon: 'Money', perm: 'can_view_car_settlements' },
   { path: '/bike-settlements', title: '单车结算', icon: 'Wallet', perm: 'can_view_bike_settlements' },
+  { path: '/car-investments', title: '汽车投入', icon: 'Coin', perm: 'can_view_investments' },
+  { path: '/bike-investments', title: '单车投入', icon: 'CreditCard', perm: 'can_view_investments' },
   { path: '/documents', title: '项目文件', icon: 'Folder', perm: 'can_view_documents' },
   { path: '/misc', title: '杂项备查', icon: 'Collection', perm: 'can_view_misc' },
+  { path: '/business-partners', title: '往来单位', icon: 'OfficeBuilding', perm: 'can_view_business_partners' },
   { path: '/payback', title: '回本预测', icon: 'TrendCharts', perm: 'can_view_payback' },
   { path: '/users', title: '用户管理', icon: 'User', perm: 'can_manage_users' },
+  { path: '/logs', title: '操作日志', icon: 'List', perm: 'can_view_logs' },
 ]
 
 const hasPerm = (perm) => userStore.hasPerm(perm)

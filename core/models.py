@@ -4,6 +4,47 @@ from decimal import Decimal
 
 
 # ============================================================
+# 往来单位
+# ============================================================
+
+class BusinessPartner(models.Model):
+    """往来单位 — 公司账户信息登记表，不区分收付角色，角色由引用方字段位置决定"""
+
+    name = models.CharField('公司名称', max_length=200)
+    short_name = models.CharField('简称', max_length=50, blank=True, null=True)
+    account_label = models.CharField('账户标签', max_length=50, blank=True, null=True, help_text='如：基本户、一般户、农行账户等')
+    credit_code = models.CharField('统一社会信用代码', max_length=50, blank=True, null=True)
+    bank_name = models.CharField('开户行', max_length=200, blank=True, null=True)
+    bank_account = models.CharField('账号', max_length=50, blank=True, null=True)
+    address = models.CharField('公司地址', max_length=200, blank=True, null=True)
+    phone = models.CharField('联系电话', max_length=30, blank=True, null=True)
+    contact_person = models.CharField('联系人', max_length=50, blank=True, null=True)
+    remark = models.TextField('备注', blank=True, null=True)
+    is_active = models.BooleanField('启用', default=True)
+
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        db_table = 'business_partners'
+        verbose_name = '往来单位'
+        verbose_name_plural = '往来单位'
+        ordering = ['name', 'account_label']
+        indexes = [
+            models.Index(fields=['name']),
+            models.Index(fields=['is_active']),
+            models.Index(fields=['short_name']),
+            models.Index(fields=['bank_account']),
+        ]
+
+    def __str__(self):
+        label = f'（{self.account_label}）' if self.account_label else ''
+        if self.short_name:
+            return f'{self.short_name}{label} - {self.name}'
+        return f'{self.name}{label}'
+
+
+# ============================================================
 # 合同表抽象基类
 # ============================================================
 
@@ -59,8 +100,8 @@ class BaseContract(models.Model):
     wechat_public = models.CharField('所属公众号', max_length=50, blank=True, null=True)
 
     # 签约主体
-    party_a = models.CharField('甲方', max_length=100, blank=True, null=True)
-    party_b = models.CharField('乙方', max_length=100, blank=True, null=True)
+    party_a = models.CharField('甲方（付款方）', max_length=100, blank=True, null=True)
+    party_b = models.CharField('乙方（收款方）', max_length=100, blank=True, null=True)
     party_c = models.CharField('丙方', max_length=100, blank=True, null=True)
 
     # 合同信息
@@ -106,8 +147,19 @@ class BaseContract(models.Model):
     deposit_return_date = models.DateField('押金退还日期', blank=True, null=True)
 
     # 人员与历史
+    department = models.CharField('部门', max_length=50, blank=True, null=True)
+    project_owner = models.CharField('项目负责人', max_length=50, blank=True, null=True)
     salesman = models.CharField('业务员', max_length=50, blank=True, null=True)
     history_contract = models.CharField('历史合同编号', max_length=50, blank=True, null=True)
+
+    # 合同文件
+    contract_file_name = models.CharField('合同文件名', max_length=255, blank=True, null=True,
+                                         help_text='用户上传时的原始文件名')
+    contract_file_path = models.CharField('合同文件路径', max_length=500, blank=True, null=True,
+                                          help_text='存储路径（相对 MEDIA_ROOT），UUID 命名防重名')
+    contract_file_size = models.BigIntegerField('合同文件大小', blank=True, null=True,
+                                                help_text='文件大小（字节）')
+    contract_file_uploaded_at = models.DateTimeField('合同文件上传时间', blank=True, null=True)
 
     # 备注
     remark = models.TextField('备注', blank=True, null=True)
@@ -181,13 +233,79 @@ class BaseSettlement(models.Model):
     ]
 
     contract_id = models.IntegerField('关联合同ID', blank=True, null=True)
+    project_id = models.CharField('小区ID', max_length=50, blank=True, null=True,
+                                  help_text='公司平台建站生成的小区ID，纯数字，结算时必填')
     project_name = models.CharField('小区名称', max_length=100)
     period_start = models.DateField('结算开始日期')
     period_end = models.DateField('结算结束日期')
     fee_type = models.CharField('费用类型', max_length=30, choices=FEE_TYPE_CHOICES)
-    amount = models.DecimalField('金额', max_digits=12, decimal_places=2)
+
+    # 金额（通用字段，用于统计汇总）
+    amount = models.DecimalField('金额', max_digits=12, decimal_places=2, default=0)
+
+    # ---- 计算过程字段（全部可选，按项目结算方式选用）----
+    previous_reading = models.DecimalField(
+        '上期读数', max_digits=12, decimal_places=2, blank=True, null=True,
+    )
+    current_reading = models.DecimalField(
+        '本期读数', max_digits=12, decimal_places=2, blank=True, null=True,
+    )
+    usage_amount = models.DecimalField(
+        '用量', max_digits=12, decimal_places=2, blank=True, null=True,
+        help_text='用电量/使用量，可由本期读数-上期读数自动计算',
+    )
+    electricity_unit_price = models.DecimalField(
+        '电费单价', max_digits=8, decimal_places=4, blank=True, null=True,
+    )
+    electricity_amount = models.DecimalField(
+        '电费金额', max_digits=12, decimal_places=2, blank=True, null=True,
+    )
+    service_unit_price = models.DecimalField(
+        '服务费单价', max_digits=8, decimal_places=4, blank=True, null=True,
+    )
+    service_amount = models.DecimalField(
+        '服务费金额', max_digits=12, decimal_places=2, blank=True, null=True,
+    )
+    service_share_amount = models.DecimalField(
+        '服务费分成金额', max_digits=12, decimal_places=2, blank=True, null=True,
+    )
+
+    payee_partner = models.ForeignKey(
+        BusinessPartner,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        db_constraint=False,
+        verbose_name='收款方（往来单位）',
+    )
     is_paid = models.BooleanField('是否已付', default=False)
     paid_date = models.DateField('付款日期', blank=True, null=True)
+
+    # ---- 支付方信息（v1.9 新增）----
+    payer_partner = models.ForeignKey(
+        BusinessPartner,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        db_constraint=False,
+        verbose_name='支付方（往来单位）',
+        help_text='关联往来单位，自动带出付款方公司名、银行、账号',
+    )
+    payment_method = models.CharField(
+        '付款方式', max_length=20, blank=True, null=True,
+        help_text='银行转账/微信/支付宝/现金/其他',
+    )
+    payment_reference = models.CharField(
+        '付款流水号', max_length=100, blank=True, null=True,
+        help_text='银行回单号/交易流水号，用于对账查证',
+    )
+    payer_account_tail = models.CharField(
+        '付款账号末四位', max_length=20, blank=True, null=True,
+        help_text='记录从哪个账号付出，末四位足够识别且不暴露完整账号',
+    )
+
     remark = models.TextField('备注', blank=True, null=True)
     created_by = models.ForeignKey(
         User,
@@ -206,12 +324,15 @@ class BaseSettlement(models.Model):
         abstract = True
         ordering = ['-period_end', '-created_at']
         indexes = [
+            models.Index(fields=['project_id']),
             models.Index(fields=['project_name']),
             models.Index(fields=['fee_type']),
             models.Index(fields=['project_name', 'fee_type']),
             models.Index(fields=['period_start']),
             models.Index(fields=['is_paid']),
             models.Index(fields=['contract_id']),
+            models.Index(fields=['payee_partner']),
+            models.Index(fields=['payer_partner']),
         ]
 
     def __str__(self):
@@ -225,12 +346,15 @@ class CarSettlement(BaseSettlement):
         verbose_name = '汽车结算'
         verbose_name_plural = '汽车结算'
         indexes = [
+            models.Index(fields=['project_id']),
             models.Index(fields=['project_name']),
             models.Index(fields=['fee_type']),
             models.Index(fields=['project_name', 'fee_type']),
             models.Index(fields=['period_start']),
             models.Index(fields=['is_paid']),
             models.Index(fields=['contract_id']),
+            models.Index(fields=['payee_partner']),
+            models.Index(fields=['payer_partner']),
         ]
 
 
@@ -241,11 +365,152 @@ class BikeSettlement(BaseSettlement):
         verbose_name = '单车结算'
         verbose_name_plural = '单车结算'
         indexes = [
+            models.Index(fields=['project_id']),
             models.Index(fields=['project_name']),
             models.Index(fields=['fee_type']),
             models.Index(fields=['project_name', 'fee_type']),
             models.Index(fields=['period_start']),
             models.Index(fields=['is_paid']),
+            models.Index(fields=['contract_id']),
+            models.Index(fields=['payee_partner']),
+            models.Index(fields=['payer_partner']),
+        ]
+
+
+# ============================================================
+# 项目投入表抽象基类
+# ============================================================
+
+class BaseProjectInvestment(models.Model):
+    """项目投入表抽象基类 — 汽车投入、单车投入共用字段
+
+    记录前期一次性固定成本（设备采购、安装施工等）和偶发性运维维修支出。
+    与结算表（每期变动成本）分开存储，用于回本分析。
+    """
+
+    INVESTMENT_TYPE_CHOICES = [
+        ('设备采购', '设备采购'),
+        ('设备扩容', '设备扩容'),
+        ('安装施工', '安装施工'),
+        ('报批报建', '报批报建'),
+        ('配电改造', '配电改造'),
+        ('运维维修', '运维维修'),
+        ('其他', '其他'),
+    ]
+
+    # 项目信息
+    project_id = models.CharField('小区ID', max_length=50, blank=True, null=True,
+                                  help_text='公司平台建站生成的小区ID，纯数字')
+    project_name = models.CharField('小区名称', max_length=100)
+    investment_type = models.CharField('投入类型', max_length=30, choices=INVESTMENT_TYPE_CHOICES)
+
+    # 金额
+    amount = models.DecimalField('金额', max_digits=12, decimal_places=2, default=0)
+
+    # 日期
+    investment_date = models.DateField('投入发生日期', blank=True, null=True,
+                                      help_text='到货/完工日期，用于确定回本计算起点')
+    paid_date = models.DateField('付款日期', blank=True, null=True,
+                                 help_text='实际付款日期，历史数据可空')
+
+    # 收款方
+    payee_partner = models.ForeignKey(
+        BusinessPartner,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        db_constraint=False,
+        verbose_name='收款方（往来单位）',
+        help_text='供应商/施工方',
+    )
+
+    # 支付方
+    payer_partner = models.ForeignKey(
+        BusinessPartner,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        db_constraint=False,
+        verbose_name='支付方（往来单位）',
+        help_text='我方付款单位',
+    )
+    payment_method = models.CharField(
+        '付款方式', max_length=20, blank=True, null=True,
+        help_text='银行转账/微信/支付宝/现金/其他',
+    )
+    payment_reference = models.CharField(
+        '付款流水号', max_length=100, blank=True, null=True,
+        help_text='银行回单号/交易流水号，用于对账查证',
+    )
+    payer_account_tail = models.CharField(
+        '付款账号末四位', max_length=20, blank=True, null=True,
+        help_text='记录从哪个账号付出，末四位足够识别且不暴露完整账号',
+    )
+
+    # 关联
+    contract_id = models.IntegerField('关联合同ID', blank=True, null=True)
+
+    # 系统
+    remark = models.TextField('备注', blank=True, null=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        db_constraint=False,
+        verbose_name='录入人',
+    )
+
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        abstract = True
+        ordering = ['-investment_date', '-created_at']
+        indexes = [
+            models.Index(fields=['project_id']),
+            models.Index(fields=['project_name']),
+            models.Index(fields=['investment_type']),
+            models.Index(fields=['payee_partner']),
+            models.Index(fields=['payer_partner']),
+            models.Index(fields=['contract_id']),
+        ]
+
+    def __str__(self):
+        return f'{self.project_name} - {self.investment_type} - {self.amount}'
+
+
+class CarProjectInvestment(BaseProjectInvestment):
+    """汽车充电桩项目投入表"""
+    class Meta:
+        db_table = 'car_project_investments'
+        verbose_name = '汽车项目投入'
+        verbose_name_plural = '汽车项目投入'
+        indexes = [
+            models.Index(fields=['project_id']),
+            models.Index(fields=['project_name']),
+            models.Index(fields=['investment_type']),
+            models.Index(fields=['payee_partner']),
+            models.Index(fields=['payer_partner']),
+            models.Index(fields=['contract_id']),
+        ]
+
+
+class BikeProjectInvestment(BaseProjectInvestment):
+    """单车/电单车充电桩项目投入表"""
+    class Meta:
+        db_table = 'bike_project_investments'
+        verbose_name = '单车项目投入'
+        verbose_name_plural = '单车项目投入'
+        indexes = [
+            models.Index(fields=['project_id']),
+            models.Index(fields=['project_name']),
+            models.Index(fields=['investment_type']),
+            models.Index(fields=['payee_partner']),
+            models.Index(fields=['payer_partner']),
             models.Index(fields=['contract_id']),
         ]
 
@@ -262,7 +527,14 @@ class ProjectDocumentMain(models.Model):
     document_no = models.CharField('文件编号', max_length=50, blank=True, null=True)
     sign_date = models.DateField('签署/出具日期', blank=True, null=True)
     issuing_authority = models.CharField('出具单位', max_length=100, blank=True, null=True)
-    file_path = models.FileField('电子文件', upload_to='project_docs/', blank=True, null=True)
+    # 电子文件（UUID 命名防重名）
+    file_name = models.CharField('文件名', max_length=255, blank=True, null=True,
+                                 help_text='用户上传时的原始文件名')
+    file_path = models.CharField('文件路径', max_length=500, blank=True, null=True,
+                                  help_text='存储路径（相对 MEDIA_ROOT），UUID 命名防重名')
+    file_size = models.BigIntegerField('文件大小', blank=True, null=True,
+                                       help_text='文件大小（字节）')
+    file_uploaded_at = models.DateTimeField('文件上传时间', blank=True, null=True)
     quick_code = models.CharField('快速查询码', max_length=50, blank=True, null=True)
     remark = models.TextField('备注', blank=True, null=True)
 
@@ -317,7 +589,14 @@ class MiscellaneousRecord(models.Model):
     record_no = models.CharField('编号', max_length=50, blank=True, null=True)
     sign_date = models.DateField('日期', blank=True, null=True)
     counterparty = models.CharField('对方单位', max_length=100, blank=True, null=True)
-    file_path = models.FileField('电子文件', upload_to='misc/', blank=True, null=True)
+    # 电子文件（UUID 命名防重名）
+    file_name = models.CharField('文件名', max_length=255, blank=True, null=True,
+                                 help_text='用户上传时的原始文件名')
+    file_path = models.CharField('文件路径', max_length=500, blank=True, null=True,
+                                  help_text='存储路径（相对 MEDIA_ROOT），UUID 命名防重名')
+    file_size = models.BigIntegerField('文件大小', blank=True, null=True,
+                                       help_text='文件大小（字节）')
+    file_uploaded_at = models.DateTimeField('文件上传时间', blank=True, null=True)
     quick_code = models.CharField('快速查询码', max_length=50, blank=True, null=True)
     remark = models.TextField('备注', blank=True, null=True)
 
@@ -370,10 +649,15 @@ class UserProfile(models.Model):
     can_edit_documents = models.BooleanField('编辑项目文件', default=True)
     can_view_misc = models.BooleanField('查看杂项备查', default=True)
     can_edit_misc = models.BooleanField('编辑杂项备查', default=True)
+    can_view_business_partners = models.BooleanField('查看往来单位', default=True)
+    can_edit_business_partners = models.BooleanField('编辑往来单位', default=True)
+    can_view_investments = models.BooleanField('查看项目投入', default=True)
+    can_edit_investments = models.BooleanField('编辑项目投入', default=True)
     can_import = models.BooleanField('批量导入', default=True)
     can_export = models.BooleanField('导出Excel', default=True)
     can_manage_users = models.BooleanField('用户管理', default=False)
     can_view_payback = models.BooleanField('回本预测', default=False)
+    can_view_logs = models.BooleanField('查看操作日志', default=False)
 
     created_at = models.DateTimeField('创建时间', auto_now_add=True)
     updated_at = models.DateTimeField('更新时间', auto_now=True)
@@ -402,10 +686,15 @@ class UserProfile(models.Model):
             'can_edit_documents': self.can_edit_documents,
             'can_view_misc': self.can_view_misc,
             'can_edit_misc': self.can_edit_misc,
+            'can_view_business_partners': self.can_view_business_partners,
+            'can_edit_business_partners': self.can_edit_business_partners,
+            'can_view_investments': self.can_view_investments,
+            'can_edit_investments': self.can_edit_investments,
             'can_import': self.can_import,
             'can_export': self.can_export,
             'can_manage_users': self.can_manage_users,
             'can_view_payback': self.can_view_payback,
+            'can_view_logs': self.can_view_logs,
         }
 
 
@@ -462,4 +751,96 @@ class PasswordResetRequest(models.Model):
 
     def __str__(self):
         return f'{self.requester.username} - {self.get_status_display()}'
+
+
+# ============================================================
+# 操作日志
+# ============================================================
+
+class OperationLog(models.Model):
+    """操作日志 — 记录用户对各业务表的增删改操作，用于审计追溯"""
+
+    ACTION_CHOICES = [
+        ('create', '新增'),
+        ('update', '修改'),
+        ('delete', '删除'),
+        ('upload', '文件上传'),
+        ('download', '文件下载'),
+    ]
+
+    TABLE_CHOICES = [
+        ('car_contracts', '汽车合同'),
+        ('bike_contracts', '单车合同'),
+        ('car_settlements', '汽车结算'),
+        ('bike_settlements', '单车结算'),
+        ('car_project_investments', '汽车项目投入'),
+        ('bike_project_investments', '单车项目投入'),
+        ('project_documents', '项目文件'),
+        ('miscellaneous_records', '杂项备查'),
+        ('business_partners', '往来单位'),
+    ]
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        db_constraint=False,
+        verbose_name='操作人',
+    )
+    username = models.CharField('操作人用户名', max_length=150, help_text='冗余存储，用户删除后仍可查')
+    action = models.CharField('操作类型', max_length=20, choices=ACTION_CHOICES)
+    table_name = models.CharField('表名', max_length=50, choices=TABLE_CHOICES)
+    record_id = models.IntegerField('记录ID', help_text='被操作的记录主键')
+    record_desc = models.CharField('记录描述', max_length=200, blank=True, null=True,
+                                   help_text='记录的可读描述，如合同编号+小区名')
+    changes = models.TextField('变更内容', blank=True, null=True,
+                               help_text='JSON 格式的变更前后快照')
+    ip_address = models.CharField('IP地址', max_length=50, blank=True, null=True)
+    created_at = models.DateTimeField('操作时间', auto_now_add=True)
+
+    class Meta:
+        db_table = 'operation_logs'
+        verbose_name = '操作日志'
+        verbose_name_plural = '操作日志'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user']),
+            models.Index(fields=['action']),
+            models.Index(fields=['table_name']),
+            models.Index(fields=['created_at']),
+            models.Index(fields=['table_name', 'record_id']),
+        ]
+
+    def __str__(self):
+        return f'{self.username} {self.get_action_display()} {self.get_table_name_display()}#{self.record_id}'
+
+    @classmethod
+    def log(cls, request, action, table_name, record_id, record_desc='', changes=None):
+        """快捷方法：记录一条操作日志"""
+        user = request.user if request.user.is_authenticated else None
+        username = user.username if user else '匿名'
+        # 获取 IP
+        xff = request.META.get('HTTP_X_FORWARDED_FOR')
+        ip = xff.split(',')[0].strip() if xff else request.META.get('REMOTE_ADDR', '')
+
+        import json
+        changes_json = None
+        if changes:
+            try:
+                changes_json = json.dumps(changes, ensure_ascii=False, default=str)
+            except (TypeError, ValueError):
+                changes_json = str(changes)
+
+        return cls.objects.create(
+            user=user,
+            username=username,
+            action=action,
+            table_name=table_name,
+            record_id=record_id,
+            record_desc=record_desc,
+            changes=changes_json,
+            ip_address=ip,
+        )
 

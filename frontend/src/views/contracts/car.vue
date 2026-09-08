@@ -25,6 +25,9 @@
         <el-form-item>
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
+          <el-button type="success" :loading="exportLoading" @click="handleExportExcel">
+            <el-icon><Download /></el-icon>导出Excel
+          </el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -79,11 +82,21 @@
           </template>
         </el-table-column>
         <el-table-column prop="party_b" label="乙方" width="120" show-overflow-tooltip />
+        <el-table-column prop="department" label="部门" width="100" show-overflow-tooltip />
+        <el-table-column prop="project_owner" label="项目负责人" width="100" show-overflow-tooltip />
         <el-table-column prop="device_count" label="设备数" width="80" align="center" />
         <el-table-column prop="sign_date" label="签订日期" width="110" align="center" />
         <el-table-column prop="end_date" label="到期日期" width="110" align="center" />
         <el-table-column prop="deposit_amount" label="押金" width="100" align="right">
           <template #default="{ row }">¥{{ Number(row.deposit_amount || 0).toLocaleString() }}</template>
+        </el-table-column>
+        <el-table-column label="文件" width="70" align="center">
+          <template #default="{ row }">
+            <el-tooltip v-if="row.contract_file_name" :content="row.contract_file_name" placement="top">
+              <el-icon color="#67c23a" :size="18"><Document /></el-icon>
+            </el-tooltip>
+            <span v-else style="color: #c0c4cc">—</span>
+          </template>
         </el-table-column>
         <el-table-column label="操作" width="160" fixed="right" align="center">
           <template #default="{ row }">
@@ -226,6 +239,16 @@
                 </el-form-item>
               </el-col>
               <el-col :span="12">
+                <el-form-item label="部门">
+                  <el-input v-model="formData.department" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item label="项目负责人">
+                  <el-input v-model="formData.project_owner" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
                 <el-form-item label="业务员">
                   <el-input v-model="formData.salesman" />
                 </el-form-item>
@@ -325,6 +348,95 @@
               <el-input v-model="formData.remark" type="textarea" :rows="6" />
             </el-form-item>
           </el-tab-pane>
+
+          <el-tab-pane label="合同文件" name="file">
+            <!-- 查看模式：显示文件信息 + 下载 -->
+            <div v-if="dialogMode === 'view' && formData.contract_file_name">
+              <el-descriptions :column="1" border>
+                <el-descriptions-item label="文件名">{{ formData.contract_file_name }}</el-descriptions-item>
+                <el-descriptions-item label="文件大小">{{ formatFileSize(formData.contract_file_size) }}</el-descriptions-item>
+                <el-descriptions-item label="上传时间">{{ formData.contract_file_uploaded_at || '—' }}</el-descriptions-item>
+              </el-descriptions>
+              <el-button type="primary" style="margin-top: 12px" @click="handleDownloadFile(row)">
+                <el-icon><Download /></el-icon>下载合同文件
+              </el-button>
+            </div>
+
+            <!-- 编辑模式：已有文件显示信息+下载+替换 -->
+            <div v-else-if="dialogMode === 'edit' && formData.contract_file_name && !selectedFile">
+              <el-descriptions :column="1" border>
+                <el-descriptions-item label="文件名">{{ formData.contract_file_name }}</el-descriptions-item>
+                <el-descriptions-item label="文件大小">{{ formatFileSize(formData.contract_file_size) }}</el-descriptions-item>
+                <el-descriptions-item label="上传时间">{{ formData.contract_file_uploaded_at || '—' }}</el-descriptions-item>
+              </el-descriptions>
+              <div style="margin-top: 12px; display: flex; gap: 8px">
+                <el-button type="primary" @click="handleDownloadFile(formData)">
+                  <el-icon><Download /></el-icon>下载
+                </el-button>
+                <el-button @click="selectedFile = null; fileInputRef?.click()">
+                  <el-icon><Refresh /></el-icon>替换文件
+                </el-button>
+              </div>
+            </div>
+
+            <!-- 新增模式或编辑替换文件：上传区域 -->
+            <div v-else>
+              <el-alert
+                v-if="dialogMode === 'add'"
+                title="合同记录创建后不可删除，请确认上传的文件正确。"
+                type="warning"
+                show-icon
+                :closable="false"
+                style="margin-bottom: 12px"
+              />
+              <el-upload
+                drag
+                :auto-upload="false"
+                :show-file-list="false"
+                :on-change="handleFileSelect"
+              >
+                <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+                <div class="el-upload__text">
+                  将文件拖到此处，或 <em>点击上传</em>
+                </div>
+                <template #tip>
+                  <div class="el-upload__tip">格式不限，大小不超过 66MB</div>
+                </template>
+              </el-upload>
+              <div v-if="selectedFile" class="selected-file-info">
+                <el-icon color="#67c23a"><Document /></el-icon>
+                <span>{{ selectedFile.name }}</span>
+                <span style="color: #909399; font-size: 12px">（{{ formatFileSize(selectedFile.size) }}）</span>
+                <el-button link type="danger" size="small" @click="selectedFile = null">移除</el-button>
+              </div>
+              <el-button
+                v-if="dialogMode === 'edit' && formData.contract_file_name"
+                link
+                type="primary"
+                size="small"
+                style="margin-top: 8px"
+                @click="selectedFile = null"
+              >取消替换，保留原文件</el-button>
+            </div>
+
+            <!-- 编辑模式无文件且未选择文件时 -->
+            <div v-if="dialogMode === 'edit' && !formData.contract_file_name && !selectedFile">
+              <el-upload
+                drag
+                :auto-upload="false"
+                :show-file-list="false"
+                :on-change="handleFileSelect"
+              >
+                <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+                <div class="el-upload__text">
+                  将文件拖到此处，或 <em>点击上传</em>
+                </div>
+                <template #tip>
+                  <div class="el-upload__tip">格式不限，大小不超过 66MB</div>
+                </template>
+              </el-upload>
+            </div>
+          </el-tab-pane>
         </el-tabs>
       </el-form>
       <template #footer>
@@ -413,6 +525,36 @@
             </el-form-item>
           </el-col>
         </el-row>
+        <el-form-item label="合同文件" required>
+          <el-alert
+            title="合同记录创建后不可删除，请确认上传的文件正确。"
+            type="warning"
+            show-icon
+            :closable="false"
+            style="margin-bottom: 8px"
+          />
+          <el-upload
+            drag
+            :auto-upload="false"
+            :show-file-list="false"
+            :on-change="handleBatchFileSelect"
+            style="width: 100%"
+          >
+            <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+            <div class="el-upload__text">
+              将文件拖到此处，或 <em>点击上传</em>
+            </div>
+            <template #tip>
+              <div class="el-upload__tip">格式不限，大小不超过 66MB。所有小区共享同一份文件</div>
+            </template>
+          </el-upload>
+          <div v-if="batchFile" class="selected-file-info">
+            <el-icon color="#67c23a"><Document /></el-icon>
+            <span>{{ batchFile.name }}</span>
+            <span style="color: #909399; font-size: 12px">（{{ formatFileSize(batchFile.size) }}）</span>
+            <el-button link type="danger" size="small" @click="batchFile = null">移除</el-button>
+          </div>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="batchDialogVisible = false">取消</el-button>
@@ -487,9 +629,12 @@ import {
   updateContract,
   deleteContract,
   batchCreateContract,
+  uploadContractFile,
+  downloadContractFile,
   downloadTemplate,
   importData,
   exportData,
+  exportQueryExcel,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -622,9 +767,15 @@ const defaultFormData = () => ({
   deposit_status: '未支付',
   deposit_paid_date: '',
   deposit_return_date: '',
+  department: '',
+  project_owner: '',
   salesman: '',
   history_contract: '',
   remark: '',
+  contract_file_name: '',
+  contract_file_path: '',
+  contract_file_size: null,
+  contract_file_uploaded_at: '',
 })
 
 const formData = reactive(defaultFormData())
@@ -634,8 +785,44 @@ const formRules = {
   project_name: [{ required: true, message: '请输入小区名称', trigger: 'blur' }],
 }
 
+// 合同文件
+const selectedFile = ref(null)
+const batchFile = ref(null)
+
+const formatFileSize = (bytes) => {
+  if (!bytes) return '—'
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  return (bytes / 1024 / 1024).toFixed(1) + ' MB'
+}
+
+const handleFileSelect = (file) => {
+  if (file.size > 66 * 1024 * 1024) {
+    ElMessage.error('文件大小不能超过 66MB')
+    return
+  }
+  selectedFile.value = file.raw
+}
+
+const handleBatchFileSelect = (file) => {
+  if (file.size > 66 * 1024 * 1024) {
+    ElMessage.error('文件大小不能超过 66MB')
+    return
+  }
+  batchFile.value = file.raw
+}
+
+const handleDownloadFile = async (row) => {
+  try {
+    await downloadContractFile(props.contractType, row.id)
+  } catch (e) {
+    ElMessage.error('下载失败')
+  }
+}
+
 const handleAdd = () => {
   Object.assign(formData, defaultFormData())
+  selectedFile.value = null
   dialogMode.value = 'add'
   activeTab.value = 'basic'
   dialogVisible.value = true
@@ -643,6 +830,7 @@ const handleAdd = () => {
 
 const handleEdit = (row) => {
   Object.assign(formData, defaultFormData(), row)
+  selectedFile.value = null
   dialogMode.value = 'edit'
   activeTab.value = 'basic'
   dialogVisible.value = true
@@ -650,6 +838,7 @@ const handleEdit = (row) => {
 
 const handleView = (row) => {
   Object.assign(formData, defaultFormData(), row)
+  selectedFile.value = null
   dialogMode.value = 'view'
   activeTab.value = 'basic'
   dialogVisible.value = true
@@ -661,16 +850,43 @@ const handleSubmit = async () => {
   } catch (e) {
     return
   }
+  // 新增模式：文件必填
+  if (dialogMode.value === 'add' && !selectedFile.value) {
+    ElMessage.warning('请上传合同文件')
+    activeTab.value = 'file'
+    return
+  }
   submitLoading.value = true
   try {
     if (dialogMode.value === 'add') {
-      await createContract(props.contractType, formData)
+      // 新增：先创建记录，再上传文件
+      const payload = { ...formData }
+      // 移除文件相关字段（通过 API 上传）
+      delete payload.contract_file_name
+      delete payload.contract_file_path
+      delete payload.contract_file_size
+      delete payload.contract_file_uploaded_at
+      const res = await createContract(props.contractType, payload)
+      // 上传文件
+      if (selectedFile.value) {
+        await uploadContractFile(props.contractType, res.id, selectedFile.value)
+      }
       ElMessage.success('新增成功')
     } else {
-      await updateContract(props.contractType, formData.id, formData)
+      // 编辑：如果有新选择的文件，先更新合同信息再上传文件
+      const payload = { ...formData }
+      delete payload.contract_file_name
+      delete payload.contract_file_path
+      delete payload.contract_file_size
+      delete payload.contract_file_uploaded_at
+      await updateContract(props.contractType, formData.id, payload)
+      if (selectedFile.value) {
+        await uploadContractFile(props.contractType, formData.id, selectedFile.value)
+      }
       ElMessage.success('更新成功')
     }
     dialogVisible.value = false
+    selectedFile.value = null
     loadList()
   } finally {
     submitLoading.value = false
@@ -727,11 +943,27 @@ const handleBatchSubmit = async () => {
     ElMessage.warning('请至少添加一个小区')
     return
   }
+  if (!batchFile.value) {
+    ElMessage.warning('请上传合同文件')
+    return
+  }
   submitLoading.value = true
   try {
-    const res = await batchCreateContract(props.contractType, batchForm)
+    const formData = new FormData()
+    // project_names 转 JSON
+    formData.append('project_names', JSON.stringify(batchForm.project_names))
+    // 其他字段
+    for (const [key, value] of Object.entries(batchForm)) {
+      if (key === 'project_names') continue
+      if (value !== '' && value !== null && value !== undefined) {
+        formData.append(key, value)
+      }
+    }
+    formData.append('file', batchFile.value)
+    const res = await batchCreateContract(props.contractType, formData)
     ElMessage.success(res.message || '批量创建成功')
     batchDialogVisible.value = false
+    batchFile.value = null
     loadList()
   } finally {
     submitLoading.value = false
@@ -779,6 +1011,26 @@ const handleExport = () => {
   }
   exportData(dataType, params)
   ElMessage.success('导出中，请稍候...')
+}
+
+// 导出Excel（查询结果）
+const exportLoading = ref(false)
+const handleExportExcel = async () => {
+  exportLoading.value = true
+  try {
+    const params = {
+      status: filterForm.status,
+      contract_type: filterForm.contract_type,
+      search: filterForm.search,
+    }
+    const typeLabel = props.contractType === 'car' ? '汽车' : '单车'
+    await exportQueryExcel(`${props.contractType}-contracts`, params, `${typeLabel}合同导出`)
+    ElMessage.success('导出成功')
+  } catch (e) {
+    ElMessage.error('导出失败')
+  } finally {
+    exportLoading.value = false
+  }
 }
 
 onMounted(() => {
@@ -850,5 +1102,16 @@ onMounted(() => {
   color: #909399;
   text-align: center;
   margin-top: 4px;
+}
+
+.selected-file-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #f0f9eb;
+  border-radius: 4px;
+  margin-top: 8px;
+  font-size: 13px;
 }
 </style>

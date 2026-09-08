@@ -17,6 +17,9 @@
         <el-form-item>
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
+          <el-button type="success" :loading="exportLoading" @click="handleExport">
+            <el-icon><Download /></el-icon>导出Excel
+          </el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -39,6 +42,12 @@
         <el-table-column prop="document_no" label="文件编号" width="140" />
         <el-table-column prop="sign_date" label="日期" width="110" align="center" />
         <el-table-column prop="issuing_authority" label="出具单位" width="140" show-overflow-tooltip />
+        <el-table-column label="电子文件" width="120" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.file_name" type="success" size="small">已上传</el-tag>
+            <el-tag v-else type="info" size="small">无</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="quick_code" label="快速查询码" width="110" />
         <el-table-column label="关联小区" min-width="150">
           <template #default="{ row }">
@@ -50,10 +59,10 @@
             >{{ link.project_name }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160" fixed="right" align="center">
+        <el-table-column label="操作" width="180" fixed="right" align="center">
           <template #default="{ row }">
             <el-button
-              v-if="row.file_path"
+              v-if="row.file_name"
               link
               type="primary"
               size="small"
@@ -81,7 +90,7 @@
     <el-dialog
       v-model="dialogVisible"
       :title="dialogMode === 'edit' ? '编辑文件' : '新增文件'"
-      width="600px"
+      width="620px"
       :close-on-click-modal="false"
     >
       <el-form :model="formData" label-width="100px">
@@ -112,18 +121,59 @@
             </el-form-item>
           </el-col>
         </el-row>
+
+        <!-- 文件上传区域 -->
+        <el-form-item label="电子文件">
+          <!-- 编辑模式：已有文件且未选择新文件 -->
+          <div v-if="dialogMode === 'edit' && formData.file_name && !selectedFile" style="width: 100%">
+            <div class="file-info-row">
+              <el-icon color="#67c23a"><Document /></el-icon>
+              <span class="file-name-text">{{ formData.file_name }}</span>
+              <span class="file-size-text" v-if="formData.file_size">（{{ formatFileSize(formData.file_size) }}）</span>
+            </div>
+            <div style="margin-top: 8px; display: flex; gap: 8px">
+              <el-button type="primary" size="small" @click="handleDownload(formData)">
+                <el-icon><Download /></el-icon>下载
+              </el-button>
+              <el-button size="small" @click="fileInputRef?.click()">
+                <el-icon><Refresh /></el-icon>替换文件
+              </el-button>
+              <el-button link type="danger" size="small" @click="handleRemoveFile">移除文件</el-button>
+            </div>
+          </div>
+
+          <!-- 新增模式 或 编辑替换 或 编辑无文件 -->
+          <div v-else style="width: 100%">
+            <el-upload
+              drag
+              :auto-upload="false"
+              :show-file-list="false"
+              :on-change="handleFileSelect"
+            >
+              <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+              <div class="el-upload__text">将文件拖到此处，或 <em>点击上传</em></div>
+              <template #tip>
+                <div class="el-upload__tip">格式不限，大小不超过 66MB</div>
+              </template>
+            </el-upload>
+            <div v-if="selectedFile" class="selected-file-info">
+              <el-icon color="#67c23a"><Document /></el-icon>
+              <span>{{ selectedFile.name }}</span>
+              <span class="file-size-text">（{{ formatFileSize(selectedFile.size) }}）</span>
+              <el-button link type="danger" size="small" @click="selectedFile = null">移除</el-button>
+            </div>
+            <el-button
+              v-if="dialogMode === 'edit' && formData.file_name"
+              link
+              type="primary"
+              size="small"
+              style="margin-top: 8px"
+              @click="selectedFile = null"
+            >取消替换，保留原文件</el-button>
+          </div>
+        </el-form-item>
+
         <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="上传文件">
-              <el-upload
-                :auto-upload="false"
-                :limit="1"
-                :on-change="handleFileChange"
-              >
-                <el-button>选择文件</el-button>
-              </el-upload>
-            </el-form-item>
-          </el-col>
           <el-col :span="12">
             <el-form-item label="快速查询码">
               <el-input v-model="formData.quick_code" />
@@ -163,8 +213,14 @@ import {
   createDocument,
   updateDocument,
   deleteDocument,
+  uploadDocumentFile,
+  downloadDocumentFile,
+  exportQueryExcel,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  Search, RefreshLeft, Plus, Document, Download, Refresh, UploadFilled,
+} from '@element-plus/icons-vue'
 
 const userStore = useUserStore()
 const canEdit = computed(() => userStore.hasPerm('can_edit_documents'))
@@ -228,7 +284,8 @@ const handleSizeChange = (s) => {
 const dialogVisible = ref(false)
 const dialogMode = ref('add')
 const submitLoading = ref(false)
-const uploadFile = ref(null)
+const selectedFile = ref(null)
+const fileInputRef = ref(null)
 
 const defaultForm = () => ({
   id: null,
@@ -237,6 +294,10 @@ const defaultForm = () => ({
   document_no: '',
   sign_date: '',
   issuing_authority: '',
+  file_name: '',
+  file_path: '',
+  file_size: null,
+  file_uploaded_at: null,
   quick_code: '',
   remark: '',
   project_links_input: [],
@@ -245,7 +306,7 @@ const formData = reactive(defaultForm())
 
 const handleAdd = () => {
   Object.assign(formData, defaultForm())
-  uploadFile.value = null
+  selectedFile.value = null
   dialogMode.value = 'add'
   dialogVisible.value = true
 }
@@ -254,13 +315,31 @@ const handleEdit = (row) => {
   Object.assign(formData, defaultForm(), row, {
     project_links_input: (row.project_links || []).map((l) => l.project_name),
   })
-  uploadFile.value = null
+  selectedFile.value = null
   dialogMode.value = 'edit'
   dialogVisible.value = true
 }
 
-const handleFileChange = (file) => {
-  uploadFile.value = file.raw
+const handleFileSelect = (file) => {
+  selectedFile.value = file.raw
+}
+
+const handleRemoveFile = () => {
+  ElMessageBox.confirm('确定要移除当前文件吗？移除后需重新上传。', '提示', { type: 'warning' })
+    .then(() => {
+      formData.file_name = ''
+      formData.file_path = ''
+      formData.file_size = null
+      formData.file_uploaded_at = null
+    })
+    .catch(() => {})
+}
+
+const formatFileSize = (bytes) => {
+  if (!bytes) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
 const handleSubmit = async () => {
@@ -270,27 +349,42 @@ const handleSubmit = async () => {
   }
   submitLoading.value = true
   try {
-    // 用 FormData 提交（支持文件上传）
-    const fd = new FormData()
-    Object.keys(formData).forEach((key) => {
-      if (key === 'project_links_input' || key === 'id' || formData[key] === undefined || formData[key] === null) return
-      fd.append(key, formData[key])
-    })
-    // 关联小区
-    formData.project_links_input.forEach((name, idx) => {
-      fd.append(`project_links_input[${idx}]`, name)
-    })
-    if (uploadFile.value) {
-      fd.append('file_path', uploadFile.value)
+    // 提交数据（不含文件，文件单独上传）
+    const payload = {
+      document_name: formData.document_name,
+      document_type: formData.document_type || null,
+      document_no: formData.document_no || null,
+      sign_date: formData.sign_date || null,
+      issuing_authority: formData.issuing_authority || null,
+      quick_code: formData.quick_code || null,
+      remark: formData.remark || null,
+      project_links_input: formData.project_links_input,
     }
 
-    // 注意：文件上传需要单独处理 API，这里简化用现有的接口
     if (dialogMode.value === 'add') {
-      await createDocument(Object.fromEntries(fd))
-      ElMessage.success('新增成功')
+      const res = await createDocument(payload)
+      if (selectedFile.value) {
+        try {
+          await uploadDocumentFile(res.id, selectedFile.value)
+          ElMessage.success('新增成功，文件已上传')
+        } catch {
+          ElMessage.warning('记录已创建，但文件上传失败，请稍后在编辑中重新上传')
+        }
+      } else {
+        ElMessage.success('新增成功')
+      }
     } else {
-      await updateDocument(formData.id, Object.fromEntries(fd))
-      ElMessage.success('更新成功')
+      await updateDocument(formData.id, payload)
+      if (selectedFile.value) {
+        try {
+          await uploadDocumentFile(formData.id, selectedFile.value)
+          ElMessage.success('更新成功，文件已替换')
+        } catch {
+          ElMessage.warning('记录已更新，但文件上传失败，请稍后重新上传')
+        }
+      } else {
+        ElMessage.success('更新成功')
+      }
     }
     dialogVisible.value = false
     loadList()
@@ -311,9 +405,29 @@ const handleDelete = (row) => {
     .catch(() => {})
 }
 
-const handleDownload = (row) => {
-  if (row.file_path) {
-    window.open(row.file_path, '_blank')
+const handleDownload = async (row) => {
+  try {
+    await downloadDocumentFile(row.id)
+  } catch {
+    ElMessage.error('下载失败')
+  }
+}
+
+// 导出Excel
+const exportLoading = ref(false)
+const handleExport = async () => {
+  exportLoading.value = true
+  try {
+    const params = {
+      document_type: filterForm.document_type,
+      search: filterForm.search,
+    }
+    await exportQueryExcel('project-documents', params, '项目文件导出')
+    ElMessage.success('导出成功')
+  } catch (e) {
+    ElMessage.error('导出失败')
+  } finally {
+    exportLoading.value = false
   }
 }
 
@@ -346,5 +460,14 @@ onMounted(() => {
   margin-top: 16px;
   display: flex;
   justify-content: flex-end;
+}
+
+.file-info-row { display: flex; align-items: center; gap: 6px; }
+.file-name-text { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-size-text { color: #909399; font-size: 12px; }
+.selected-file-info {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 8px; padding: 8px 12px;
+  background: #f0f9eb; border-radius: 4px;
 }
 </style>

@@ -5,14 +5,18 @@ from .api_views import (
     BikeContractViewSet,
     CarSettlementViewSet,
     BikeSettlementViewSet,
+    CarProjectInvestmentViewSet,
+    BikeProjectInvestmentViewSet,
     ProjectDocumentViewSet,
     MiscellaneousRecordViewSet,
     DashboardViewSet,
+    BusinessPartnerViewSet,
+    OperationLogViewSet,
 )
 from .auth_api import LoginView, LogoutView, UserInfoView
 from .warning_api import ContractExpiryWarningView
 from .import_export_api import TemplateDownloadView, ImportView, ExportView
-from .settlement_sheet_api import SettlementSheetView
+from .settlement_sheet_api import SettlementSheetView, SettlementTemplateListView
 from .user_api import UserViewSet
 from .password_reset_api import (
     PasswordResetRequestView,
@@ -30,11 +34,21 @@ router.register(r'bike-contracts', BikeContractViewSet, basename='bike-contract'
 router.register(r'car-settlements', CarSettlementViewSet, basename='car-settlement')
 router.register(r'bike-settlements', BikeSettlementViewSet, basename='bike-settlement')
 
+# 项目投入
+router.register(r'car-investments', CarProjectInvestmentViewSet, basename='car-investment')
+router.register(r'bike-investments', BikeProjectInvestmentViewSet, basename='bike-investment')
+
 # 项目文件
 router.register(r'project-documents', ProjectDocumentViewSet, basename='project-document')
 
 # 杂项备查
 router.register(r'misc-records', MiscellaneousRecordViewSet, basename='misc-record')
+
+# 往来单位
+router.register(r'business-partners', BusinessPartnerViewSet, basename='business-partner')
+
+# 操作日志
+router.register(r'operation-logs', OperationLogViewSet, basename='operation-log')
 
 # 首页看板
 router.register(r'dashboard', DashboardViewSet, basename='dashboard')
@@ -58,6 +72,7 @@ urlpatterns = [
     path('<str:data_type>/import/', ImportView.as_view(), name='data-import'),
     path('<str:data_type>/export/', ExportView.as_view(), name='data-export'),
     path('<str:data_type>/settlement-sheet/', SettlementSheetView.as_view(), name='settlement-sheet'),
+    path('settlement-templates/', SettlementTemplateListView.as_view(), name='settlement-templates'),
 
     # 密码重置
     path('password-reset/request/', PasswordResetRequestView.as_view(), name='password-reset-request'),

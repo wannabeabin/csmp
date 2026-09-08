@@ -30,6 +30,43 @@ export const batchUpdateContract = (type, data) => request.put(`/${type}-contrac
 export const getContractsByCode = (type, contractCode) =>
   request.get(`/${type}-contracts/by-code/`, { params: { contract_code: contractCode } })
 
+// 合同文件上传/下载
+export const uploadContractFile = (type, id, file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request.post(`/${type}-contracts/${id}/upload-file/`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+export const downloadContractFile = (type, id) => {
+  const token = localStorage.getItem('token')
+  return fetch(`/api/${type}-contracts/${id}/download-file/`, {
+    headers: { 'Authorization': `Token ${token}` },
+  }).then((res) => {
+    if (!res.ok) throw new Error('下载失败')
+    return res.blob()
+  }).then((blob) => {
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    // 从 Content-Disposition 提取文件名，回退到默认
+    const disposition = res.headers.get('Content-Disposition')
+    let filename = '合同文件'
+    if (disposition) {
+      const match = disposition.match(/filename\*=UTF-8''(.+)/)
+      if (match) {
+        filename = decodeURIComponent(match[1])
+      }
+    }
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+  })
+}
+
 // ============================================================
 // 结算管理
 // ============================================================
@@ -38,6 +75,15 @@ export const getSettlementDetail = (type, id) => request.get(`/${type}-settlemen
 export const createSettlement = (type, data) => request.post(`/${type}-settlements/`, data)
 export const updateSettlement = (type, id, data) => request.put(`/${type}-settlements/${id}/`, data)
 export const deleteSettlement = (type, id) => request.delete(`/${type}-settlements/${id}/`)
+
+// ============================================================
+// 项目投入
+// ============================================================
+export const getInvestmentList = (type, params) => request.get(`/${type}-investments/`, { params })
+export const getInvestmentDetail = (type, id) => request.get(`/${type}-investments/${id}/`)
+export const createInvestment = (type, data) => request.post(`/${type}-investments/`, data)
+export const updateInvestment = (type, id, data) => request.put(`/${type}-investments/${id}/`, data)
+export const deleteInvestment = (type, id) => request.delete(`/${type}-investments/${id}/`)
 
 // ============================================================
 // 项目文件
@@ -50,6 +96,42 @@ export const deleteDocument = (id) => request.delete(`/project-documents/${id}/`
 export const getDocumentsByProject = (projectName) =>
   request.get('/project-documents/by-project/', { params: { project_name: projectName } })
 
+// 项目文件上传/下载
+export const uploadDocumentFile = (id, file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request.post(`/project-documents/${id}/upload-file/`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+export const downloadDocumentFile = (id) => {
+  const token = localStorage.getItem('token')
+  return fetch(`/api/project-documents/${id}/download-file/`, {
+    headers: { 'Authorization': `Token ${token}` },
+  }).then((res) => {
+    if (!res.ok) throw new Error('下载失败')
+    return res.blob()
+  }).then((blob) => {
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    const disposition = res.headers.get('Content-Disposition')
+    let filename = '项目文件'
+    if (disposition) {
+      const match = disposition.match(/filename\*=UTF-8''(.+)/)
+      if (match) {
+        filename = decodeURIComponent(match[1])
+      }
+    }
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+  })
+}
+
 // ============================================================
 // 杂项备查
 // ============================================================
@@ -58,6 +140,52 @@ export const getMiscDetail = (id) => request.get(`/misc-records/${id}/`)
 export const createMisc = (data) => request.post('/misc-records/', data)
 export const updateMisc = (id, data) => request.put(`/misc-records/${id}/`, data)
 export const deleteMisc = (id) => request.delete(`/misc-records/${id}/`)
+
+// 杂项备查文件上传/下载
+export const uploadMiscFile = (id, file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+  return request.post(`/misc-records/${id}/upload-file/`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+export const downloadMiscFile = (id) => {
+  const token = localStorage.getItem('token')
+  return fetch(`/api/misc-records/${id}/download-file/`, {
+    headers: { 'Authorization': `Token ${token}` },
+  }).then((res) => {
+    if (!res.ok) throw new Error('下载失败')
+    return res.blob()
+  }).then((blob) => {
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    const disposition = res.headers.get('Content-Disposition')
+    let filename = '杂项文件'
+    if (disposition) {
+      const match = disposition.match(/filename\*=UTF-8''(.+)/)
+      if (match) {
+        filename = decodeURIComponent(match[1])
+      }
+    }
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.URL.revokeObjectURL(url)
+  })
+}
+
+// ============================================================
+// 往来单位
+// ============================================================
+export const getBusinessPartnerList = (params) => request.get('/business-partners/', { params })
+export const getBusinessPartnerDetail = (id) => request.get(`/business-partners/${id}/`)
+export const createBusinessPartner = (data) => request.post('/business-partners/', data)
+export const updateBusinessPartner = (id, data) => request.put(`/business-partners/${id}/`, data)
+export const deleteBusinessPartner = (id) => request.delete(`/business-partners/${id}/`)
+export const getActiveBusinessPartners = () => request.get('/business-partners/active/')
 
 // ============================================================
 // 首页看板
@@ -88,6 +216,36 @@ export const importData = (dataType, file) => {
   formData.append('file', file)
   return request.post(`/${dataType}/import/`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+
+// 导出当前查询结果为 Excel（通用）
+export const exportQueryExcel = (apiPath, params, defaultFilename) => {
+  const token = localStorage.getItem('token')
+  const queryStr = new URLSearchParams(params || {}).toString()
+  const url = `/api/${apiPath}/export-excel/?${queryStr}`
+  return fetch(url, {
+    headers: { 'Authorization': `Token ${token}` },
+  }).then((res) => {
+    if (!res.ok) throw new Error('导出失败')
+    const disposition = res.headers.get('Content-Disposition')
+    let filename = defaultFilename || '数据导出'
+    if (disposition) {
+      const match = disposition.match(/filename\*=UTF-8''(.+)/)
+      if (match) {
+        filename = decodeURIComponent(match[1])
+      }
+    }
+    return res.blob().then((blob) => {
+      const blobUrl = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = blobUrl
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      window.URL.revokeObjectURL(blobUrl)
+    })
   })
 }
 
@@ -146,7 +304,6 @@ export const generateSettlementSheet = (dataType, params) => {
     const url = window.URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    // 从 Content-Disposition 提取文件名
     link.download = params?.project_name ? `${params.project_name}_结算单.xlsx` : '结算单.xlsx'
     document.body.appendChild(link)
     link.click()
@@ -154,6 +311,9 @@ export const generateSettlementSheet = (dataType, params) => {
     window.URL.revokeObjectURL(url)
   })
 }
+
+// 获取结算单模板列表
+export const getSettlementTemplates = () => request.get('/settlement-templates/')
 
 // ============================================================
 // 密码重置
@@ -166,3 +326,11 @@ export const getPasswordResetList = (params) =>
 
 export const handlePasswordReset = (id, data) =>
   request.post(`/password-reset/${id}/handle/`, data)
+
+// ============================================================
+// 操作日志
+// ============================================================
+export const getLogList = (params) => request.get('/operation-logs/', { params })
+export const getLogDetail = (id) => request.get(`/operation-logs/${id}/`)
+export const getLogsByTable = (tableName, recordId) =>
+  request.get('/operation-logs/by-table/', { params: { table_name: tableName, record_id: recordId } })

@@ -4,27 +4,41 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAdminUser, AllowAny
+from rest_framework.parsers import MultiPartParser, FormParser
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
+from django.http import HttpResponse, FileResponse, Http404
+from django.conf import settings
+from urllib.parse import quote
+import os
+import uuid
 
 from .models import (
     CarContract,
     BikeContract,
     CarSettlement,
     BikeSettlement,
+    CarProjectInvestment,
+    BikeProjectInvestment,
     ProjectDocumentMain,
     ProjectDocumentLink,
     MiscellaneousRecord,
+    BusinessPartner,
+    OperationLog,
 )
 from .serializers import (
     CarContractSerializer,
     BikeContractSerializer,
     CarSettlementSerializer,
     BikeSettlementSerializer,
+    CarProjectInvestmentSerializer,
+    BikeProjectInvestmentSerializer,
     ProjectDocumentMainSerializer,
     MiscellaneousRecordSerializer,
     ContractBatchCreateSerializer,
     ContractBatchUpdateSerializer,
+    BusinessPartnerSerializer,
+    OperationLogSerializer,
 )
 
 
@@ -32,35 +46,349 @@ from .serializers import (
 # 合同 ViewSet 基类
 # ============================================================
 
-class BaseContractViewSet(viewsets.ModelViewSet):
+class OperationLogMixin:
+    """自动记录操作日志的 Mixin，覆盖 create/update/destroy/upload_file/download_file"""
+
+    LOG_TABLE_NAME = ''  # 子类覆盖
+    LOG_DESC_FIELDS = []  # 用于生成 record_desc 的字段
+
+    def _get_desc(self, instance):
+        """从实例生成可读描述"""
+        parts = []
+        for field in self.LOG_DESC_FIELDS:
+            val = getattr(instance, field, None)
+            if val:
+                parts.append(str(val))
+        return ' - '.join(parts) if parts else str(instance)
+
+    def _snapshot(self, instance):
+        """生成实例的 JSON 快照"""
+        from django.forms.models import model_to_dict
+        d = model_to_dict(instance)
+        # 过滤不可序列化的字段
+        clean = {}
+        for k, v in d.items():
+            if isinstance(v, (list, dict)):
+                clean[k] = str(v)
+            elif hasattr(v, '__str__') and not isinstance(v, (int, float, bool, type(None))):
+                clean[k] = str(v)
+            else:
+                clean[k] = v
+        return clean
+
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        try:
+            OperationLog.log(
+                self.request, 'create', self.LOG_TABLE_NAME,
+                instance.id, self._get_desc(instance),
+            )
+        except Exception:
+            pass
+
+    def perform_update(self, serializer):
+        old_snapshot = self._snapshot(serializer.instance) if serializer.instance else None
+        instance = serializer.save()
+        new_snapshot = self._snapshot(instance)
+        changes = None
+        if old_snapshot:
+            diffs = {}
+            for k, v in new_snapshot.items():
+                if old_snapshot.get(k) != v:
+                    diffs[k] = {'old': old_snapshot.get(k), 'new': v}
+            if diffs:
+                changes = diffs
+        try:
+            OperationLog.log(
+                self.request, 'update', self.LOG_TABLE_NAME,
+                instance.id, self._get_desc(instance), changes,
+            )
+        except Exception:
+            pass
+
+    def perform_destroy(self, instance):
+        record_id = instance.id
+        desc = self._get_desc(instance)
+        old_snapshot = self._snapshot(instance)
+        try:
+            OperationLog.log(
+                self.request, 'delete', self.LOG_TABLE_NAME,
+                record_id, desc, {'before': old_snapshot},
+            )
+        except Exception:
+            pass
+        instance.delete()
+
+    @action(detail=False, methods=['get'], url_path='export-excel')
+    def export_excel(self, request):
+        """导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑"""
+        import io
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+        from urllib.parse import quote
+
+        # 检查导出权限
+        user = request.user
+        profile = getattr(user, 'profile', None)
+        if not (user.is_superuser or getattr(profile, 'can_export', True)):
+            return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
+
+        # 获取过滤后的查询集（与 list 使用相同的过滤逻辑）
+        queryset = self.filter_queryset(self.get_queryset())
+
+        # 序列化数据
+        serializer = self.get_serializer(queryset, many=True)
+        data = serializer.data
+
+        # 生成 Excel
+        wb = Workbook()
+        ws = wb.active
+        ws.title = '数据导出'
+
+        # 写表头
+        headers = [col[1] for col in self.EXPORT_COLUMNS]
+        ws.append(headers)
+
+        # 写数据
+        for row_data in data:
+            row = []
+            for field_name, _ in self.EXPORT_COLUMNS:
+                val = row_data.get(field_name, '')
+                if val is None:
+                    val = ''
+                elif isinstance(val, bool):
+                    val = '是' if val else '否'
+                row.append(str(val))
+            ws.append(row)
+
+        # 表头样式
+        header_font = Font(bold=True, color='FFFFFF')
+        header_fill = PatternFill(start_color='4472C4', end_color='4472C4', fill_type='solid')
+        for col in range(1, len(self.EXPORT_COLUMNS) + 1):
+            cell = ws.cell(row=1, column=col)
+            cell.font = header_font
+            cell.fill = header_fill
+            ws.column_dimensions[cell.column_letter].width = 18
+
+        # 写入响应
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+
+        today = timezone.now().strftime('%Y%m%d')
+        filename = f'{self.EXPORT_FILENAME}_{today}.xlsx'
+        encoded = quote(filename)
+
+        response = HttpResponse(
+            buffer.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = f"attachment; filename*=UTF-8''{encoded}"
+        return response
+
+
+class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """合同管理通用 ViewSet"""
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['status', 'contract_type', 'province', 'city', 'deposit_status']
-    search_fields = ['contract_code', 'contract_name', 'project_name', 'party_b', 'salesman']
+    filterset_fields = ['status', 'contract_type', 'province', 'city', 'deposit_status', 'department']
+    search_fields = ['contract_code', 'contract_name', 'project_name', 'party_b', 'salesman', 'project_owner', 'department']
     ordering_fields = ['sign_date', 'end_date', 'created_at', 'device_count']
+    LOG_DESC_FIELDS = ['contract_code', 'project_name']
+
+    EXPORT_COLUMNS = [
+        ('contract_code', '合同编号'),
+        ('project_name', '小区名称'),
+        ('project_id', '项目ID'),
+        ('province', '省份'),
+        ('city', '城市'),
+        ('party_a', '甲方'),
+        ('party_b', '乙方'),
+        ('party_c', '丙方'),
+        ('contract_type', '合同类型'),
+        ('status', '状态'),
+        ('sign_date', '签订日期'),
+        ('start_date', '开始日期'),
+        ('end_date', '结束日期'),
+        ('device_count', '设备数量'),
+        ('share_mode', '分成模式'),
+        ('share_ratio', '分成比例'),
+        ('deposit_amount', '押金金额'),
+        ('deposit_status', '押金状态'),
+        ('department', '部门'),
+        ('project_owner', '项目负责人'),
+        ('salesman', '业务员'),
+        ('remark', '备注'),
+    ]
+    EXPORT_FILENAME = '合同导出'
+
+    MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
+
+    def _get_contract_type_dir(self):
+        """返回车型子目录名: car / bike"""
+        qs = self.get_queryset()
+        model = qs.model
+        if model.__name__ == 'CarContract':
+            return 'car'
+        return 'bike'
+
+    @action(detail=True, methods=['post'], url_path='upload-file',
+            parser_classes=[MultiPartParser, FormParser])
+    def upload_file(self, request, pk=None):
+        """上传/替换合同文件"""
+        contract = self.get_object()
+        file = request.FILES.get('file')
+        if not file:
+            return Response({'error': '请选择文件'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if file.size > self.MAX_FILE_SIZE:
+            return Response(
+                {'error': f'文件大小不能超过 66MB（当前 {file.size / 1024 / 1024:.1f}MB）'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # 生成 UUID 存储文件名，保留原始扩展名
+        ext = os.path.splitext(file.name)[1]
+        stored_name = f'{uuid.uuid4().hex}{ext}'
+
+        # 目录: contracts/car/ 或 contracts/bike/
+        type_dir = self._get_contract_type_dir()
+        rel_dir = os.path.join('contracts', type_dir)
+        abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
+        os.makedirs(abs_dir, exist_ok=True)
+
+        rel_path = os.path.join(rel_dir, stored_name)
+        abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
+
+        # 如果替换文件，删除旧文件
+        if contract.contract_file_path:
+            old_abs = os.path.join(settings.MEDIA_ROOT, contract.contract_file_path)
+            if os.path.exists(old_abs):
+                try:
+                    os.remove(old_abs)
+                except OSError:
+                    pass
+
+        # 保存新文件
+        with open(abs_path, 'wb') as f:
+            for chunk in file.chunks():
+                f.write(chunk)
+
+        # 更新合同记录
+        contract.contract_file_name = file.name
+        contract.contract_file_path = rel_path
+        contract.contract_file_size = file.size
+        contract.contract_file_uploaded_at = timezone.now()
+        contract.save(update_fields=[
+            'contract_file_name', 'contract_file_path',
+            'contract_file_size', 'contract_file_uploaded_at', 'updated_at',
+        ])
+
+        return Response({
+            'message': '文件上传成功',
+            'contract_file_name': contract.contract_file_name,
+            'contract_file_size': contract.contract_file_size,
+            'contract_file_uploaded_at': contract.contract_file_uploaded_at,
+        })
+
+    @action(detail=True, methods=['get'], url_path='download-file')
+    def download_file(self, request, pk=None):
+        """下载合同文件"""
+        contract = self.get_object()
+        if not contract.contract_file_path:
+            return Response({'error': '该合同未上传文件'},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        abs_path = os.path.join(settings.MEDIA_ROOT, contract.contract_file_path)
+        if not os.path.exists(abs_path):
+            raise Http404('文件不存在')
+
+        # RFC 5987 编码中文文件名
+        filename = contract.contract_file_name or '合同文件'
+        encoded = quote(filename)
+        content_disposition = f"attachment; filename*=UTF-8''{encoded}"
+
+        response = FileResponse(
+            open(abs_path, 'rb'),
+            content_type='application/octet-stream',
+        )
+        response['Content-Disposition'] = content_disposition
+        response['Content-Length'] = str(contract.contract_file_size or os.path.getsize(abs_path))
+        return response
 
     def _get_contract_fields(self, validated_data):
         """从批量创建请求中提取合同字段（去掉 project_names）"""
         exclude_fields = {'project_names'}
         return {k: v for k, v in validated_data.items() if k not in exclude_fields}
 
-    @action(detail=False, methods=['post'], url_path='batch-create')
+    @action(detail=False, methods=['post'], url_path='batch-create',
+            parser_classes=[MultiPartParser, FormParser])
     def batch_create(self, request):
         """
         批量新增合同 — 一份合同信息 + 多个小区名称
         自动生成多条记录，每条的小区不同，其他字段相同
+        支持同时上传合同文件，所有记录共享同一份文件
         """
-        serializer = ContractBatchCreateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        data = request.data
+        project_names_raw = data.get('project_names')
+        if isinstance(project_names_raw, str):
+            import json
+            try:
+                project_names = json.loads(project_names_raw)
+            except (json.JSONDecodeError, TypeError):
+                project_names = [project_names_raw]
+        else:
+            project_names = project_names_raw or []
 
-        project_names = serializer.validated_data.pop('project_names')
-        contract_data = serializer.validated_data
+        if not project_names or len(project_names) == 0:
+            return Response({'error': '请至少提供一个小区名称'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # 提取合同字段（排除文件和 project_names）
+        exclude_fields = {'project_names', 'file'}
         model_class = self.get_queryset().model
+
+        contract_data = {}
+        for k, v in data.items():
+            if k in exclude_fields:
+                continue
+            if v in ('', 'null', None):
+                continue
+            # 尝试类型转换（数字、布尔等）
+            contract_data[k] = v
+
+        # 处理文件上传
+        uploaded_file = request.FILES.get('file')
+        file_info = {}
+        if uploaded_file:
+            if uploaded_file.size > self.MAX_FILE_SIZE:
+                return Response(
+                    {'error': f'文件大小不能超过 66MB（当前 {uploaded_file.size / 1024 / 1024:.1f}MB）'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            ext = os.path.splitext(uploaded_file.name)[1]
+            stored_name = f'{uuid.uuid4().hex}{ext}'
+            type_dir = self._get_contract_type_dir()
+            rel_dir = os.path.join('contracts', type_dir)
+            abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
+            os.makedirs(abs_dir, exist_ok=True)
+            rel_path = os.path.join(rel_dir, stored_name)
+            abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
+
+            with open(abs_path, 'wb') as f:
+                for chunk in uploaded_file.chunks():
+                    f.write(chunk)
+
+            file_info = {
+                'contract_file_name': uploaded_file.name,
+                'contract_file_path': rel_path,
+                'contract_file_size': uploaded_file.size,
+                'contract_file_uploaded_at': timezone.now(),
+            }
 
         created = []
         for project_name in project_names:
             contract_data['project_name'] = project_name
-            obj = model_class.objects.create(**contract_data)
+            obj = model_class.objects.create(**contract_data, **file_info)
             created.append(obj.id)
 
         return Response(
@@ -139,51 +467,273 @@ class CarContractViewSet(BaseContractViewSet):
     """汽车合同 API"""
     queryset = CarContract.objects.all()
     serializer_class = CarContractSerializer
+    LOG_TABLE_NAME = 'car_contracts'
 
 
 class BikeContractViewSet(BaseContractViewSet):
     """单车合同 API"""
     queryset = BikeContract.objects.all()
     serializer_class = BikeContractSerializer
+    LOG_TABLE_NAME = 'bike_contracts'
+
+
+# ============================================================
+# 通用文件上传/下载 Mixin
+# ============================================================
+
+class FileUploadDownloadMixin:
+    """文件上传/下载通用 Mixin，供项目文件、杂项备查等 ViewSet 复用"""
+
+    MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
+    FILE_SUB_DIR = ''  # 子类覆盖，如 'project_docs' / 'misc'
+
+    @action(detail=True, methods=['post'], url_path='upload-file',
+            parser_classes=[MultiPartParser, FormParser])
+    def upload_file(self, request, pk=None):
+        """上传/替换文件"""
+        obj = self.get_object()
+        file = request.FILES.get('file')
+        if not file:
+            return Response({'error': '请选择文件'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if file.size > self.MAX_FILE_SIZE:
+            return Response(
+                {'error': f'文件大小不能超过 66MB（当前 {file.size / 1024 / 1024:.1f}MB）'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # 生成 UUID 存储文件名，保留原始扩展名
+        ext = os.path.splitext(file.name)[1]
+        stored_name = f'{uuid.uuid4().hex}{ext}'
+
+        # 目录: project_docs/ 或 misc/
+        rel_dir = self.FILE_SUB_DIR
+        abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
+        os.makedirs(abs_dir, exist_ok=True)
+
+        rel_path = os.path.join(rel_dir, stored_name)
+        abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
+
+        # 替换文件时删除旧文件
+        if obj.file_path:
+            old_abs = os.path.join(settings.MEDIA_ROOT, obj.file_path)
+            if os.path.exists(old_abs):
+                try:
+                    os.remove(old_abs)
+                except OSError:
+                    pass
+
+        # 保存新文件
+        with open(abs_path, 'wb') as f:
+            for chunk in file.chunks():
+                f.write(chunk)
+
+        # 更新记录
+        obj.file_name = file.name
+        obj.file_path = rel_path
+        obj.file_size = file.size
+        obj.file_uploaded_at = timezone.now()
+        obj.save(update_fields=[
+            'file_name', 'file_path', 'file_size', 'file_uploaded_at', 'updated_at',
+        ])
+
+        # 记录文件上传日志
+        try:
+            table = getattr(self, 'LOG_TABLE_NAME', '')
+            desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
+            OperationLog.log(
+                request, 'upload', table,
+                obj.id, desc,
+                {'file_name': file.name, 'file_size': file.size},
+            )
+        except Exception:
+            pass
+
+        return Response({
+            'message': '文件上传成功',
+            'file_name': obj.file_name,
+            'file_size': obj.file_size,
+            'file_uploaded_at': obj.file_uploaded_at,
+        })
+
+    @action(detail=True, methods=['get'], url_path='download-file')
+    def download_file(self, request, pk=None):
+        """下载文件"""
+        obj = self.get_object()
+        if not obj.file_path:
+            return Response({'error': '该记录未上传文件'},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        abs_path = os.path.join(settings.MEDIA_ROOT, obj.file_path)
+        if not os.path.exists(abs_path):
+            raise Http404('文件不存在')
+
+        # 记录文件下载日志
+        try:
+            table = getattr(self, 'LOG_TABLE_NAME', '')
+            desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
+            OperationLog.log(
+                request, 'download', table,
+                obj.id, desc, {'file_name': obj.file_name},
+            )
+        except Exception:
+            pass
+
+        filename = obj.file_name or '文件'
+        encoded = quote(filename)
+        content_disposition = f"attachment; filename*=UTF-8''{encoded}"
+
+        response = FileResponse(
+            open(abs_path, 'rb'),
+            content_type='application/octet-stream',
+        )
+        response['Content-Disposition'] = content_disposition
+        response['Content-Length'] = str(obj.file_size or os.path.getsize(abs_path))
+        return response
 
 
 # ============================================================
 # 结算 ViewSet 基类
 # ============================================================
 
-class BaseSettlementViewSet(viewsets.ModelViewSet):
+class BaseSettlementViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """结算管理通用 ViewSet"""
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['fee_type', 'is_paid', 'project_name', 'contract_id']
     search_fields = ['project_name', 'remark']
     ordering_fields = ['period_start', 'period_end', 'amount', 'created_at']
+    LOG_DESC_FIELDS = ['project_name', 'fee_type']
+
+    EXPORT_COLUMNS = [
+        ('project_name', '小区名称'),
+        ('project_id', '项目ID'),
+        ('contract_id', '关联合同ID'),
+        ('period_start', '结算开始日期'),
+        ('period_end', '结算结束日期'),
+        ('fee_type', '费用类型'),
+        ('amount', '金额'),
+        ('payee_partner_name', '收款方'),
+        ('payee_bank_name', '收款开户行'),
+        ('payee_bank_account', '收款账号'),
+        ('payer_partner_name', '支付方'),
+        ('payment_method', '付款方式'),
+        ('payment_reference', '付款流水号'),
+        ('payer_account_tail', '付款账号末四位'),
+        ('is_paid', '是否已付'),
+        ('paid_date', '付款日期'),
+        ('remark', '备注'),
+    ]
+    EXPORT_FILENAME = '结算导出'
 
     def perform_create(self, serializer):
-        """创建时自动记录录入人"""
-        serializer.save(created_by=self.request.user)
+        """创建时自动记录录入人 + 操作日志"""
+        instance = serializer.save(created_by=self.request.user)
+        try:
+            OperationLog.log(
+                self.request, 'create', self.LOG_TABLE_NAME,
+                instance.id, self._get_desc(instance),
+            )
+        except Exception:
+            pass
 
     def perform_update(self, serializer):
-        """更新时不修改录入人"""
-        serializer.save()
+        """更新时不修改录入人 + 记录操作日志"""
+        old_snapshot = self._snapshot(serializer.instance) if serializer.instance else None
+        instance = serializer.save()
+        new_snapshot = self._snapshot(instance)
+        changes = None
+        if old_snapshot:
+            diffs = {}
+            for k, v in new_snapshot.items():
+                if old_snapshot.get(k) != v:
+                    diffs[k] = {'old': old_snapshot.get(k), 'new': v}
+            if diffs:
+                changes = diffs
+        try:
+            OperationLog.log(
+                self.request, 'update', self.LOG_TABLE_NAME,
+                instance.id, self._get_desc(instance), changes,
+            )
+        except Exception:
+            pass
 
 
 class CarSettlementViewSet(BaseSettlementViewSet):
     """汽车结算 API"""
     queryset = CarSettlement.objects.all()
     serializer_class = CarSettlementSerializer
+    LOG_TABLE_NAME = 'car_settlements'
 
 
 class BikeSettlementViewSet(BaseSettlementViewSet):
     """单车结算 API"""
     queryset = BikeSettlement.objects.all()
     serializer_class = BikeSettlementSerializer
+    LOG_TABLE_NAME = 'bike_settlements'
+
+
+# ============================================================
+# 项目投入 ViewSet 基类
+# ============================================================
+
+class BaseProjectInvestmentViewSet(OperationLogMixin, viewsets.ModelViewSet):
+    """项目投入通用 ViewSet"""
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['investment_type', 'project_name']
+    search_fields = ['project_name', 'remark', 'payment_reference']
+    ordering_fields = ['investment_date', 'paid_date', 'amount', 'created_at']
+    LOG_DESC_FIELDS = ['project_name', 'investment_type']
+
+    EXPORT_COLUMNS = [
+        ('project_name', '小区名称'),
+        ('project_id', '项目ID'),
+        ('investment_type', '投入类型'),
+        ('amount', '金额'),
+        ('investment_date', '投入发生日期'),
+        ('paid_date', '付款日期'),
+        ('payee_partner_name', '收款方'),
+        ('payee_bank_name', '收款开户行'),
+        ('payee_bank_account', '收款账号'),
+        ('payer_partner_name', '支付方'),
+        ('payment_method', '付款方式'),
+        ('payment_reference', '付款流水号'),
+        ('payer_account_tail', '付款账号末四位'),
+        ('contract_id', '关联合同ID'),
+        ('remark', '备注'),
+    ]
+    EXPORT_FILENAME = '项目投入导出'
+
+    def perform_create(self, serializer):
+        """创建时自动记录录入人 + 操作日志"""
+        instance = serializer.save(created_by=self.request.user)
+        try:
+            OperationLog.log(
+                self.request, 'create', self.LOG_TABLE_NAME,
+                instance.id, self._get_desc(instance),
+            )
+        except Exception:
+            pass
+
+
+class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
+    """汽车项目投入 API"""
+    queryset = CarProjectInvestment.objects.all()
+    serializer_class = CarProjectInvestmentSerializer
+    LOG_TABLE_NAME = 'car_project_investments'
+
+
+class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
+    """单车项目投入 API"""
+    queryset = BikeProjectInvestment.objects.all()
+    serializer_class = BikeProjectInvestmentSerializer
+    LOG_TABLE_NAME = 'bike_project_investments'
 
 
 # ============================================================
 # 项目文件 ViewSet
 # ============================================================
 
-class ProjectDocumentViewSet(viewsets.ModelViewSet):
+class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """项目关联文件 API"""
     queryset = ProjectDocumentMain.objects.all()
     serializer_class = ProjectDocumentMainSerializer
@@ -191,6 +741,20 @@ class ProjectDocumentViewSet(viewsets.ModelViewSet):
     filterset_fields = ['document_type']
     search_fields = ['document_name', 'document_no', 'quick_code', 'issuing_authority']
     ordering_fields = ['sign_date', 'created_at']
+    FILE_SUB_DIR = 'project_docs'
+    LOG_TABLE_NAME = 'project_documents'
+    LOG_DESC_FIELDS = ['document_name']
+
+    EXPORT_COLUMNS = [
+        ('document_name', '文件名称'),
+        ('document_type', '文件性质'),
+        ('document_no', '文件编号'),
+        ('sign_date', '签署日期'),
+        ('issuing_authority', '出具单位'),
+        ('quick_code', '快速查询码'),
+        ('remark', '备注'),
+    ]
+    EXPORT_FILENAME = '项目文件导出'
 
     @action(detail=False, methods=['get'], url_path='by-project')
     def by_project(self, request):
@@ -213,7 +777,7 @@ class ProjectDocumentViewSet(viewsets.ModelViewSet):
 # 杂项备查 ViewSet
 # ============================================================
 
-class MiscellaneousRecordViewSet(viewsets.ModelViewSet):
+class MiscellaneousRecordViewSet(OperationLogMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """杂项备查 API"""
     queryset = MiscellaneousRecord.objects.all()
     serializer_class = MiscellaneousRecordSerializer
@@ -221,6 +785,162 @@ class MiscellaneousRecordViewSet(viewsets.ModelViewSet):
     filterset_fields = ['record_type']
     search_fields = ['title', 'record_no', 'quick_code', 'counterparty']
     ordering_fields = ['sign_date', 'created_at']
+    FILE_SUB_DIR = 'misc'
+    LOG_TABLE_NAME = 'miscellaneous_records'
+    LOG_DESC_FIELDS = ['title']
+
+    EXPORT_COLUMNS = [
+        ('title', '标题'),
+        ('record_type', '记录类型'),
+        ('record_no', '编号'),
+        ('sign_date', '日期'),
+        ('counterparty', '对方单位'),
+        ('quick_code', '快速查询码'),
+        ('remark', '备注'),
+    ]
+    EXPORT_FILENAME = '杂项备查导出'
+
+
+# ============================================================
+# 往来单位
+# ============================================================
+
+class BusinessPartnerViewSet(OperationLogMixin, viewsets.ModelViewSet):
+    """往来单位管理"""
+    queryset = BusinessPartner.objects.all()
+    serializer_class = BusinessPartnerSerializer
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['is_active']
+    search_fields = ['name', 'short_name', 'credit_code']
+    ordering_fields = ['name', 'created_at']
+    ordering = ['name']
+    LOG_TABLE_NAME = 'business_partners'
+    LOG_DESC_FIELDS = ['name']
+
+    EXPORT_COLUMNS = [
+        ('name', '公司名称'),
+        ('short_name', '简称'),
+        ('account_label', '账户标签'),
+        ('credit_code', '统一社会信用代码'),
+        ('bank_name', '开户行'),
+        ('bank_account', '账号'),
+        ('address', '公司地址'),
+        ('phone', '联系电话'),
+        ('contact_person', '联系人'),
+        ('is_active', '启用'),
+        ('remark', '备注'),
+    ]
+    EXPORT_FILENAME = '往来单位导出'
+
+    def get_permissions(self):
+        from rest_framework.permissions import IsAuthenticated
+        # 列表/详情：登录用户可查看（用于下拉选择）
+        if self.action in ('list', 'retrieve', 'active'):
+            return [IsAuthenticated()]
+        # 增删改：仅管理员
+        from rest_framework.permissions import IsAdminUser
+        return [IsAdminUser()]
+
+    @action(detail=False, methods=['get'])
+    def active(self, request):
+        """获取启用的往来单位列表（下拉用）"""
+        partners = BusinessPartner.objects.filter(is_active=True).order_by('name')
+        serializer = self.get_serializer(partners, many=True)
+        return Response(serializer.data)
+
+
+# ============================================================
+# 操作日志 API
+# ============================================================
+
+class OperationLogViewSet(viewsets.ReadOnlyModelViewSet):
+    """操作日志 API（只读）"""
+    queryset = OperationLog.objects.all()
+    serializer_class = OperationLogSerializer
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['action', 'table_name', 'user']
+    search_fields = ['username', 'record_desc', 'ip_address']
+    ordering_fields = ['created_at']
+    ordering = ['-created_at']
+
+    EXPORT_COLUMNS = [
+        ('username', '操作人'),
+        ('action_display', '操作类型'),
+        ('table_name_display', '表名'),
+        ('record_id', '记录ID'),
+        ('record_desc', '记录描述'),
+        ('ip_address', 'IP地址'),
+        ('created_at', '操作时间'),
+    ]
+    EXPORT_FILENAME = '操作日志导出'
+
+    @action(detail=False, methods=['get'], url_path='export-excel')
+    def export_excel(self, request):
+        """导出当前查询结果为 Excel"""
+        import io
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+        from urllib.parse import quote
+
+        queryset = self.filter_queryset(self.get_queryset())
+        serializer = self.get_serializer(queryset, many=True)
+        data = serializer.data
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = '操作日志'
+
+        headers = [col[1] for col in self.EXPORT_COLUMNS]
+        ws.append(headers)
+
+        for row_data in data:
+            row = []
+            for field_name, _ in self.EXPORT_COLUMNS:
+                val = row_data.get(field_name, '')
+                if val is None:
+                    val = ''
+                row.append(str(val))
+            ws.append(row)
+
+        header_font = Font(bold=True, color='FFFFFF')
+        header_fill = PatternFill(start_color='4472C4', end_color='4472C4', fill_type='solid')
+        for col in range(1, len(self.EXPORT_COLUMNS) + 1):
+            cell = ws.cell(row=1, column=col)
+            cell.font = header_font
+            cell.fill = header_fill
+            ws.column_dimensions[cell.column_letter].width = 18
+
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+
+        today = timezone.now().strftime('%Y%m%d')
+        filename = f'{self.EXPORT_FILENAME}_{today}.xlsx'
+        encoded = quote(filename)
+
+        response = HttpResponse(
+            buffer.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = f"attachment; filename*=UTF-8''{encoded}"
+        return response
+
+    @action(detail=False, methods=['get'], url_path='by-table')
+    def by_table(self, request):
+        """查询某张表某条记录的操作历史"""
+        table_name = request.query_params.get('table_name')
+        record_id = request.query_params.get('record_id')
+        if not table_name or not record_id:
+            return Response(
+                {'error': '请提供 table_name 和 record_id 参数'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        queryset = self.get_queryset().filter(
+            table_name=table_name,
+            record_id=record_id,
+        )
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
 
 
 # ============================================================

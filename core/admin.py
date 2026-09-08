@@ -4,9 +4,13 @@ from .models import (
     BikeContract,
     CarSettlement,
     BikeSettlement,
+    CarProjectInvestment,
+    BikeProjectInvestment,
     ProjectDocumentMain,
     ProjectDocumentLink,
     MiscellaneousRecord,
+    BusinessPartner,
+    OperationLog,
 )
 
 
@@ -18,12 +22,14 @@ class BaseContractAdmin(admin.ModelAdmin):
     """合同管理通用 Admin"""
     list_display = [
         'contract_code', 'project_name', 'contract_type', 'status',
-        'party_b', 'sign_date', 'end_date', 'device_count',
+        'department', 'project_owner', 'party_b',
+        'sign_date', 'end_date', 'device_count',
+        'contract_file_name',
     ]
-    list_filter = ['status', 'contract_type', 'province', 'city', 'deposit_status']
-    search_fields = ['contract_code', 'contract_name', 'project_name', 'party_b', 'salesman']
+    list_filter = ['status', 'contract_type', 'province', 'city', 'deposit_status', 'department']
+    search_fields = ['contract_code', 'contract_name', 'project_name', 'party_b', 'salesman', 'project_owner', 'contract_file_name']
     date_hierarchy = 'sign_date'
-    readonly_fields = ['created_at', 'updated_at']
+    readonly_fields = ['created_at', 'updated_at', 'contract_file_uploaded_at']
 
     fieldsets = [
         ('基础信息', {
@@ -34,7 +40,9 @@ class BaseContractAdmin(admin.ModelAdmin):
             ]
         }),
         ('签约主体', {
-            'fields': [('party_a', 'party_b', 'party_c')]
+            'fields': [
+                ('party_a', 'party_b', 'party_c'),
+            ]
         }),
         ('合同信息', {
             'fields': [
@@ -63,7 +71,15 @@ class BaseContractAdmin(admin.ModelAdmin):
             ]
         }),
         ('其他', {
-            'fields': ['salesman', 'history_contract', 'remark']
+            'fields': ['department', 'project_owner', 'salesman', 'history_contract', 'remark']
+        }),
+        ('合同文件', {
+            'fields': [
+                'contract_file_name', 'contract_file_path',
+                'contract_file_size', 'contract_file_uploaded_at',
+            ],
+            'classes': ['collapse'],
+            'description': '合同扫描件/电子版文件信息',
         }),
         ('系统字段', {
             'fields': [('created_at', 'updated_at')],
@@ -91,26 +107,54 @@ class BikeContractAdmin(BaseContractAdmin):
 class BaseSettlementAdmin(admin.ModelAdmin):
     """结算管理通用 Admin"""
     list_display = [
-        'project_name', 'fee_type', 'amount', 'period_start', 'period_end',
-        'is_paid', 'paid_date', 'contract_id',
+        'project_id', 'project_name', 'fee_type', 'amount', 'payee_partner',
+        'payer_partner', 'period_start', 'period_end', 'is_paid', 'paid_date',
     ]
     list_filter = ['fee_type', 'is_paid', 'period_start']
-    search_fields = ['project_name', 'remark']
+    search_fields = ['project_id', 'project_name', 'remark', 'payment_reference']
     date_hierarchy = 'period_end'
     readonly_fields = ['created_at', 'updated_at']
 
     fieldsets = [
         ('基本信息', {
             'fields': [
-                'project_name', 'contract_id',
+                ('project_id', 'project_name'),
+                'contract_id',
                 ('period_start', 'period_end'),
             ]
         }),
         ('费用信息', {
             'fields': [
                 ('fee_type', 'amount'),
+                'payee_partner',
+            ]
+        }),
+        ('付款信息', {
+            'fields': [
+                'payer_partner',
+                ('payment_method', 'payment_reference'),
+                'payer_account_tail',
                 ('is_paid', 'paid_date'),
             ]
+        }),
+        ('电表读数', {
+            'fields': [
+                ('previous_reading', 'current_reading', 'usage_amount'),
+            ],
+            'classes': ['collapse'],
+            'description': '按电表读数结算时填写，其他方式留空',
+        }),
+        ('电费明细', {
+            'fields': [
+                ('electricity_unit_price', 'electricity_amount'),
+            ],
+            'classes': ['collapse'],
+        }),
+        ('服务费明细', {
+            'fields': [
+                ('service_unit_price', 'service_amount', 'service_share_amount'),
+            ],
+            'classes': ['collapse'],
         }),
         ('备注', {
             'fields': ['remark']
@@ -135,6 +179,73 @@ class BikeSettlementAdmin(BaseSettlementAdmin):
 
 
 # ============================================================
+# 项目投入 Admin
+# ============================================================
+
+class BaseProjectInvestmentAdmin(admin.ModelAdmin):
+    """项目投入通用 Admin"""
+    list_display = [
+        'project_name', 'investment_type', 'amount',
+        'payee_partner', 'payer_partner',
+        'investment_date', 'paid_date',
+        'contract_id',
+    ]
+    list_filter = ['investment_type', 'investment_date', 'paid_date']
+    search_fields = ['project_id', 'project_name', 'remark', 'payment_reference']
+    date_hierarchy = 'investment_date'
+    readonly_fields = ['created_at', 'updated_at']
+
+    fieldsets = [
+        ('项目信息', {
+            'fields': [
+                ('project_id', 'project_name'),
+                'investment_type',
+            ]
+        }),
+        ('金额与日期', {
+            'fields': [
+                'amount',
+                ('investment_date', 'paid_date'),
+            ]
+        }),
+        ('收款方', {
+            'fields': [
+                'payee_partner',
+            ]
+        }),
+        ('支付方', {
+            'fields': [
+                'payer_partner',
+                ('payment_method', 'payment_reference'),
+                'payer_account_tail',
+            ]
+        }),
+        ('关联', {
+            'fields': ['contract_id']
+        }),
+        ('备注', {
+            'fields': ['remark']
+        }),
+        ('系统字段', {
+            'fields': [('created_at', 'updated_at')],
+            'classes': ['collapse'],
+        }),
+    ]
+
+
+@admin.register(CarProjectInvestment)
+class CarProjectInvestmentAdmin(BaseProjectInvestmentAdmin):
+    """汽车项目投入 Admin"""
+    pass
+
+
+@admin.register(BikeProjectInvestment)
+class BikeProjectInvestmentAdmin(BaseProjectInvestmentAdmin):
+    """单车项目投入 Admin"""
+    pass
+
+
+# ============================================================
 # 项目关联文件 Admin
 # ============================================================
 
@@ -148,12 +259,12 @@ class ProjectDocumentLinkInline(admin.TabularInline):
 @admin.register(ProjectDocumentMain)
 class ProjectDocumentMainAdmin(admin.ModelAdmin):
     """项目关联文件 Admin"""
-    list_display = ['document_name', 'document_type', 'document_no', 'sign_date', 'issuing_authority', 'quick_code']
+    list_display = ['document_name', 'document_type', 'document_no', 'sign_date', 'issuing_authority', 'file_name', 'file_uploaded_at', 'quick_code']
     list_filter = ['document_type', 'sign_date']
     search_fields = ['document_name', 'document_no', 'quick_code', 'issuing_authority']
     date_hierarchy = 'sign_date'
     inlines = [ProjectDocumentLinkInline]
-    readonly_fields = ['created_at', 'updated_at']
+    readonly_fields = ['created_at', 'updated_at', 'file_name', 'file_path', 'file_size', 'file_uploaded_at']
 
     fieldsets = [
         ('文件信息', {
@@ -163,7 +274,7 @@ class ProjectDocumentMainAdmin(admin.ModelAdmin):
             ]
         }),
         ('文件存储', {
-            'fields': ['file_path', 'quick_code']
+            'fields': ['file_name', 'file_path', 'file_size', 'file_uploaded_at', 'quick_code']
         }),
         ('备注', {
             'fields': ['remark']
@@ -182,11 +293,11 @@ class ProjectDocumentMainAdmin(admin.ModelAdmin):
 @admin.register(MiscellaneousRecord)
 class MiscellaneousRecordAdmin(admin.ModelAdmin):
     """杂项备查 Admin"""
-    list_display = ['title', 'record_type', 'record_no', 'sign_date', 'counterparty', 'quick_code']
+    list_display = ['title', 'record_type', 'record_no', 'sign_date', 'counterparty', 'file_name', 'file_uploaded_at', 'quick_code']
     list_filter = ['record_type', 'sign_date']
     search_fields = ['title', 'record_no', 'quick_code', 'counterparty']
     date_hierarchy = 'sign_date'
-    readonly_fields = ['created_at', 'updated_at']
+    readonly_fields = ['created_at', 'updated_at', 'file_name', 'file_path', 'file_size', 'file_uploaded_at']
 
     fieldsets = [
         ('基本信息', {
@@ -196,7 +307,50 @@ class MiscellaneousRecordAdmin(admin.ModelAdmin):
             ]
         }),
         ('文件存储', {
-            'fields': ['file_path', 'quick_code']
+            'fields': ['file_name', 'file_path', 'file_size', 'file_uploaded_at', 'quick_code']
+        }),
+        ('备注', {
+            'fields': ['remark']
+        }),
+        ('系统字段', {
+            'fields': [('created_at', 'updated_at')],
+            'classes': ['collapse'],
+        }),
+    ]
+
+
+# ============================================================
+# 往来单位 Admin
+# ============================================================
+
+@admin.register(BusinessPartner)
+class BusinessPartnerAdmin(admin.ModelAdmin):
+    """往来单位 Admin"""
+    list_display = [
+        'name', 'short_name', 'account_label',
+        'bank_name', 'bank_account', 'is_active',
+    ]
+    list_filter = ['is_active']
+    search_fields = ['name', 'short_name', 'account_label', 'credit_code', 'bank_account']
+    readonly_fields = ['created_at', 'updated_at']
+
+    fieldsets = [
+        ('基本信息', {
+            'fields': [
+                'name', 'short_name', 'account_label',
+                ('is_active',),
+                'credit_code',
+            ]
+        }),
+        ('银行账户', {
+            'fields': [
+                'bank_name', 'bank_account',
+            ]
+        }),
+        ('联系方式', {
+            'fields': [
+                'address', 'phone', 'contact_person',
+            ]
         }),
         ('备注', {
             'fields': ['remark']
@@ -215,3 +369,27 @@ class MiscellaneousRecordAdmin(admin.ModelAdmin):
 admin.site.site_header = '充电桩合同与结算管理系统'
 admin.site.site_title = '充电桩管理系统'
 admin.site.index_title = '系统首页'
+
+
+# ============================================================
+# 操作日志 Admin
+# ============================================================
+
+@admin.register(OperationLog)
+class OperationLogAdmin(admin.ModelAdmin):
+    """操作日志 Admin"""
+    list_display = ['username', 'action', 'table_name', 'record_id', 'record_desc', 'ip_address', 'created_at']
+    list_filter = ['action', 'table_name', 'created_at']
+    search_fields = ['username', 'record_desc', 'record_id', 'ip_address']
+    date_hierarchy = 'created_at'
+    readonly_fields = ['user', 'username', 'action', 'table_name', 'record_id', 'record_desc', 'changes', 'ip_address', 'created_at']
+    ordering = ['-created_at']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser

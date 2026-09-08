@@ -37,6 +37,9 @@
         <el-form-item>
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
+          <el-button type="success" :loading="exportLoading" @click="handleExportExcel">
+            <el-icon><Download /></el-icon>导出Excel
+          </el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -97,6 +100,17 @@
             {{ row.period_start }} ~ {{ row.period_end }}
           </template>
         </el-table-column>
+        <el-table-column prop="payee_partner_name" label="收款方" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="payer_partner_name" label="支付方" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">
+            {{ row.payer_partner_name || '-' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="payment_method" label="付款方式" width="100" align="center">
+          <template #default="{ row }">
+            {{ row.payment_method || '-' }}
+          </template>
+        </el-table-column>
         <el-table-column prop="is_paid" label="付款状态" width="90" align="center">
           <template #default="{ row }">
             <el-tag :type="row.is_paid ? 'success' : 'warning'" size="small">
@@ -155,23 +169,32 @@
         label-width="100px"
         :disabled="dialogMode === 'view'"
       >
-        <el-form-item label="小区名称" prop="project_name">
-          <el-select
-            v-model="formData.project_name"
-            filterable
-            allow-create
-            default-first-option
-            placeholder="输入或选择小区名称"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="name in existingProjects"
-              :key="name"
-              :label="name"
-              :value="name"
-            />
-          </el-select>
-        </el-form-item>
+        <el-row :gutter="16">
+          <el-col :span="8">
+            <el-form-item label="小区ID" prop="project_id">
+              <el-input v-model="formData.project_id" placeholder="平台小区ID" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="16">
+            <el-form-item label="小区名称" prop="project_name">
+              <el-select
+                v-model="formData.project_name"
+                filterable
+                allow-create
+                default-first-option
+                placeholder="输入或选择小区名称"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="name in existingProjects"
+                  :key="name"
+                  :label="name"
+                  :value="name"
+                />
+              </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="费用类型" prop="fee_type">
@@ -186,6 +209,66 @@
             </el-form-item>
           </el-col>
         </el-row>
+        <el-form-item label="收款方" prop="payee_partner">
+          <el-select
+            v-model="formData.payee_partner"
+            filterable
+            placeholder="选择收款单位及账户"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="p in partnerOptions"
+              :key="p.id"
+              :label="partnerOptionLabel(p)"
+              :value="p.id"
+            />
+          </el-select>
+          <div v-if="selectedPartner" style="font-size: 12px; color: #909399; margin-top: 4px">
+            开户行：{{ selectedPartner.bank_name || '-' }}　账号：{{ selectedPartner.bank_account || '-' }}
+          </div>
+        </el-form-item>
+
+        <!-- 支付方信息（v1.9 新增） -->
+        <el-divider content-position="left">支付方信息</el-divider>
+        <el-form-item label="支付方">
+          <el-select
+            v-model="formData.payer_partner"
+            filterable
+            clearable
+            placeholder="选择付款单位（可留空）"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="p in partnerOptions"
+              :key="p.id"
+              :label="partnerOptionLabel(p)"
+              :value="p.id"
+            />
+          </el-select>
+          <div v-if="selectedPayerPartner" style="font-size: 12px; color: #909399; margin-top: 4px">
+            开户行：{{ selectedPayerPartner.bank_name || '-' }}　账号：{{ selectedPayerPartner.bank_account || '-' }}
+          </div>
+        </el-form-item>
+        <el-row :gutter="16">
+          <el-col :span="8">
+            <el-form-item label="付款方式">
+              <el-select v-model="formData.payment_method" clearable placeholder="选择" style="width: 100%">
+                <el-option v-for="m in paymentMethodOptions" :key="m" :label="m" :value="m" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="付款流水号">
+              <el-input v-model="formData.payment_reference" placeholder="银行回单号/交易流水号" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="付款账号末四位">
+              <el-input v-model="formData.payer_account_tail" placeholder="如 1234" maxlength="20" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
         <el-form-item label="结算周期" required>
           <el-date-picker
             v-model="formData.period_range"
@@ -215,6 +298,59 @@
         <el-form-item label="备注">
           <el-input v-model="formData.remark" type="textarea" :rows="3" />
         </el-form-item>
+
+        <!-- 电表读数与明细（可选） -->
+        <el-collapse style="margin-top: 8px">
+          <el-collapse-item title="电表读数与费用明细（选填）" name="detail">
+            <el-row :gutter="16">
+              <el-col :span="8">
+                <el-form-item label="上期读数">
+                  <el-input-number v-model="formData.previous_reading" :precision="2" :controls="false" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="本期读数">
+                  <el-input-number v-model="formData.current_reading" :precision="2" :controls="false" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="用电量">
+                  <el-input-number v-model="formData.usage_amount" :precision="2" :controls="false" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-row :gutter="16">
+              <el-col :span="8">
+                <el-form-item label="电费单价">
+                  <el-input-number v-model="formData.electricity_unit_price" :precision="4" :controls="false" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="电费金额">
+                  <el-input-number v-model="formData.electricity_amount" :precision="2" :controls="false" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+            <el-row :gutter="16">
+              <el-col :span="8">
+                <el-form-item label="服务费单价">
+                  <el-input-number v-model="formData.service_unit_price" :precision="4" :controls="false" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="服务费金额">
+                  <el-input-number v-model="formData.service_amount" :precision="2" :controls="false" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="8">
+                <el-form-item label="服务费分成">
+                  <el-input-number v-model="formData.service_share_amount" :precision="2" :controls="false" style="width: 100%" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+          </el-collapse-item>
+        </el-collapse>
+
         <el-form-item v-if="dialogMode !== 'add'" label="录入人">
           <span>{{ formData.created_by_name || '-' }}</span>
         </el-form-item>
@@ -321,6 +457,26 @@
           />
           <div style="font-size: 12px; color: #909399; margin-top: 4px">不选则包含该项目全部结算记录</div>
         </el-form-item>
+        <el-form-item label="费用类型">
+          <el-select v-model="sheetForm.fee_type" placeholder="全部" clearable style="width: 100%">
+            <el-option v-for="t in feeTypeOptions" :key="t" :label="t" :value="t" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="导出模板" required>
+          <el-select v-model="sheetForm.template_id" placeholder="选择模板" style="width: 100%">
+            <el-option
+              v-for="t in templateOptions"
+              :key="t.id"
+              :label="t.name"
+              :value="t.id"
+            >
+              <div style="display: flex; justify-content: space-between">
+                <span>{{ t.name }}</span>
+                <span style="color: #909399; font-size: 12px">{{ t.description }}</span>
+              </div>
+            </el-option>
+          </el-select>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="sheetDialogVisible = false">取消</el-button>
@@ -343,8 +499,11 @@ import {
   downloadTemplate,
   importData,
   exportData,
+  exportQueryExcel,
   generateSettlementSheet,
+  getSettlementTemplates,
   getContractList,
+  getActiveBusinessPartners,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -367,6 +526,8 @@ const canExport = computed(() => userStore.hasPerm('can_export'))
 
 const feeTypeOptions = ['电费', '服务费', '场地费', '分成', '押金', '其他']
 
+const paymentMethodOptions = ['银行转账', '微信', '支付宝', '现金', '其他']
+
 const feeTypeTag = (type) => {
   const map = {
     电费: 'primary',
@@ -379,6 +540,31 @@ const feeTypeTag = (type) => {
   return map[type] || 'info'
 }
 
+const partnerOptionLabel = (p) => {
+  const label = p.account_label ? `（${p.account_label}）` : ''
+  if (p.short_name) return `${p.short_name}${label} - ${p.name}`
+  return `${p.name}${label}`
+}
+
+const selectedPartner = computed(() => {
+  if (!formData.payee_partner) return null
+  return partnerOptions.value.find((p) => p.id === formData.payee_partner) || null
+})
+
+const selectedPayerPartner = computed(() => {
+  if (!formData.payer_partner) return null
+  return partnerOptions.value.find((p) => p.id === formData.payer_partner) || null
+})
+
+const loadPartners = async () => {
+  try {
+    const res = await getActiveBusinessPartners()
+    partnerOptions.value = res || []
+  } catch (e) {
+    // 加载失败不影响主功能
+  }
+}
+
 // 列表
 const loading = ref(false)
 const tableData = ref([])
@@ -387,6 +573,7 @@ const totalAmount = ref(0)
 const currentPage = ref(1)
 const pageSize = ref(20)
 const existingProjects = ref([])
+const partnerOptions = ref([])
 
 const filterForm = reactive({
   fee_type: '',
@@ -449,6 +636,7 @@ const submitLoading = ref(false)
 
 const defaultFormData = () => ({
   id: null,
+  project_id: '',
   project_name: '',
   contract_id: null,
   period_start: '',
@@ -456,18 +644,40 @@ const defaultFormData = () => ({
   period_range: [],
   fee_type: '电费',
   amount: 0,
+  previous_reading: null,
+  current_reading: null,
+  usage_amount: null,
+  electricity_unit_price: null,
+  electricity_amount: null,
+  service_unit_price: null,
+  service_amount: null,
+  service_share_amount: null,
+  payee_partner: null,
   is_paid: false,
   paid_date: '',
+  // 支付方信息（v1.9 新增）
+  payer_partner: null,
+  payment_method: '',
+  payment_reference: '',
+  payer_account_tail: '',
   remark: '',
   created_by_name: '',
+  payee_partner_name: '',
+  payee_bank_name: '',
+  payee_bank_account: '',
+  payer_partner_name: '',
+  payer_bank_name: '',
+  payer_bank_account: '',
 })
 
 const formData = reactive(defaultFormData())
 
 const formRules = {
+  project_id: [{ required: true, message: '请输入小区ID', trigger: 'blur' }],
   project_name: [{ required: true, message: '请输入小区名称', trigger: 'blur' }],
   fee_type: [{ required: true, message: '请选择费用类型', trigger: 'change' }],
   amount: [{ required: true, message: '请输入金额', trigger: 'blur' }],
+  payee_partner: [{ required: true, message: '请选择收款方', trigger: 'change' }],
 }
 
 const handleAdd = () => {
@@ -511,10 +721,16 @@ const handleSubmit = async () => {
 
   submitLoading.value = true
   try {
-    // 提交时去掉 period_range
+    // 提交时去掉 period_range 和只读展示字段
     const submitData = { ...formData }
     delete submitData.period_range
     delete submitData.created_by_name
+    delete submitData.payee_partner_name
+    delete submitData.payee_bank_name
+    delete submitData.payee_bank_account
+    delete submitData.payer_partner_name
+    delete submitData.payer_bank_name
+    delete submitData.payer_bank_account
 
     if (dialogMode.value === 'add') {
       await createSettlement(props.settlementType, submitData)
@@ -587,13 +803,36 @@ const handleExport = () => {
   ElMessage.success('导出中，请稍候...')
 }
 
+// 导出Excel（查询结果）
+const exportLoading = ref(false)
+const handleExportExcel = async () => {
+  exportLoading.value = true
+  try {
+    const params = {
+      fee_type: filterForm.fee_type,
+      is_paid: filterForm.is_paid,
+      search: filterForm.project_name,
+    }
+    const typeLabel = props.settlementType === 'car' ? '汽车' : '单车'
+    await exportQueryExcel(`${props.settlementType}-settlements`, params, `${typeLabel}结算导出`)
+    ElMessage.success('导出成功')
+  } catch (e) {
+    ElMessage.error('导出失败')
+  } finally {
+    exportLoading.value = false
+  }
+}
+
 // 生成结算单
 const sheetDialogVisible = ref(false)
 const sheetLoading = ref(false)
 const allProjectNames = ref([])
+const templateOptions = ref([])
 const sheetForm = reactive({
   project_name: '',
   period_range: [],
+  fee_type: '',
+  template_id: '',
 })
 
 const loadAllProjects = async () => {
@@ -602,8 +841,16 @@ const loadAllProjects = async () => {
     const names = [...new Set((res.results || []).map((item) => item.project_name))]
     allProjectNames.value = names
   } catch (e) {
-    // 失败就用当前列表里的项目名
     allProjectNames.value = existingProjects.value
+  }
+}
+
+const loadTemplates = async () => {
+  try {
+    const res = await getSettlementTemplates()
+    templateOptions.value = res || []
+  } catch (e) {
+    // 加载失败不影响主功能
   }
 }
 
@@ -612,13 +859,23 @@ const handleGenerateSheet = async () => {
     ElMessage.warning('请选择项目名称')
     return
   }
+  if (!sheetForm.template_id) {
+    ElMessage.warning('请选择导出模板')
+    return
+  }
   sheetLoading.value = true
   try {
     const dataType = `${props.settlementType}-settlements`
-    const params = { project_name: sheetForm.project_name }
+    const params = {
+      project_name: sheetForm.project_name,
+      template_id: sheetForm.template_id,
+    }
     if (sheetForm.period_range && sheetForm.period_range.length === 2) {
       params.period_start = sheetForm.period_range[0]
       params.period_end = sheetForm.period_range[1]
+    }
+    if (sheetForm.fee_type) {
+      params.fee_type = sheetForm.fee_type
     }
     await generateSettlementSheet(dataType, params)
     ElMessage.success('结算单生成成功')
@@ -633,6 +890,8 @@ const handleGenerateSheet = async () => {
 onMounted(() => {
   loadList()
   loadAllProjects()
+  loadPartners()
+  loadTemplates()
 })
 </script>
 

@@ -29,10 +29,15 @@ def get_user_permissions(user):
             'can_edit_documents': True,
             'can_view_misc': True,
             'can_edit_misc': True,
+            'can_view_business_partners': True,
+            'can_edit_business_partners': True,
+            'can_view_investments': True,
+            'can_edit_investments': True,
             'can_import': True,
             'can_export': True,
             'can_manage_users': True,
             'can_view_payback': True,
+            'can_view_logs': True,
         }
     profile, _ = UserProfile.objects.get_or_create(user=user)
     return profile.get_permissions()

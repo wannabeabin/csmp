@@ -45,6 +45,18 @@ const routes = [
         meta: { title: '单车结算', icon: 'Wallet', perm: 'can_view_bike_settlements' },
       },
       {
+        path: 'car-investments',
+        name: 'CarInvestments',
+        component: () => import('@/views/investments/car.vue'),
+        meta: { title: '汽车投入', icon: 'Coin', perm: 'can_view_investments' },
+      },
+      {
+        path: 'bike-investments',
+        name: 'BikeInvestments',
+        component: () => import('@/views/investments/bike.vue'),
+        meta: { title: '单车投入', icon: 'CreditCard', perm: 'can_view_investments' },
+      },
+      {
         path: 'documents',
         name: 'Documents',
         component: () => import('@/views/documents/index.vue'),
@@ -57,6 +69,12 @@ const routes = [
         meta: { title: '杂项备查', icon: 'Collection', perm: 'can_view_misc' },
       },
       {
+        path: 'business-partners',
+        name: 'BusinessPartners',
+        component: () => import('@/views/business-partners/index.vue'),
+        meta: { title: '往来单位', icon: 'OfficeBuilding', perm: 'can_view_business_partners' },
+      },
+      {
         path: 'payback',
         name: 'Payback',
         component: () => import('@/views/payback/index.vue'),
@@ -67,6 +85,12 @@ const routes = [
         name: 'Users',
         component: () => import('@/views/users/index.vue'),
         meta: { title: '用户管理', icon: 'User', perm: 'can_manage_users' },
+      },
+      {
+        path: 'logs',
+        name: 'Logs',
+        component: () => import('@/views/logs/index.vue'),
+        meta: { title: '操作日志', icon: 'List', perm: 'can_view_logs' },
       },
       {
         path: 'profile',

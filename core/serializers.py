@@ -4,9 +4,13 @@ from .models import (
     BikeContract,
     CarSettlement,
     BikeSettlement,
+    CarProjectInvestment,
+    BikeProjectInvestment,
     ProjectDocumentMain,
     ProjectDocumentLink,
     MiscellaneousRecord,
+    BusinessPartner,
+    OperationLog,
 )
 
 
@@ -18,7 +22,7 @@ class BaseContractSerializer(serializers.ModelSerializer):
     class Meta:
         abstract = True
         fields = '__all__'
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = ['created_at', 'updated_at', 'contract_file_path', 'contract_file_uploaded_at']
 
 
 class CarContractSerializer(BaseContractSerializer):
@@ -78,6 +82,8 @@ class ContractBatchCreateSerializer(serializers.Serializer):
     deposit_paid_date = serializers.DateField(required=False, allow_null=True)
     deposit_return_date = serializers.DateField(required=False, allow_null=True)
 
+    department = serializers.CharField(max_length=50, required=False, allow_null=True)
+    project_owner = serializers.CharField(max_length=50, required=False, allow_null=True)
     salesman = serializers.CharField(max_length=50, required=False, allow_null=True)
     history_contract = serializers.CharField(max_length=50, required=False, allow_null=True)
     remark = serializers.CharField(required=False, allow_null=True)
@@ -100,6 +106,12 @@ class ContractBatchUpdateSerializer(serializers.Serializer):
 
 class BaseSettlementSerializer(serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField()
+    payee_partner_name = serializers.SerializerMethodField()
+    payee_bank_name = serializers.SerializerMethodField()
+    payee_bank_account = serializers.SerializerMethodField()
+    payer_partner_name = serializers.SerializerMethodField()
+    payer_bank_name = serializers.SerializerMethodField()
+    payer_bank_account = serializers.SerializerMethodField()
 
     class Meta:
         abstract = True
@@ -114,6 +126,36 @@ class BaseSettlementSerializer(serializers.ModelSerializer):
             return obj.created_by.username
         return None
 
+    def get_payee_partner_name(self, obj):
+        if obj.payee_partner:
+            return str(obj.payee_partner)
+        return None
+
+    def get_payee_bank_name(self, obj):
+        if obj.payee_partner:
+            return obj.payee_partner.bank_name
+        return None
+
+    def get_payee_bank_account(self, obj):
+        if obj.payee_partner:
+            return obj.payee_partner.bank_account
+        return None
+
+    def get_payer_partner_name(self, obj):
+        if obj.payer_partner:
+            return str(obj.payer_partner)
+        return None
+
+    def get_payer_bank_name(self, obj):
+        if obj.payer_partner:
+            return obj.payer_partner.bank_name
+        return None
+
+    def get_payer_bank_account(self, obj):
+        if obj.payer_partner:
+            return obj.payer_partner.bank_account
+        return None
+
 
 class CarSettlementSerializer(BaseSettlementSerializer):
     class Meta(BaseSettlementSerializer.Meta):
@@ -123,6 +165,73 @@ class CarSettlementSerializer(BaseSettlementSerializer):
 class BikeSettlementSerializer(BaseSettlementSerializer):
     class Meta(BaseSettlementSerializer.Meta):
         model = BikeSettlement
+
+
+# ============================================================
+# 项目投入 Serializers
+# ============================================================
+
+class BaseProjectInvestmentSerializer(serializers.ModelSerializer):
+    payee_partner_name = serializers.SerializerMethodField()
+    payee_bank_name = serializers.SerializerMethodField()
+    payee_bank_account = serializers.SerializerMethodField()
+    payer_partner_name = serializers.SerializerMethodField()
+    payer_bank_name = serializers.SerializerMethodField()
+    payer_bank_account = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        abstract = True
+        fields = '__all__'
+        read_only_fields = ['created_at', 'updated_at', 'created_by']
+
+    def get_payee_partner_name(self, obj):
+        if obj.payee_partner:
+            return str(obj.payee_partner)
+        return None
+
+    def get_payee_bank_name(self, obj):
+        if obj.payee_partner:
+            return obj.payee_partner.bank_name
+        return None
+
+    def get_payee_bank_account(self, obj):
+        if obj.payee_partner:
+            return obj.payee_partner.bank_account
+        return None
+
+    def get_payer_partner_name(self, obj):
+        if obj.payer_partner:
+            return str(obj.payer_partner)
+        return None
+
+    def get_payer_bank_name(self, obj):
+        if obj.payer_partner:
+            return obj.payer_partner.bank_name
+        return None
+
+    def get_payer_bank_account(self, obj):
+        if obj.payer_partner:
+            return obj.payer_partner.bank_account
+        return None
+
+    def get_created_by_name(self, obj):
+        if obj.created_by:
+            profile = getattr(obj.created_by, 'profile', None)
+            if profile and profile.real_name:
+                return profile.real_name
+            return obj.created_by.username
+        return None
+
+
+class CarProjectInvestmentSerializer(BaseProjectInvestmentSerializer):
+    class Meta(BaseProjectInvestmentSerializer.Meta):
+        model = CarProjectInvestment
+
+
+class BikeProjectInvestmentSerializer(BaseProjectInvestmentSerializer):
+    class Meta(BaseProjectInvestmentSerializer.Meta):
+        model = BikeProjectInvestment
 
 
 # ============================================================
@@ -142,7 +251,7 @@ class ProjectDocumentMainSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProjectDocumentMain
         fields = '__all__'
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = ['created_at', 'updated_at', 'file_path', 'file_uploaded_at']
 
 
 # ============================================================
@@ -153,4 +262,35 @@ class MiscellaneousRecordSerializer(serializers.ModelSerializer):
     class Meta:
         model = MiscellaneousRecord
         fields = '__all__'
+        read_only_fields = ['created_at', 'updated_at', 'file_path', 'file_uploaded_at']
+
+
+# ============================================================
+# 往来单位 Serializers
+# ============================================================
+
+class BusinessPartnerSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = BusinessPartner
+        fields = '__all__'
         read_only_fields = ['created_at', 'updated_at']
+
+
+# ============================================================
+# 操作日志 Serializer
+# ============================================================
+
+class OperationLogSerializer(serializers.ModelSerializer):
+    action_display = serializers.SerializerMethodField()
+    table_name_display = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OperationLog
+        fields = '__all__'
+        read_only_fields = ['created_at']
+
+    def get_action_display(self, obj):
+        return obj.get_action_display()
+
+    def get_table_name_display(self, obj):
+        return obj.get_table_name_display()

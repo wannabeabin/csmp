@@ -1,5 +1,22 @@
-# Vue 3 + Vite
+# 前端项目
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+充电桩合同与结算管理系统前端，基于 Vue 3 + Vite + Element Plus。
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+## 开发
+
+```bash
+npm install
+npm run dev
+```
+
+开发地址：http://localhost:5173
+
+已配置代理，`/api` 和 `/media` 请求自动转发到 `http://localhost:8000`。
+
+## 构建
+
+```bash
+npm run build
+```
+
+构建产物在 `dist/`，由 Django 后端自动托管。

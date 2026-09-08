@@ -4,6 +4,7 @@
 """
 import io
 from decimal import Decimal, InvalidOperation
+from django.db import models
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework.views import APIView
@@ -407,6 +408,3 @@ class ExportView(APIView):
         )
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response
-
-
-from django.db import models
