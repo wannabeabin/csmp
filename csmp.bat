@@ -31,8 +31,8 @@ REM ---------- 检查 Python 环境 ----------
 if %errorlevel% neq 0 (
     echo [ERROR] 未找到 Python，请先安装 Python 3.10+ 并添加到 PATH
     pause
-    exit /b 1
-)
+    set "EXIT_CODE=1"
+    goto :eof
 
 REM 检查 Django 是否已安装
 %PYTHON% -c "import django; print(django.VERSION)" >nul 2>&1
@@ -68,7 +68,8 @@ if defined NEED_INSTALL (
     if %errorlevel% neq 0 (
         echo [ERROR] 依赖安装失败，请检查网络连接或手动执行：pip install -r requirements.txt
         pause
-        exit /b 1
+        set "EXIT_CODE=1"
+        goto :eof
     )
     set "NEED_INSTALL="
 ) else (
@@ -115,7 +116,9 @@ if "%RUNNING%"=="1" (
 )
 
 call :check_env
+if defined EXIT_CODE exit /b 1
 call :prepare
+if defined EXIT_CODE exit /b 1
 
 echo [INFO]  启动服务 ^(端口 %PORT%^)...
 start /b "" %PYTHON% manage.py runserver 0.0.0.0:%PORT > "%PROJECT_DIR%\service.log" 2>&1
@@ -169,6 +172,7 @@ echo [INFO]  重启服务...
 call :stop
 timeout /t 1 /nobreak >nul
 call :start
+if defined EXIT_CODE exit /b 1
 goto :eof
 
 REM ============================================
@@ -262,6 +266,7 @@ REM 如果之前在运行，自动重启
 if "%WAS_RUNNING%"=="1" (
     echo [INFO]  恢复服务运行...
     call :start
+    if defined EXIT_CODE exit /b 1
 )
 goto :eof
 
