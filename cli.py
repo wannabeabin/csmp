@@ -430,8 +430,14 @@ def cmd_stop():
                 proc.wait(timeout=5)
             except psutil.TimeoutExpired:
                 _warn('进程未响应，强制终止...')
-                proc.kill()
-                proc.wait(timeout=3)
+                try:
+                    proc.kill()
+                    proc.wait(timeout=3)
+                except psutil.TimeoutExpired:
+                    # SIGKILL 后仍不退出（僵尸态/不可中断睡眠）
+                    _warn('进程无法终止，可能已成为僵尸进程')
+                except psutil.NoSuchProcess:
+                    pass
         except psutil.NoSuchProcess:
             pass
         except psutil.AccessDenied:
@@ -465,10 +471,14 @@ def cmd_stop():
 def cmd_restart():
     """重启服务。返回 True 表示成功"""
     _info('重启服务...')
-    if not cmd_stop():
-        _err('停止服务失败，无法重启')
-        return False
-    time.sleep(1)
+    running, _ = _is_running()
+    if running:
+        if not cmd_stop():
+            _err('停止服务失败，无法重启')
+            return False
+        time.sleep(1)
+    else:
+        _info('服务未在运行，直接启动...')
     return cmd_start()
 
 
