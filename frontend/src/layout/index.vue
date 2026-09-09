@@ -136,10 +136,13 @@ const handleCommand = async (command) => {
   background: #001529;
   transition: width 0.2s;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .logo {
   height: 60px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -156,6 +159,10 @@ const handleCommand = async (command) => {
 
 :deep(.el-menu) {
   border-right: none;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  --el-menu-item-height: 36px;
 }
 
 .header {
