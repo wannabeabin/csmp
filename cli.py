@@ -304,6 +304,19 @@ def _collect_static():
     return True
 
 
+def _ensure_admin():
+    """首次部署时确保存在默认超级管理员 admin/admin123（仅当不存在时创建）"""
+    env = os.environ.copy()
+    env['DJANGO_SUPERUSER_PASSWORD'] = 'admin123'
+    result = subprocess.run(
+        [sys.executable, 'manage.py', 'createsuperuser', '--noinput',
+         '--username', 'admin', '--email', 'admin@example.com'],
+        cwd=str(BASE_DIR), env=env, capture_output=True, text=True,
+    )
+    if result.returncode == 0:
+        _warn('已创建默认超级管理员 admin / admin123，请登录后尽快修改密码')
+
+
 def _prepare():
     """环境准备：检查依赖、构建前端、迁移数据库"""
     # 检查 Django
@@ -326,6 +339,9 @@ def _prepare():
     # 数据库迁移
     if not _run_migrations():
         return False
+
+    # 首次部署确保默认管理员存在
+    _ensure_admin()
 
     # 收集静态文件
     _collect_static()
