@@ -62,3 +62,6 @@ service.log
 
 # TRAE 上传目录
 .uploads/
+
+# 浏览器/测试截图
+.screenshots/
