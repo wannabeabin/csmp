@@ -174,15 +174,21 @@ def _install_deps():
         _err('找不到 requirements.txt')
         return False
 
-    result = subprocess.run(
-        [sys.executable, '-m', 'pip', 'install', '-r', str(req_file),
-         '--break-system-packages'],
-        cwd=str(BASE_DIR)
-    )
-    if result.returncode != 0:
-        _err('依赖安装失败，请检查网络连接')
-        return False
-    return True
+    base_cmd = [sys.executable, '-m', 'pip', 'install', '-r', str(req_file)]
+
+    # 先尝试带 --break-system-packages（pip 23.0+ / PEP 668 环境），失败则降级
+    result = subprocess.run(base_cmd + ['--break-system-packages'], cwd=str(BASE_DIR))
+    if result.returncode == 0:
+        return True
+
+    # 降级：不带标志重试（老版本 pip 或 Windows 不需要此标志）
+    _warn('带 --break-system-packages 安装失败，降级重试...')
+    result = subprocess.run(base_cmd, cwd=str(BASE_DIR))
+    if result.returncode == 0:
+        return True
+
+    _err('依赖安装失败，请检查网络连接')
+    return False
 
 
 def _build_frontend():
@@ -306,7 +312,7 @@ def _prepare():
 
 
 # ---------- 命令实现 ----------
-def cmd_start():
+def cmd_start(skip_prepare=False):
     """启动服务。返回 True 表示成功，False 表示失败"""
     running, pid = _is_running()
     if running:
@@ -315,8 +321,9 @@ def cmd_start():
         return True
 
     # 准备环境
-    if not _prepare():
-        return False
+    if not skip_prepare:
+        if not _prepare():
+            return False
 
     _info(f'启动服务 (端口 {PORT})...')
 
@@ -328,14 +335,15 @@ def cmd_start():
         return True
 
     # 启动 Django
-    log_f = open(LOG_FILE, 'w', encoding='utf-8')
     cmd = [
         sys.executable, 'manage.py', 'runserver',
         f'0.0.0.0:{PORT}', '--noreload'
     ]
 
     proc = None
+    log_f = None
     try:
+        log_f = open(LOG_FILE, 'w', encoding='utf-8')
         if _is_windows():
             DETACHED_PROCESS = 0x00000008
             CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -367,7 +375,8 @@ def cmd_start():
         return False
     finally:
         # 父进程关闭文件句柄，避免资源泄漏
-        log_f.close()
+        if log_f is not None:
+            log_f.close()
 
     # 稍等一下再检查，确保进程没有瞬间崩溃
     time.sleep(2)
@@ -531,7 +540,7 @@ def cmd_backup():
         _err(f'数据库文件不存在: {DB_FILE}')
         if was_running:
             _info('恢复服务运行...')
-            cmd_start()
+            cmd_start(skip_prepare=True)
         return False
 
     # 生成备份文件
@@ -544,7 +553,7 @@ def cmd_backup():
         _err(f'数据库备份失败: {e}')
         if was_running:
             _info('恢复服务运行...')
-            cmd_start()
+            cmd_start(skip_prepare=True)
         return False
 
     size = backup_file.stat().st_size
@@ -568,7 +577,7 @@ def cmd_backup():
     # 如果之前在运行，尝试恢复
     if was_running:
         _info('恢复服务运行...')
-        if not cmd_start():
+        if not cmd_start(skip_prepare=True):
             _warn('备份成功，但服务恢复启动失败，请手动启动')
             return True  # 备份本身是成功的
 
