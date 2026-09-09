@@ -38,15 +38,21 @@ def _enable_ansi_colors():
             import ctypes
             from ctypes import wintypes
             kernel32 = ctypes.windll.kernel32
-            STD_OUTPUT_HANDLE = -11
-            ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+            STD_OUTPUT_HANDLE = wintypes.DWORD(-11)
+            ENABLE_VIRTUAL_TERMINAL_PROCESSING = wintypes.DWORD(0x0004)
+
+            # 设置函数签名，避免 64 位 handle 被截断为 32 位
+            kernel32.GetStdHandle.restype = wintypes.HANDLE
+            kernel32.GetStdHandle.argtypes = [wintypes.DWORD]
+            kernel32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            kernel32.SetConsoleMode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 
             h_stdout = kernel32.GetStdHandle(STD_OUTPUT_HANDLE)
             mode = wintypes.DWORD()
             if kernel32.GetConsoleMode(h_stdout, ctypes.byref(mode)):
                 kernel32.SetConsoleMode(
                     h_stdout,
-                    mode.value | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+                    wintypes.DWORD(mode.value | ENABLE_VIRTUAL_TERMINAL_PROCESSING.value)
                 )
         except Exception:
             pass
@@ -234,20 +240,28 @@ def _build_frontend():
     if not node_modules.exists():
         _info('安装前端依赖...')
         npm_cmd = _resolve_cmd('npm')
-        result = subprocess.run(
-            [npm_cmd, 'install'],
-            cwd=str(frontend_dir)
-        )
+        try:
+            result = subprocess.run(
+                [npm_cmd, 'install'],
+                cwd=str(frontend_dir)
+            )
+        except FileNotFoundError:
+            _err('未找到 npm，请确保 Node.js 已正确安装')
+            return False
         if result.returncode != 0:
             _err('前端依赖安装失败')
             return False
 
     # 构建
     npx_cmd = _resolve_cmd('npx')
-    result = subprocess.run(
-        [npx_cmd, 'vite', 'build'],
-        cwd=str(frontend_dir)
-    )
+    try:
+        result = subprocess.run(
+            [npx_cmd, 'vite', 'build'],
+            cwd=str(frontend_dir)
+        )
+    except FileNotFoundError:
+        _err('未找到 npx，请确保 Node.js 已正确安装')
+        return False
     if result.returncode != 0:
         _err('前端构建失败')
         return False
@@ -367,6 +381,16 @@ def cmd_start(skip_prepare=False):
         PID_FILE.write_text(str(proc.pid))
     except Exception as e:
         _err(f'启动进程失败: {e}')
+        # 如果进程已启动但 PID 文件写入失败，尝试清理孤儿进程
+        if proc is not None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=3)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
         if LOG_FILE.exists():
             try:
                 print(LOG_FILE.read_text(encoding='utf-8', errors='replace'))
@@ -434,8 +458,10 @@ def cmd_stop():
                     proc.kill()
                     proc.wait(timeout=3)
                 except psutil.TimeoutExpired:
-                    # SIGKILL 后仍不退出（僵尸态/不可中断睡眠）
-                    _warn('进程无法终止，可能已成为僵尸进程')
+                    # SIGKILL 后仍不退出（不可中断睡眠/僵尸态）
+                    _err('进程无法终止，可能处于不可中断睡眠状态')
+                    _warn('请手动终止进程后重试')
+                    return False
                 except psutil.NoSuchProcess:
                     pass
         except psutil.NoSuchProcess:
@@ -460,6 +486,14 @@ def cmd_stop():
                 else:
                     os.kill(pid, 9)  # SIGKILL
                     time.sleep(1)
+                    # SIGKILL 后再验证进程是否真的死了
+                    try:
+                        os.kill(pid, 0)
+                        _err('进程无法终止，可能处于不可中断睡眠状态')
+                        _warn('请手动终止进程后重试')
+                        return False
+                    except (OSError, ProcessLookupError):
+                        pass
             except (OSError, ProcessLookupError):
                 pass
 
@@ -708,7 +742,12 @@ def main():
         _pause_before_exit()
         sys.exit(1)
 
-    result = COMMANDS[cmd]()
+    try:
+        result = COMMANDS[cmd]()
+    except Exception as e:
+        _err(f'执行命令时发生未预期异常: {e}')
+        _pause_before_exit()
+        sys.exit(1)
 
     # 命令行模式下，失败时暂停再退出（防止双击运行时窗口一闪而过）
     if result is False:
