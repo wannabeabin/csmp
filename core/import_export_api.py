@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from openpyxl import Workbook, load_workbook
+from urllib.parse import quote
 
 from .models import (
     CarContract,
@@ -95,8 +96,7 @@ def _get_fields_by_type(data_type):
 
 def _parse_value(value, field_name):
     """根据字段名做类型转换"""
-    if value is None or value == '':
-        return None
+    is_empty = value is None or value == ''
 
     # 日期字段
     date_fields = [
@@ -105,30 +105,40 @@ def _parse_value(value, field_name):
         'period_start', 'period_end', 'paid_date',
     ]
     if field_name in date_fields:
+        if is_empty:
+            return None
         if hasattr(value, 'date'):
             return value.date()
-        return str(value).strip()[:10] if value else None
+        return str(value).strip()[:10]
 
-    # 数字字段
+    # 数字字段：空值返回默认 0，避免 NOT NULL 约束报错
     if field_name == 'device_count':
+        if is_empty:
+            return 0
         try:
             return int(float(value))
         except (ValueError, TypeError):
             return 0
 
     if field_name in ('share_ratio', 'deposit_amount', 'amount'):
+        if is_empty:
+            return Decimal('0')
         try:
             return Decimal(str(value))
         except (InvalidOperation, ValueError, TypeError):
             return Decimal('0')
 
-    # 布尔字段
+    # 布尔字段：空值默认未付
     if field_name == 'is_paid':
+        if is_empty:
+            return False
         if isinstance(value, bool):
             return value
         return str(value).strip() in ('是', 'Y', 'y', '1', 'true', 'True', 'TRUE')
 
     # 默认当字符串
+    if is_empty:
+        return None
     return str(value).strip()
 
 
@@ -216,7 +226,7 @@ class TemplateDownloadView(APIView):
             buffer.getvalue(),
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         )
-        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['Content-Disposition'] = f'attachment; filename*=UTF-8\'\'{quote(filename)}'
         return response
 
 
@@ -236,7 +246,8 @@ class ImportView(APIView):
 
         # 检查权限
         user = request.user
-        if not (user.is_superuser or getattr(user.profile, 'can_import', True)):
+        profile = getattr(user, 'profile', None)
+        if not (user.is_superuser or getattr(profile, 'can_import', True)):
             return Response({'error': '没有导入权限'}, status=status.HTTP_403_FORBIDDEN)
 
         file_obj = request.FILES.get('file')
@@ -310,7 +321,8 @@ class ExportView(APIView):
 
         # 检查权限
         user = request.user
-        if not (user.is_superuser or getattr(user.profile, 'can_export', True)):
+        profile = getattr(user, 'profile', None)
+        if not (user.is_superuser or getattr(profile, 'can_export', True)):
             return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
 
         # 构造查询（支持简单筛选）
@@ -406,5 +418,5 @@ class ExportView(APIView):
             buffer.getvalue(),
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         )
-        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['Content-Disposition'] = f'attachment; filename*=UTF-8\'\'{quote(filename)}'
         return response

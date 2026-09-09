@@ -375,7 +375,7 @@
         :closable="false"
         style="margin-bottom: 16px"
       />
-      <el-button type="primary" plain @click="downloadTemplate">
+      <el-button type="primary" plain @click="downloadTemplate(`${props.settlementType}-settlements`)">
         <el-icon><Download /></el-icon>下载导入模板
       </el-button>
       <el-upload

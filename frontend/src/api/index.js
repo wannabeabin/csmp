@@ -45,20 +45,24 @@ export const downloadContractFile = (type, id) => {
     headers: { 'Authorization': `Token ${token}` },
   }).then((res) => {
     if (!res.ok) throw new Error('下载失败')
-    return res.blob()
-  }).then((blob) => {
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    // 从 Content-Disposition 提取文件名，回退到默认
-    const disposition = res.headers.get('Content-Disposition')
+    // 在 res 仍处于作用域内时解析文件名
     let filename = '合同文件'
+    const disposition = res.headers.get('Content-Disposition')
     if (disposition) {
       const match = disposition.match(/filename\*=UTF-8''(.+)/)
       if (match) {
-        filename = decodeURIComponent(match[1])
+        try {
+          filename = decodeURIComponent(match[1])
+        } catch (e) {
+          filename = '合同文件'
+        }
       }
     }
+    return res.blob().then((blob) => ({ blob, filename }))
+  }).then(({ blob, filename }) => {
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
     link.download = filename
     document.body.appendChild(link)
     link.click()
@@ -111,19 +115,23 @@ export const downloadDocumentFile = (id) => {
     headers: { 'Authorization': `Token ${token}` },
   }).then((res) => {
     if (!res.ok) throw new Error('下载失败')
-    return res.blob()
-  }).then((blob) => {
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    const disposition = res.headers.get('Content-Disposition')
     let filename = '项目文件'
+    const disposition = res.headers.get('Content-Disposition')
     if (disposition) {
       const match = disposition.match(/filename\*=UTF-8''(.+)/)
       if (match) {
-        filename = decodeURIComponent(match[1])
+        try {
+          filename = decodeURIComponent(match[1])
+        } catch (e) {
+          filename = '项目文件'
+        }
       }
     }
+    return res.blob().then((blob) => ({ blob, filename }))
+  }).then(({ blob, filename }) => {
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
     link.download = filename
     document.body.appendChild(link)
     link.click()
@@ -131,6 +139,8 @@ export const downloadDocumentFile = (id) => {
     window.URL.revokeObjectURL(url)
   })
 }
+
+export const removeDocumentFile = (id) => request.post(`/project-documents/${id}/remove-file/`)
 
 // ============================================================
 // 杂项备查
@@ -156,19 +166,23 @@ export const downloadMiscFile = (id) => {
     headers: { 'Authorization': `Token ${token}` },
   }).then((res) => {
     if (!res.ok) throw new Error('下载失败')
-    return res.blob()
-  }).then((blob) => {
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    const disposition = res.headers.get('Content-Disposition')
     let filename = '杂项文件'
+    const disposition = res.headers.get('Content-Disposition')
     if (disposition) {
       const match = disposition.match(/filename\*=UTF-8''(.+)/)
       if (match) {
-        filename = decodeURIComponent(match[1])
+        try {
+          filename = decodeURIComponent(match[1])
+        } catch (e) {
+          filename = '杂项文件'
+        }
       }
     }
+    return res.blob().then((blob) => ({ blob, filename }))
+  }).then(({ blob, filename }) => {
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
     link.download = filename
     document.body.appendChild(link)
     link.click()
@@ -176,6 +190,8 @@ export const downloadMiscFile = (id) => {
     window.URL.revokeObjectURL(url)
   })
 }
+
+export const removeMiscFile = (id) => request.post(`/misc-records/${id}/remove-file/`)
 
 // ============================================================
 // 往来单位
@@ -204,10 +220,34 @@ export const getExpiryWarning = (days) =>
 
 // 下载导入模板
 export const downloadTemplate = (dataType) => {
-  const link = document.createElement('a')
-  link.href = `/api/${dataType}/template/`
-  link.target = '_blank'
-  link.click()
+  const token = localStorage.getItem('token')
+  return fetch(`/api/${dataType}/template/`, {
+    headers: { 'Authorization': `Token ${token}` },
+  }).then((res) => {
+    if (!res.ok) throw new Error('下载失败')
+    const disposition = res.headers.get('Content-Disposition')
+    let filename = '导入模板.xlsx'
+    if (disposition) {
+      const match = disposition.match(/filename="?([^";]+)"?/)
+      if (match) {
+        try {
+          filename = decodeURIComponent(match[1])
+        } catch (e) {
+          filename = match[1]
+        }
+      }
+    }
+    return res.blob().then((blob) => {
+      const blobUrl = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = blobUrl
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      window.URL.revokeObjectURL(blobUrl)
+    })
+  })
 }
 
 // 导入数据

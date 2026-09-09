@@ -21,7 +21,10 @@ class ContractExpiryWarningView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        days = int(request.query_params.get('days', settings.CONTRACT_EXPIRE_WARNING_DAYS))
+        try:
+            days = int(request.query_params.get('days', settings.CONTRACT_EXPIRE_WARNING_DAYS))
+        except (ValueError, TypeError):
+            days = settings.CONTRACT_EXPIRE_WARNING_DAYS
         today = timezone.now().date()
         end_date = today + timedelta(days=days)
 

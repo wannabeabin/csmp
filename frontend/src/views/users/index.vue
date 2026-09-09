@@ -343,6 +343,7 @@ const handleApprove = async (row) => {
 }
 
 const handleReject = async (row) => {
+  let remark = ''
   try {
     const { value } = await ElMessageBox.prompt(
       '请输入拒绝原因（选填）',
@@ -354,18 +355,17 @@ const handleReject = async (row) => {
         type: 'warning',
       }
     )
-    await handlePasswordReset(row.id, { action: 'reject', remark: value || '' })
+    remark = value || ''
+  } catch (e) {
+    // 用户取消
+    return
+  }
+  try {
+    await handlePasswordReset(row.id, { action: 'reject', remark })
     ElMessage.success('已拒绝')
     loadResetList()
   } catch (e) {
-    if (e !== 'cancel') {
-      // 直接拒绝（不填原因）
-      try {
-        await handlePasswordReset(row.id, { action: 'reject' })
-        ElMessage.success('已拒绝')
-        loadResetList()
-      } catch (_) {}
-    }
+    // 错误已在拦截器中提示
   }
 }
 
@@ -477,10 +477,6 @@ const handlePermSubmit = async () => {
     submitLoading.value = false
   }
 }
-
-onMounted(() => {
-  loadUsers()
-})
 </script>
 
 <style scoped>

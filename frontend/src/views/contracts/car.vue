@@ -357,13 +357,13 @@
                 <el-descriptions-item label="文件大小">{{ formatFileSize(formData.contract_file_size) }}</el-descriptions-item>
                 <el-descriptions-item label="上传时间">{{ formData.contract_file_uploaded_at || '—' }}</el-descriptions-item>
               </el-descriptions>
-              <el-button type="primary" style="margin-top: 12px" @click="handleDownloadFile(row)">
+              <el-button type="primary" style="margin-top: 12px" @click="handleDownloadFile(formData)">
                 <el-icon><Download /></el-icon>下载合同文件
               </el-button>
             </div>
 
             <!-- 编辑模式：已有文件显示信息+下载+替换 -->
-            <div v-else-if="dialogMode === 'edit' && formData.contract_file_name && !selectedFile">
+            <div v-else-if="dialogMode === 'edit' && formData.contract_file_name && !replaceMode">
               <el-descriptions :column="1" border>
                 <el-descriptions-item label="文件名">{{ formData.contract_file_name }}</el-descriptions-item>
                 <el-descriptions-item label="文件大小">{{ formatFileSize(formData.contract_file_size) }}</el-descriptions-item>
@@ -373,13 +373,13 @@
                 <el-button type="primary" @click="handleDownloadFile(formData)">
                   <el-icon><Download /></el-icon>下载
                 </el-button>
-                <el-button @click="selectedFile = null; fileInputRef?.click()">
+                <el-button @click="handleStartReplace">
                   <el-icon><Refresh /></el-icon>替换文件
                 </el-button>
               </div>
             </div>
 
-            <!-- 新增模式或编辑替换文件：上传区域 -->
+            <!-- 新增模式 或 编辑替换/无文件：上传区域 -->
             <div v-else>
               <el-alert
                 v-if="dialogMode === 'add'"
@@ -410,31 +410,13 @@
                 <el-button link type="danger" size="small" @click="selectedFile = null">移除</el-button>
               </div>
               <el-button
-                v-if="dialogMode === 'edit' && formData.contract_file_name"
+                v-if="replaceMode"
                 link
                 type="primary"
                 size="small"
                 style="margin-top: 8px"
-                @click="selectedFile = null"
+                @click="handleCancelReplace"
               >取消替换，保留原文件</el-button>
-            </div>
-
-            <!-- 编辑模式无文件且未选择文件时 -->
-            <div v-if="dialogMode === 'edit' && !formData.contract_file_name && !selectedFile">
-              <el-upload
-                drag
-                :auto-upload="false"
-                :show-file-list="false"
-                :on-change="handleFileSelect"
-              >
-                <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-                <div class="el-upload__text">
-                  将文件拖到此处，或 <em>点击上传</em>
-                </div>
-                <template #tip>
-                  <div class="el-upload__tip">格式不限，大小不超过 66MB</div>
-                </template>
-              </el-upload>
             </div>
           </el-tab-pane>
         </el-tabs>
@@ -573,7 +555,7 @@
         :closable="false"
         style="margin-bottom: 16px"
       />
-      <el-button type="primary" plain @click="downloadTemplate">
+      <el-button type="primary" plain @click="downloadTemplate(`${props.contractType}-contracts`)">
         <el-icon><Download /></el-icon>下载导入模板
       </el-button>
       <el-upload
@@ -788,6 +770,7 @@ const formRules = {
 // 合同文件
 const selectedFile = ref(null)
 const batchFile = ref(null)
+const replaceMode = ref(false)
 
 const formatFileSize = (bytes) => {
   if (!bytes) return '—'
@@ -820,9 +803,20 @@ const handleDownloadFile = async (row) => {
   }
 }
 
+const handleStartReplace = () => {
+  selectedFile.value = null
+  replaceMode.value = true
+}
+
+const handleCancelReplace = () => {
+  selectedFile.value = null
+  replaceMode.value = false
+}
+
 const handleAdd = () => {
   Object.assign(formData, defaultFormData())
   selectedFile.value = null
+  replaceMode.value = false
   dialogMode.value = 'add'
   activeTab.value = 'basic'
   dialogVisible.value = true
@@ -831,6 +825,7 @@ const handleAdd = () => {
 const handleEdit = (row) => {
   Object.assign(formData, defaultFormData(), row)
   selectedFile.value = null
+  replaceMode.value = false
   dialogMode.value = 'edit'
   activeTab.value = 'basic'
   dialogVisible.value = true
@@ -839,6 +834,7 @@ const handleEdit = (row) => {
 const handleView = (row) => {
   Object.assign(formData, defaultFormData(), row)
   selectedFile.value = null
+  replaceMode.value = false
   dialogMode.value = 'view'
   activeTab.value = 'basic'
   dialogVisible.value = true

@@ -542,7 +542,7 @@ class FileUploadDownloadMixin:
             table = getattr(self, 'LOG_TABLE_NAME', '')
             desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
             OperationLog.log(
-                request, 'upload', table,
+                self.request, 'upload', table,
                 obj.id, desc,
                 {'file_name': file.name, 'file_size': file.size},
             )
@@ -573,7 +573,7 @@ class FileUploadDownloadMixin:
             table = getattr(self, 'LOG_TABLE_NAME', '')
             desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
             OperationLog.log(
-                request, 'download', table,
+                self.request, 'download', table,
                 obj.id, desc, {'file_name': obj.file_name},
             )
         except Exception:
@@ -590,6 +590,43 @@ class FileUploadDownloadMixin:
         response['Content-Disposition'] = content_disposition
         response['Content-Length'] = str(obj.file_size or os.path.getsize(abs_path))
         return response
+
+    @action(detail=True, methods=['post'], url_path='remove-file')
+    def remove_file(self, request, pk=None):
+        """移除已上传的文件（删除磁盘文件并清空字段）"""
+        obj = self.get_object()
+        old_name = obj.file_name
+
+        # 删除磁盘文件
+        if obj.file_path:
+            abs_path = os.path.join(settings.MEDIA_ROOT, obj.file_path)
+            if os.path.exists(abs_path):
+                try:
+                    os.remove(abs_path)
+                except OSError:
+                    pass
+
+        # 清空文件字段
+        obj.file_name = ''
+        obj.file_path = ''
+        obj.file_size = None
+        obj.file_uploaded_at = None
+        obj.save(update_fields=[
+            'file_name', 'file_path', 'file_size', 'file_uploaded_at', 'updated_at',
+        ])
+
+        # 记录操作日志
+        try:
+            table = getattr(self, 'LOG_TABLE_NAME', '')
+            desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
+            OperationLog.log(
+                self.request, 'remove_file', table,
+                obj.id, desc, {'file_name': old_name},
+            )
+        except Exception:
+            pass
+
+        return Response({'message': '文件已移除'})
 
 
 # ============================================================

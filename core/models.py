@@ -766,6 +766,7 @@ class OperationLog(models.Model):
         ('delete', '删除'),
         ('upload', '文件上传'),
         ('download', '文件下载'),
+        ('remove_file', '文件移除'),
     ]
 
     TABLE_CHOICES = [

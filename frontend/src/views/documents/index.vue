@@ -125,7 +125,7 @@
         <!-- 文件上传区域 -->
         <el-form-item label="电子文件">
           <!-- 编辑模式：已有文件且未选择新文件 -->
-          <div v-if="dialogMode === 'edit' && formData.file_name && !selectedFile" style="width: 100%">
+          <div v-if="dialogMode === 'edit' && formData.file_name && !replaceMode" style="width: 100%">
             <div class="file-info-row">
               <el-icon color="#67c23a"><Document /></el-icon>
               <span class="file-name-text">{{ formData.file_name }}</span>
@@ -135,7 +135,7 @@
               <el-button type="primary" size="small" @click="handleDownload(formData)">
                 <el-icon><Download /></el-icon>下载
               </el-button>
-              <el-button size="small" @click="fileInputRef?.click()">
+              <el-button size="small" @click="handleStartReplace">
                 <el-icon><Refresh /></el-icon>替换文件
               </el-button>
               <el-button link type="danger" size="small" @click="handleRemoveFile">移除文件</el-button>
@@ -163,12 +163,12 @@
               <el-button link type="danger" size="small" @click="selectedFile = null">移除</el-button>
             </div>
             <el-button
-              v-if="dialogMode === 'edit' && formData.file_name"
+              v-if="replaceMode"
               link
               type="primary"
               size="small"
               style="margin-top: 8px"
-              @click="selectedFile = null"
+              @click="handleCancelReplace"
             >取消替换，保留原文件</el-button>
           </div>
         </el-form-item>
@@ -215,6 +215,7 @@ import {
   deleteDocument,
   uploadDocumentFile,
   downloadDocumentFile,
+  removeDocumentFile,
   exportQueryExcel,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -285,7 +286,7 @@ const dialogVisible = ref(false)
 const dialogMode = ref('add')
 const submitLoading = ref(false)
 const selectedFile = ref(null)
-const fileInputRef = ref(null)
+const replaceMode = ref(false)
 
 const defaultForm = () => ({
   id: null,
@@ -307,6 +308,7 @@ const formData = reactive(defaultForm())
 const handleAdd = () => {
   Object.assign(formData, defaultForm())
   selectedFile.value = null
+  replaceMode.value = false
   dialogMode.value = 'add'
   dialogVisible.value = true
 }
@@ -316,23 +318,46 @@ const handleEdit = (row) => {
     project_links_input: (row.project_links || []).map((l) => l.project_name),
   })
   selectedFile.value = null
+  replaceMode.value = false
   dialogMode.value = 'edit'
   dialogVisible.value = true
 }
 
 const handleFileSelect = (file) => {
-  selectedFile.value = file.raw
+  const raw = file.raw
+  if (raw && raw.size > 66 * 1024 * 1024) {
+    ElMessage.error('文件大小不能超过 66MB')
+    return
+  }
+  selectedFile.value = raw
 }
 
 const handleRemoveFile = () => {
-  ElMessageBox.confirm('确定要移除当前文件吗？移除后需重新上传。', '提示', { type: 'warning' })
-    .then(() => {
-      formData.file_name = ''
-      formData.file_path = ''
-      formData.file_size = null
-      formData.file_uploaded_at = null
+  ElMessageBox.confirm('确定要移除当前文件吗？移除后不可恢复。', '提示', { type: 'warning' })
+    .then(async () => {
+      try {
+        await removeDocumentFile(formData.id)
+        formData.file_name = ''
+        formData.file_path = ''
+        formData.file_size = null
+        formData.file_uploaded_at = null
+        ElMessage.success('文件已移除')
+        loadList()
+      } catch (e) {
+        ElMessage.error('文件移除失败')
+      }
     })
     .catch(() => {})
+}
+
+const handleStartReplace = () => {
+  selectedFile.value = null
+  replaceMode.value = true
+}
+
+const handleCancelReplace = () => {
+  selectedFile.value = null
+  replaceMode.value = false
 }
 
 const formatFileSize = (bytes) => {
