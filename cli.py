@@ -278,7 +278,10 @@ def _run_migrations():
     )
     if result.returncode != 0:
         _err('数据库迁移失败')
-        print(result.stderr, file=sys.stderr)
+        if result.stdout:
+            print(result.stdout)
+        if result.stderr:
+            print(result.stderr, file=sys.stderr)
         return False
     return True
 
@@ -293,6 +296,8 @@ def _collect_static():
     )
     if result.returncode != 0:
         _warn('静态文件收集失败（不影响运行）')
+        if result.stderr:
+            print(result.stderr, file=sys.stderr)
     return True
 
 
@@ -593,6 +598,11 @@ def cmd_backup():
 
     try:
         shutil.copy2(DB_FILE, backup_file)
+        # 同时备份 WAL 和 SHM 文件（如果存在，防止异常退出时丢失未 checkpoint 的事务）
+        for suffix in ('-wal', '-shm'):
+            wal_file = DB_FILE.parent / (DB_FILE.name + suffix)
+            if wal_file.exists():
+                shutil.copy2(wal_file, backup_file.parent / (backup_file.name + suffix))
     except Exception as e:
         _err(f'数据库备份失败: {e}')
         if was_running:
