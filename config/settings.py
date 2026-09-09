@@ -16,6 +16,14 @@ from pathlib import Path
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# 从 .env 文件加载环境变量（需放在 BASE_DIR 定义之后、环境变量被读取之前）
+try:
+    from dotenv import load_dotenv
+    load_dotenv(BASE_DIR / '.env')
+except ImportError:
+    # 未安装 python-dotenv 时，仅使用系统级环境变量
+    pass
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -26,7 +34,9 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-8nqgl_nx-x+z#c
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = [
+    h.strip() for h in os.environ.get('ALLOWED_HOSTS', '*').split(',') if h.strip()
+]
 
 
 # Application definition
@@ -171,6 +181,12 @@ STATICFILES_DIRS = [FRONTEND_DIST / 'static'] if (FRONTEND_DIST / 'static').exis
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# 文件上传内存阈值（字节），超过则写入临时文件；可从环境变量覆盖
+try:
+    FILE_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get('FILE_UPLOAD_MAX_MEMORY_SIZE', '2621440'))
+except ValueError:
+    FILE_UPLOAD_MAX_MEMORY_SIZE = 2621440
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
@@ -194,9 +210,19 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 20,
 }
 
-# CORS
-CORS_ALLOW_ALL_ORIGINS = True
+# CORS（CORS_ALLOWED_ORIGINS 逗号分隔；留空则允许所有来源，不推荐用于生产）
+_cors_origins = [
+    o.strip() for o in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()
+]
+if _cors_origins:
+    CORS_ALLOW_ALL_ORIGINS = False
+    CORS_ALLOWED_ORIGINS = _cors_origins
+else:
+    CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True
 
-# 合同到期预警天数（天）
-CONTRACT_EXPIRE_WARNING_DAYS = 60
+# 合同到期预警天数（天），可从环境变量覆盖
+try:
+    CONTRACT_EXPIRE_WARNING_DAYS = int(os.environ.get('CONTRACT_EXPIRE_WARNING_DAYS', '60'))
+except ValueError:
+    CONTRACT_EXPIRE_WARNING_DAYS = 60

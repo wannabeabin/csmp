@@ -27,7 +27,10 @@ PID_FILE = BASE_DIR / '.service.pid'
 DB_FILE = BASE_DIR / 'db.sqlite3'
 BACKUP_DIR = BASE_DIR / 'backups'
 LOG_FILE = BASE_DIR / 'service.log'
-PORT = 8000
+try:
+    PORT = int(os.environ.get('PORT', '8000'))
+except (ValueError, TypeError):
+    PORT = 8000
 
 
 # ---------- 终端颜色支持 ----------

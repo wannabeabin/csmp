@@ -8,7 +8,7 @@
 |------|------|
 | 后端 | Django 5.2 + Django REST Framework 3.18 |
 | 前端 | Vue 3 + Vite + Element Plus |
-| 数据库 | SQLite（开发）/ PostgreSQL（生产推荐） |
+| 数据库 | SQLite（默认）/ PostgreSQL / MySQL / MariaDB / 达梦(DM) / 人大金仓 |
 | 状态管理 | Pinia |
 | 图表 | ECharts |
 | Excel | openpyxl + xlsx |
@@ -171,6 +171,8 @@ npm run dev
 | 首页看板 | `/api/dashboard/` | 统计数据 |
 | 到期预警 | `/api/warning/contract-expiry/` | 60天内到期合同 |
 | 导入导出 | `/api/{type}/template/` `/import/` `/export/` | 模板下载、导入、导出 |
+| 结算单 | `/api/{type}/settlement-sheet/` | 生成项目结算单 Excel |
+| 结算模板 | `/api/settlement-templates/` | 获取可用结算单模板列表 |
 | Excel 导出 | `/api/{endpoint}/export-excel/` | 查询结果导出 Excel（全部列表 API 通用） |
 | 用户管理 | `/api/users/` | 用户 CRUD、权限配置 |
 | 密码重置 | `/api/password-reset/` | 申请、列表、处理 |
@@ -205,6 +207,26 @@ npm run dev
 
 ## 部署到生产
 
+### 环境配置（.env）
+
+复制 `.env.example` 为 `.env` 并修改对应值，脚本会自动读取：
+
+```bash
+cp .env.example .env
+```
+
+| 变量 | 说明 |
+|------|------|
+| `DJANGO_SECRET_KEY` | **生产必须改为随机值**（生成命令见 `.env.example` 内注释） |
+| `DJANGO_DEBUG` | **生产必须设为 `False`** |
+| `DB_ENGINE` | `sqlite`（默认）/ `postgres` / `mysql` / `mariadb` |
+| `DB_NAME` `DB_USER` `DB_PASSWORD` `DB_HOST` `DB_PORT` | 非 SQLite 时的数据库连接信息 |
+| `ALLOWED_HOSTS` | 允许的主机名，逗号分隔（生产建议限制） |
+| `CORS_ALLOWED_ORIGINS` | 允许的跨域来源，逗号分隔（留空则允许所有） |
+| `PORT` | 服务监听端口（默认 8000） |
+| `CONTRACT_EXPIRE_WARNING_DAYS` | 合同到期预警天数（默认 60） |
+| `FILE_UPLOAD_MAX_MEMORY_SIZE` | 上传内存阈值，字节（默认 2.5MB） |
+
 ### 前端构建
 
 ```bash
@@ -218,29 +240,40 @@ npm run build
 
 ```bash
 pip install -r requirements.txt
+pip install gunicorn             # 生产 WSGI 服务器
+pip install psycopg2-binary      # 使用 PostgreSQL 时需安装驱动
 python manage.py migrate
 python manage.py collectstatic --noinput
 gunicorn config.wsgi:application -b 0.0.0.0:8000 -w 4
 ```
 
-### 数据库切换到 PostgreSQL
+> gunicorn 和数据库驱动不在 `requirements.txt` 中，按需单独安装。
 
-修改 `config/settings.py`：
+### 数据库切换
 
-```python
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': 'your_db_name',
-        'USER': 'your_db_user',
-        'PASSWORD': 'your_db_password',
-        'HOST': 'localhost',
-        'PORT': '5432',
-    }
-}
+无需改代码，只需在 `.env` 中修改 `DB_ENGINE` 及对应连接信息：
+
+```bash
+# PostgreSQL
+DB_ENGINE=postgres
+DB_NAME=csmp
+DB_USER=csmp
+DB_PASSWORD=your_db_password
+DB_HOST=localhost
+DB_PORT=5432
 ```
 
-SQLite 切换到 PostgreSQL 只需改配置 + `migrate`，代码和数据完全不用动。
+```bash
+# MySQL / MariaDB
+DB_ENGINE=mysql
+DB_NAME=csmp
+DB_USER=csmp
+DB_PASSWORD=your_db_password
+DB_HOST=localhost
+DB_PORT=3306
+```
+
+改完 `.env` 后执行 `python manage.py migrate` 即可建表。SQLite 已有数据迁移到其他数据库需另行导出导入（`python manage.py dumpdata` / `loaddata`），`migrate` 只建表结构不搬运数据。
 
 ## 许可证
 
