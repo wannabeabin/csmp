@@ -88,6 +88,14 @@ def _resolve_cmd(cmd):
     return resolved if resolved else cmd
 
 
+def _run_cmd(args, cwd):
+    """执行外部命令。Windows 下 .cmd/.bat 需经 cmd /c 运行，否则 CreateProcess 会报 WinError 193"""
+    exe = _resolve_cmd(args[0])
+    if _is_windows() and exe.lower().endswith(('.cmd', '.bat')):
+        return subprocess.run(['cmd', '/c', exe] + args[1:], cwd=str(cwd))
+    return subprocess.run([exe] + args[1:], cwd=str(cwd))
+
+
 def _pause_before_exit():
     """交互模式或命令行失败时，退出前等待用户按键，防止窗口一闪而过"""
     print()
@@ -242,12 +250,8 @@ def _build_frontend():
     node_modules = frontend_dir / 'node_modules'
     if not node_modules.exists():
         _info('安装前端依赖...')
-        npm_cmd = _resolve_cmd('npm')
         try:
-            result = subprocess.run(
-                [npm_cmd, 'install'],
-                cwd=str(frontend_dir)
-            )
+            result = _run_cmd(['npm', 'install'], frontend_dir)
         except FileNotFoundError:
             _err('未找到 npm，请确保 Node.js 已正确安装')
             return False
@@ -256,12 +260,8 @@ def _build_frontend():
             return False
 
     # 构建
-    npx_cmd = _resolve_cmd('npx')
     try:
-        result = subprocess.run(
-            [npx_cmd, 'vite', 'build'],
-            cwd=str(frontend_dir)
-        )
+        result = _run_cmd(['npx', 'vite', 'build'], frontend_dir)
     except FileNotFoundError:
         _err('未找到 npx，请确保 Node.js 已正确安装')
         return False
@@ -542,7 +542,10 @@ def cmd_status():
         try:
             req = urllib.request.Request(f'http://localhost:{PORT}/')
             resp = urllib.request.urlopen(req, timeout=3)
-            _ok(f'HTTP 响应: 正常 ({resp.status})')
+            if resp.status < 400:
+                _ok(f'HTTP 响应: 正常 ({resp.status})')
+            else:
+                _warn(f'HTTP 响应: 异常 ({resp.status})')
         except Exception:
             _warn('HTTP 响应: 异常')
     else:
@@ -621,15 +624,16 @@ def cmd_backup():
     print(f'  文件大小: {size:,} bytes')
     print('=' * 44)
 
-    # 清理旧备份（保留 30 份）
+    # 清理旧备份（保留 30 份，-wal/-shm 伴随文件一并清理）
     backups = sorted(BACKUP_DIR.glob('*.sqlite3'), key=lambda p: p.stat().st_mtime, reverse=True)
     if len(backups) > 30:
         _info('清理旧备份（保留最近 30 份）...')
         for old in backups[30:]:
-            try:
-                old.unlink()
-            except OSError:
-                _warn(f'清理旧备份失败: {old.name}')
+            for victim in (old, Path(str(old) + '-wal'), Path(str(old) + '-shm')):
+                try:
+                    victim.unlink(missing_ok=True)
+                except OSError:
+                    _warn(f'清理旧备份失败: {victim.name}')
 
     # 如果之前在运行，尝试恢复
     if was_running:
