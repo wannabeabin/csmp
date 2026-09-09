@@ -27,7 +27,7 @@ from .models import (
 # ============================================================
 
 CONTRACT_FIELDS = [
-    ('project_id', '项目ID', False),
+    ('project_id', '小区ID', False),
     ('project_name', '小区名称', True),
     ('province', '省份', False),
     ('city', '城市', False),
@@ -62,6 +62,7 @@ CONTRACT_FIELDS = [
 ]
 
 SETTLEMENT_FIELDS = [
+    ('project_id', '小区ID', False),
     ('project_name', '小区名称', True),
     ('contract_id', '关联合同ID', False),
     ('period_start', '结算开始日期', True),
@@ -182,7 +183,7 @@ class TemplateDownloadView(APIView):
             ]
         else:
             sample = [
-                '示例小区', 1,
+                '10001', '示例小区', 1,
                 '2026-07-01', '2026-07-31',
                 '电费', 1200.50,
                 '否', '',

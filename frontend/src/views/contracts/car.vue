@@ -165,7 +165,7 @@
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="项目ID">
+                <el-form-item label="小区ID">
                   <el-input v-model="formData.project_id" />
                 </el-form-item>
               </el-col>

@@ -198,7 +198,7 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
     EXPORT_COLUMNS = [
         ('contract_code', '合同编号'),
         ('project_name', '小区名称'),
-        ('project_id', '项目ID'),
+        ('project_id', '小区ID'),
         ('province', '省份'),
         ('city', '城市'),
         ('party_a', '甲方'),
@@ -643,7 +643,7 @@ class BaseSettlementViewSet(OperationLogMixin, viewsets.ModelViewSet):
 
     EXPORT_COLUMNS = [
         ('project_name', '小区名称'),
-        ('project_id', '项目ID'),
+        ('project_id', '小区ID'),
         ('contract_id', '关联合同ID'),
         ('period_start', '结算开始日期'),
         ('period_end', '结算结束日期'),
@@ -723,7 +723,7 @@ class BaseProjectInvestmentViewSet(OperationLogMixin, viewsets.ModelViewSet):
 
     EXPORT_COLUMNS = [
         ('project_name', '小区名称'),
-        ('project_id', '项目ID'),
+        ('project_id', '小区ID'),
         ('investment_type', '投入类型'),
         ('amount', '金额'),
         ('investment_date', '投入发生日期'),

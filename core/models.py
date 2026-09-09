@@ -90,7 +90,7 @@ class BaseContract(models.Model):
     ]
 
     # 基础信息
-    project_id = models.CharField('项目ID', max_length=50, blank=True, null=True)
+    project_id = models.CharField('小区ID', max_length=50, blank=True, null=True)
     project_name = models.CharField('小区名称', max_length=100)
     province = models.CharField('省份', max_length=30, blank=True, null=True)
     city = models.CharField('城市', max_length=30, blank=True, null=True)
