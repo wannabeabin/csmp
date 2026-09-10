@@ -57,8 +57,6 @@ router.register(r'dashboard', DashboardViewSet, basename='dashboard')
 router.register(r'users', UserViewSet, basename='user')
 
 urlpatterns = [
-    path('', include(router.urls)),
-
     # 认证
     path('auth/login/', LoginView.as_view(), name='auth-login'),
     path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
@@ -78,4 +76,7 @@ urlpatterns = [
     path('password-reset/request/', PasswordResetRequestView.as_view(), name='password-reset-request'),
     path('password-reset/list/', PasswordResetListView.as_view(), name='password-reset-list'),
     path('password-reset/<int:pk>/handle/', PasswordResetHandleView.as_view(), name='password-reset-handle'),
+
+    # DRF Router 兜底路由必须放在最后，避免自定义 <str:data_type> 路径被 detail 路由抢先匹配
+    path('', include(router.urls)),
 ]

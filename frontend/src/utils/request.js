@@ -2,6 +2,22 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
 
+// 从后端错误响应中提取可读的错误信息（兼容 DRF 字段级错误格式）
+const extractBizError = (data) => {
+  if (!data) return null
+  if (typeof data === 'string') return data
+  if (data.error) return data.error
+  if (data.detail) return data.detail
+  // DRF 字段级错误: { field: [msg] } 或 { non_field_errors: [msg] }
+  const entries = Object.entries(data)
+  if (entries.length) {
+    const [field, value] = entries[0]
+    const msg = Array.isArray(value) ? value[0] : value
+    return `${field}: ${msg}`
+  }
+  return null
+}
+
 const request = axios.create({
   baseURL: '/api',
   timeout: 30000,
@@ -29,7 +45,7 @@ request.interceptors.response.use(
   (error) => {
     const status = error.response?.status
     const url = error.config?.url || ''
-    const bizError = error.response?.data?.error
+    const bizError = extractBizError(error.response?.data)
 
     if (status === 401) {
       // 登录接口 401 表示账号或密码错误，不是 token 过期

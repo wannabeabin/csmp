@@ -862,6 +862,10 @@ const handleSubmit = async () => {
       delete payload.contract_file_path
       delete payload.contract_file_size
       delete payload.contract_file_uploaded_at
+      // 清理空字符串字段，避免后端日期/数字字段解析报 400
+      Object.keys(payload).forEach((k) => {
+        if (payload[k] === '') payload[k] = null
+      })
       const res = await createContract(props.contractType, payload)
       // 上传文件
       if (selectedFile.value) {
@@ -875,6 +879,10 @@ const handleSubmit = async () => {
       delete payload.contract_file_path
       delete payload.contract_file_size
       delete payload.contract_file_uploaded_at
+      // 清理空字符串字段，避免后端日期/数字字段解析报 400
+      Object.keys(payload).forEach((k) => {
+        if (payload[k] === '') payload[k] = null
+      })
       await updateContract(props.contractType, formData.id, payload)
       if (selectedFile.value) {
         await uploadContractFile(props.contractType, formData.id, selectedFile.value)

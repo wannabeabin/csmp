@@ -732,6 +732,11 @@ const handleSubmit = async () => {
     delete submitData.payer_bank_name
     delete submitData.payer_bank_account
 
+    // 清理空字符串字段，避免后端日期/数字字段解析报 400
+    Object.keys(submitData).forEach((k) => {
+      if (submitData[k] === '') submitData[k] = null
+    })
+
     if (dialogMode.value === 'add') {
       await createSettlement(props.settlementType, submitData)
       ElMessage.success('新增成功')
