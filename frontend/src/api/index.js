@@ -215,6 +215,11 @@ export const getExpiryWarning = (days) =>
   request.get('/warning/contract-expiry/', { params: days ? { days } : {} })
 
 // ============================================================
+// 选项字典
+// ============================================================
+export const getSettlementFeeTypes = () => request.get('/meta/settlement-fee-types/')
+
+// ============================================================
 // 导入导出
 // ============================================================
 

@@ -504,6 +504,7 @@ import {
   getSettlementTemplates,
   getContractList,
   getActiveBusinessPartners,
+  getSettlementFeeTypes,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -524,7 +525,7 @@ const canEdit = computed(() =>
 const canImport = computed(() => userStore.hasPerm('can_import'))
 const canExport = computed(() => userStore.hasPerm('can_export'))
 
-const feeTypeOptions = ['电费', '服务费', '场地费', '分成', '押金', '其他']
+const feeTypeOptions = ref([])
 
 const paymentMethodOptions = ['银行转账', '微信', '支付宝', '现金', '其他']
 
@@ -560,6 +561,16 @@ const loadPartners = async () => {
   try {
     const res = await getActiveBusinessPartners()
     partnerOptions.value = res || []
+  } catch (e) {
+    // 加载失败不影响主功能
+  }
+}
+
+// 费用类型选项来自后端，保证与模型 FEE_TYPE_CHOICES 一致
+const loadFeeTypes = async () => {
+  try {
+    const res = await getSettlementFeeTypes()
+    feeTypeOptions.value = res?.fee_types || []
   } catch (e) {
     // 加载失败不影响主功能
   }
@@ -897,6 +908,7 @@ onMounted(() => {
   loadAllProjects()
   loadPartners()
   loadTemplates()
+  loadFeeTypes()
 })
 </script>
 

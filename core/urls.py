@@ -17,6 +17,7 @@ from .auth_api import LoginView, LogoutView, UserInfoView
 from .warning_api import ContractExpiryWarningView
 from .import_export_api import TemplateDownloadView, ImportView, ExportView
 from .settlement_sheet_api import SettlementSheetView, SettlementTemplateListView
+from .meta_api import SettlementFeeTypeOptionsView
 from .user_api import UserViewSet
 from .password_reset_api import (
     PasswordResetRequestView,
@@ -64,6 +65,9 @@ urlpatterns = [
 
     # 合同到期预警
     path('warning/contract-expiry/', ContractExpiryWarningView.as_view(), name='warning-contract-expiry'),
+
+    # 选项字典
+    path('meta/settlement-fee-types/', SettlementFeeTypeOptionsView.as_view(), name='meta-settlement-fee-types'),
 
     # 导入导出
     path('<str:data_type>/template/', TemplateDownloadView.as_view(), name='template-download'),
