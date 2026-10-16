@@ -1,15 +1,17 @@
+from django.db import transaction
 from django.db.models import Sum, Count, Q
 from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAdminUser, AllowAny
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.parsers import MultiPartParser, FormParser
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 from django.http import HttpResponse, FileResponse, Http404
 from django.conf import settings
 from urllib.parse import quote
+import json
 import os
 import uuid
 
@@ -40,6 +42,7 @@ from .serializers import (
     BusinessPartnerSerializer,
     OperationLogSerializer,
 )
+from .permissions import HasModelPermission, user_has_perm
 
 
 # ============================================================
@@ -76,8 +79,8 @@ class OperationLogMixin:
                 clean[k] = v
         return clean
 
-    def perform_create(self, serializer):
-        instance = serializer.save()
+    # ---- 日志写入辅助（子类复用，避免各处重复实现）----
+    def _log_create(self, instance):
         try:
             OperationLog.log(
                 self.request, 'create', self.LOG_TABLE_NAME,
@@ -86,9 +89,7 @@ class OperationLogMixin:
         except Exception:
             pass
 
-    def perform_update(self, serializer):
-        old_snapshot = self._snapshot(serializer.instance) if serializer.instance else None
-        instance = serializer.save()
+    def _log_update(self, instance, old_snapshot):
         new_snapshot = self._snapshot(instance)
         changes = None
         if old_snapshot:
@@ -106,10 +107,7 @@ class OperationLogMixin:
         except Exception:
             pass
 
-    def perform_destroy(self, instance):
-        record_id = instance.id
-        desc = self._get_desc(instance)
-        old_snapshot = self._snapshot(instance)
+    def _log_delete(self, record_id, desc, old_snapshot):
         try:
             OperationLog.log(
                 self.request, 'delete', self.LOG_TABLE_NAME,
@@ -117,6 +115,21 @@ class OperationLogMixin:
             )
         except Exception:
             pass
+
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        self._log_create(instance)
+
+    def perform_update(self, serializer):
+        old_snapshot = self._snapshot(serializer.instance) if serializer.instance else None
+        instance = serializer.save()
+        self._log_update(instance, old_snapshot)
+
+    def perform_destroy(self, instance):
+        record_id = instance.id
+        desc = self._get_desc(instance)
+        old_snapshot = self._snapshot(instance)
+        self._log_delete(record_id, desc, old_snapshot)
         instance.delete()
 
     @action(detail=False, methods=['get'], url_path='export-excel')
@@ -128,9 +141,7 @@ class OperationLogMixin:
         from urllib.parse import quote
 
         # 检查导出权限
-        user = request.user
-        profile = getattr(user, 'profile', None)
-        if not (user.is_superuser or getattr(profile, 'can_export', True)):
+        if not user_has_perm(request.user, 'can_export'):
             return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
 
         # 获取过滤后的查询集（与 list 使用相同的过滤逻辑）
@@ -189,6 +200,7 @@ class OperationLogMixin:
 
 class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """合同管理通用 ViewSet"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['status', 'contract_type', 'province', 'city', 'deposit_status', 'department']
     search_fields = ['contract_code', 'contract_name', 'project_name', 'party_b', 'salesman', 'project_owner', 'department']
@@ -315,10 +327,46 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
         response['Content-Length'] = str(contract.contract_file_size or os.path.getsize(abs_path))
         return response
 
-    def _get_contract_fields(self, validated_data):
-        """从批量创建请求中提取合同字段（去掉 project_names）"""
-        exclude_fields = {'project_names'}
-        return {k: v for k, v in validated_data.items() if k not in exclude_fields}
+    @staticmethod
+    def _parse_project_names(raw):
+        """把 project_names 统一解析为列表
+
+        multipart 下前端用 JSON.stringify 提交，这里兼容 JSON 字符串、
+        单值字符串、原生列表三种形态。
+        """
+        if raw is None:
+            return []
+        if isinstance(raw, str):
+            text = raw.strip()
+            if not text:
+                return []
+            if text.startswith('['):
+                try:
+                    parsed = json.loads(text)
+                except (json.JSONDecodeError, TypeError):
+                    parsed = None
+                if isinstance(parsed, list):
+                    return parsed
+            return [text]
+        if isinstance(raw, (list, tuple)):
+            return list(raw)
+        return [str(raw)]
+
+    @staticmethod
+    def _updatable_fields(model_class):
+        """可经 update() 直接写入的字段名集合
+
+        排除主键、不可编辑字段，以及 auto_now / auto_now_add 自动维护字段
+        （后者 update() 不会自动赋值，必须显式处理）。
+        """
+        names = set()
+        for field in model_class._meta.concrete_fields:
+            if field.primary_key or not field.editable:
+                continue
+            if getattr(field, 'auto_now', False) or getattr(field, 'auto_now_add', False):
+                continue
+            names.add(field.name)
+        return names
 
     @action(detail=False, methods=['post'], url_path='batch-create',
             parser_classes=[MultiPartParser, FormParser])
@@ -328,37 +376,40 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
         自动生成多条记录，每条的小区不同，其他字段相同
         支持同时上传合同文件，所有记录共享同一份文件
         """
-        data = request.data
-        project_names_raw = data.get('project_names')
-        if isinstance(project_names_raw, str):
-            import json
-            try:
-                project_names = json.loads(project_names_raw)
-            except (json.JSONDecodeError, TypeError):
-                project_names = [project_names_raw]
-        else:
-            project_names = project_names_raw or []
-
-        if not project_names or len(project_names) == 0:
+        # project_names 在 multipart 下是 JSON 字符串，先统一还原为列表
+        project_names = self._parse_project_names(request.data.get('project_names'))
+        if not project_names:
             return Response({'error': '请至少提供一个小区名称'},
                             status=status.HTTP_400_BAD_REQUEST)
 
-        # 提取合同字段（排除文件和 project_names）
-        exclude_fields = {'project_names', 'file'}
         model_class = self.get_queryset().model
 
-        contract_data = {}
-        for k, v in data.items():
-            if k in exclude_fields:
+        # 收集合同字段（排除文件与 project_names），跳过空值
+        raw_data = {}
+        for k, v in request.data.items():
+            if k == 'file':
                 continue
             if v in ('', 'null', None):
                 continue
-            # 尝试类型转换（数字、布尔等）
-            contract_data[k] = v
+            raw_data[k] = v
+        raw_data['project_names'] = project_names
 
-        # 处理文件上传
+        # 交给序列化器统一校验，未知字段直接拒绝（避免静默丢弃）
+        serializer = ContractBatchCreateSerializer(data=raw_data)
+        unknown = sorted(set(raw_data) - set(serializer.fields))
+        if unknown:
+            return Response(
+                {'error': f'不支持的字段：{"、".join(unknown)}'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer.is_valid(raise_exception=True)
+        contract_data = dict(serializer.validated_data)
+        contract_data.pop('project_names', None)
+
+        # 处理文件上传（先落盘，事务失败时回收，避免留下孤儿文件）
         uploaded_file = request.FILES.get('file')
         file_info = {}
+        abs_path = None
         if uploaded_file:
             if uploaded_file.size > self.MAX_FILE_SIZE:
                 return Response(
@@ -367,8 +418,7 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
                 )
             ext = os.path.splitext(uploaded_file.name)[1]
             stored_name = f'{uuid.uuid4().hex}{ext}'
-            type_dir = self._get_contract_type_dir()
-            rel_dir = os.path.join('contracts', type_dir)
+            rel_dir = os.path.join('contracts', self._get_contract_type_dir())
             abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
             os.makedirs(abs_dir, exist_ok=True)
             rel_path = os.path.join(rel_dir, stored_name)
@@ -385,16 +435,34 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
                 'contract_file_uploaded_at': timezone.now(),
             }
 
-        created = []
-        for project_name in project_names:
-            contract_data['project_name'] = project_name
-            obj = model_class.objects.create(**contract_data, **file_info)
-            created.append(obj.id)
+        try:
+            # 多条记录要么全部成功，要么全部回滚，避免留下半截数据
+            with transaction.atomic():
+                created = [
+                    model_class.objects.create(
+                        project_name=project_name, **contract_data, **file_info,
+                    )
+                    for project_name in project_names
+                ]
+        except Exception as exc:
+            if abs_path and os.path.exists(abs_path):
+                try:
+                    os.remove(abs_path)
+                except OSError:
+                    pass
+            return Response(
+                {'error': f'批量创建失败：{exc}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        # 事务提交后再补写操作日志，避免日志记录到已回滚的数据
+        for obj in created:
+            self._log_create(obj)
 
         return Response(
             {
                 'message': f'成功创建 {len(created)} 条合同记录',
-                'created_ids': created,
+                'created_ids': [obj.id for obj in created],
                 'count': len(created),
             },
             status=status.HTTP_201_CREATED,
@@ -412,42 +480,70 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
 
         contract_code = serializer.validated_data['contract_code']
         update_all = serializer.validated_data['update_all']
-        update_data = serializer.validated_data['data']
+        update_data = dict(serializer.validated_data['data'])
         record_id = serializer.validated_data.get('id')
         model_class = self.get_queryset().model
 
-        if update_all:
-            queryset = model_class.objects.filter(contract_code=contract_code)
-            count = queryset.update(**update_data)
+        if not update_data:
             return Response(
-                {
-                    'message': f'已更新 {count} 条合同记录（contract_code={contract_code}）',
-                    'updated_count': count,
-                }
+                {'error': '没有需要更新的字段'},
+                status=status.HTTP_400_BAD_REQUEST,
             )
-        else:
+
+        # 字段白名单：防止非法字段名直接触发 FieldError 500
+        allowed = self._updatable_fields(model_class)
+        invalid = sorted(set(update_data) - allowed)
+        if invalid:
+            return Response(
+                {'error': f'不支持的字段：{"、".join(invalid)}'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # 逐字段走模型转换，把类型/格式错误转成 400 而不是落到数据库层
+        cleaned = {}
+        field_errors = {}
+        for name, value in update_data.items():
+            try:
+                cleaned[name] = model_class._meta.get_field(name).to_python(value)
+            except Exception as exc:
+                field_errors[name] = str(exc)
+        if field_errors:
+            return Response(
+                {'error': '字段值非法', 'detail': field_errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        queryset = model_class.objects.filter(contract_code=contract_code)
+        if not update_all:
             if not record_id:
                 return Response(
                     {'error': '单条更新时必须提供 id'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            try:
-                obj = model_class.objects.get(id=record_id, contract_code=contract_code)
-            except model_class.DoesNotExist:
-                return Response(
-                    {'error': '记录不存在'},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
-            for key, value in update_data.items():
-                setattr(obj, key, value)
-            obj.save()
+            queryset = queryset.filter(id=record_id)
+
+        targets = list(queryset)
+        if not targets:
             return Response(
-                {
-                    'message': '已更新 1 条合同记录',
-                    'updated_count': 1,
-                    'id': obj.id,
-                }
+                {'error': '记录不存在'},
+                status=status.HTTP_404_NOT_FOUND,
             )
+
+        old_snapshots = {obj.id: self._snapshot(obj) for obj in targets}
+
+        # auto_now 不会被 update() 触发，必须显式写入 updated_at
+        with transaction.atomic():
+            updated = queryset.update(**cleaned, updated_at=timezone.now())
+
+        # update() 绕过实例，需重新取库后再补写操作日志
+        for obj in targets:
+            obj.refresh_from_db()
+            self._log_update(obj, old_snapshots.get(obj.id))
+
+        return Response({
+            'message': f'已更新 {updated} 条合同记录（contract_code={contract_code}）',
+            'updated_count': updated,
+        })
 
     @action(detail=False, methods=['get'], url_path='by-code')
     def by_contract_code(self, request):
@@ -468,6 +564,8 @@ class CarContractViewSet(BaseContractViewSet):
     queryset = CarContract.objects.all()
     serializer_class = CarContractSerializer
     LOG_TABLE_NAME = 'car_contracts'
+    VIEW_PERM = 'can_view_car_contracts'
+    EDIT_PERM = 'can_edit_car_contracts'
 
 
 class BikeContractViewSet(BaseContractViewSet):
@@ -475,6 +573,8 @@ class BikeContractViewSet(BaseContractViewSet):
     queryset = BikeContract.objects.all()
     serializer_class = BikeContractSerializer
     LOG_TABLE_NAME = 'bike_contracts'
+    VIEW_PERM = 'can_view_bike_contracts'
+    EDIT_PERM = 'can_edit_bike_contracts'
 
 
 # ============================================================
@@ -635,6 +735,7 @@ class FileUploadDownloadMixin:
 
 class BaseSettlementViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """结算管理通用 ViewSet"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['fee_type', 'is_paid', 'project_name', 'contract_id']
     search_fields = ['project_name', 'remark']
@@ -665,34 +766,13 @@ class BaseSettlementViewSet(OperationLogMixin, viewsets.ModelViewSet):
     def perform_create(self, serializer):
         """创建时自动记录录入人 + 操作日志"""
         instance = serializer.save(created_by=self.request.user)
-        try:
-            OperationLog.log(
-                self.request, 'create', self.LOG_TABLE_NAME,
-                instance.id, self._get_desc(instance),
-            )
-        except Exception:
-            pass
+        self._log_create(instance)
 
     def perform_update(self, serializer):
         """更新时不修改录入人 + 记录操作日志"""
         old_snapshot = self._snapshot(serializer.instance) if serializer.instance else None
         instance = serializer.save()
-        new_snapshot = self._snapshot(instance)
-        changes = None
-        if old_snapshot:
-            diffs = {}
-            for k, v in new_snapshot.items():
-                if old_snapshot.get(k) != v:
-                    diffs[k] = {'old': old_snapshot.get(k), 'new': v}
-            if diffs:
-                changes = diffs
-        try:
-            OperationLog.log(
-                self.request, 'update', self.LOG_TABLE_NAME,
-                instance.id, self._get_desc(instance), changes,
-            )
-        except Exception:
-            pass
+        self._log_update(instance, old_snapshot)
 
 
 class CarSettlementViewSet(BaseSettlementViewSet):
@@ -700,6 +780,8 @@ class CarSettlementViewSet(BaseSettlementViewSet):
     queryset = CarSettlement.objects.all()
     serializer_class = CarSettlementSerializer
     LOG_TABLE_NAME = 'car_settlements'
+    VIEW_PERM = 'can_view_car_settlements'
+    EDIT_PERM = 'can_edit_car_settlements'
 
 
 class BikeSettlementViewSet(BaseSettlementViewSet):
@@ -707,6 +789,8 @@ class BikeSettlementViewSet(BaseSettlementViewSet):
     queryset = BikeSettlement.objects.all()
     serializer_class = BikeSettlementSerializer
     LOG_TABLE_NAME = 'bike_settlements'
+    VIEW_PERM = 'can_view_bike_settlements'
+    EDIT_PERM = 'can_edit_bike_settlements'
 
 
 # ============================================================
@@ -715,6 +799,7 @@ class BikeSettlementViewSet(BaseSettlementViewSet):
 
 class BaseProjectInvestmentViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """项目投入通用 ViewSet"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['investment_type', 'project_name']
     search_fields = ['project_name', 'remark', 'payment_reference']
@@ -743,13 +828,7 @@ class BaseProjectInvestmentViewSet(OperationLogMixin, viewsets.ModelViewSet):
     def perform_create(self, serializer):
         """创建时自动记录录入人 + 操作日志"""
         instance = serializer.save(created_by=self.request.user)
-        try:
-            OperationLog.log(
-                self.request, 'create', self.LOG_TABLE_NAME,
-                instance.id, self._get_desc(instance),
-            )
-        except Exception:
-            pass
+        self._log_create(instance)
 
 
 class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
@@ -757,6 +836,8 @@ class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     queryset = CarProjectInvestment.objects.all()
     serializer_class = CarProjectInvestmentSerializer
     LOG_TABLE_NAME = 'car_project_investments'
+    VIEW_PERM = 'can_view_investments'
+    EDIT_PERM = 'can_edit_investments'
 
 
 class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
@@ -764,6 +845,8 @@ class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     queryset = BikeProjectInvestment.objects.all()
     serializer_class = BikeProjectInvestmentSerializer
     LOG_TABLE_NAME = 'bike_project_investments'
+    VIEW_PERM = 'can_view_investments'
+    EDIT_PERM = 'can_edit_investments'
 
 
 # ============================================================
@@ -772,6 +855,9 @@ class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
 
 class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """项目关联文件 API"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
+    VIEW_PERM = 'can_view_documents'
+    EDIT_PERM = 'can_edit_documents'
     queryset = ProjectDocumentMain.objects.all()
     serializer_class = ProjectDocumentMainSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -792,6 +878,39 @@ class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewset
         ('remark', '备注'),
     ]
     EXPORT_FILENAME = '项目文件导出'
+
+    # ---- 关联小区同步（一份文件可关联多个小区）----
+    def _sync_project_links(self, instance, names):
+        """同步「文件-小区」关联：先删后建，去重保序"""
+        ProjectDocumentLink.objects.filter(document=instance).delete()
+        unique = []
+        for name in names or []:
+            name = (name or '').strip()
+            if name and name not in unique:
+                unique.append(name)
+        if unique:
+            ProjectDocumentLink.objects.bulk_create([
+                ProjectDocumentLink(document=instance, project_name=n) for n in unique
+            ])
+
+    def perform_create(self, serializer):
+        # 关联小区是写入端字段，不能落到 ProjectDocumentMain 上，需先取出
+        links = serializer.validated_data.pop('project_links_input', None)
+        with transaction.atomic():
+            instance = serializer.save()
+            if links is not None:
+                self._sync_project_links(instance, links)
+        self._log_create(instance)
+
+    def perform_update(self, serializer):
+        links = serializer.validated_data.pop('project_links_input', None)
+        old_snapshot = self._snapshot(serializer.instance) if serializer.instance else None
+        with transaction.atomic():
+            instance = serializer.save()
+            # 仅当请求显式带了该字段才同步，避免局部更新误清空关联
+            if links is not None:
+                self._sync_project_links(instance, links)
+        self._log_update(instance, old_snapshot)
 
     @action(detail=False, methods=['get'], url_path='by-project')
     def by_project(self, request):
@@ -816,6 +935,9 @@ class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewset
 
 class MiscellaneousRecordViewSet(OperationLogMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """杂项备查 API"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
+    VIEW_PERM = 'can_view_misc'
+    EDIT_PERM = 'can_edit_misc'
     queryset = MiscellaneousRecord.objects.all()
     serializer_class = MiscellaneousRecordSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -844,6 +966,9 @@ class MiscellaneousRecordViewSet(OperationLogMixin, FileUploadDownloadMixin, vie
 
 class BusinessPartnerViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """往来单位管理"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
+    VIEW_PERM = 'can_view_business_partners'
+    EDIT_PERM = 'can_edit_business_partners'
     queryset = BusinessPartner.objects.all()
     serializer_class = BusinessPartnerSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -870,13 +995,15 @@ class BusinessPartnerViewSet(OperationLogMixin, viewsets.ModelViewSet):
     EXPORT_FILENAME = '往来单位导出'
 
     def get_permissions(self):
-        from rest_framework.permissions import IsAuthenticated
-        # 列表/详情：登录用户可查看（用于下拉选择）
+        """列表/详情/启用列表对登录用户开放（结算表单选往来单位需要）
+
+        其余动作 —— 含导出与增删改 —— 统一走细粒度权限校验。
+        原实现把 export-excel 一并归入 IsAdminUser（is_staff），
+        导致拥有 can_export 的非 staff 用户点导出必然 403。
+        """
         if self.action in ('list', 'retrieve', 'active'):
             return [IsAuthenticated()]
-        # 增删改：仅管理员
-        from rest_framework.permissions import IsAdminUser
-        return [IsAdminUser()]
+        return [IsAuthenticated(), HasModelPermission()]
 
     @action(detail=False, methods=['get'])
     def active(self, request):
@@ -892,6 +1019,8 @@ class BusinessPartnerViewSet(OperationLogMixin, viewsets.ModelViewSet):
 
 class OperationLogViewSet(viewsets.ReadOnlyModelViewSet):
     """操作日志 API（只读）"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
+    VIEW_PERM = 'can_view_logs'
     queryset = OperationLog.objects.all()
     serializer_class = OperationLogSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -918,6 +1047,9 @@ class OperationLogViewSet(viewsets.ReadOnlyModelViewSet):
         from openpyxl import Workbook
         from openpyxl.styles import Font, PatternFill
         from urllib.parse import quote
+
+        if not user_has_perm(request.user, 'can_export'):
+            return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
 
         queryset = self.filter_queryset(self.get_queryset())
         serializer = self.get_serializer(queryset, many=True)
@@ -986,6 +1118,8 @@ class OperationLogViewSet(viewsets.ReadOnlyModelViewSet):
 
 class DashboardViewSet(viewsets.ViewSet):
     """首页看板统计数据"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
+    VIEW_PERM = 'can_view_dashboard'
 
     def list(self, request):
         today = timezone.now().date()

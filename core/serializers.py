@@ -247,6 +247,14 @@ class ProjectDocumentLinkSerializer(serializers.ModelSerializer):
 
 class ProjectDocumentMainSerializer(serializers.ModelSerializer):
     project_links = ProjectDocumentLinkSerializer(many=True, read_only=True)
+    # 关联小区名称列表 — 写入端字段，实际落库由 ProjectDocumentViewSet 同步到
+    # project_document_links 表（原实现缺少该字段，导致前端提交的关联小区被静默丢弃）
+    project_links_input = serializers.ListField(
+        child=serializers.CharField(max_length=100, allow_blank=False, trim_whitespace=True),
+        required=False,
+        write_only=True,
+        help_text='关联小区名称列表，写入 project_document_links',
+    )
 
     class Meta:
         model = ProjectDocumentMain
