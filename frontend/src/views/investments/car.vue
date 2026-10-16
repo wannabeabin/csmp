@@ -1,5 +1,5 @@
 <template>
-  <div class="investment-page">
+  <div class="page-container">
     <!-- 筛选栏 -->
     <el-card class="filter-card" shadow="never">
       <el-form :inline="true" :model="filterForm" @submit.prevent>
@@ -51,7 +51,7 @@
           </el-button>
         </div>
         <div class="toolbar-right">
-          <span style="color: #909399; font-size: 13px">
+          <span class="toolbar-count">
             共 {{ total }} 条 · 合计 ¥{{ totalAmount.toLocaleString('zh-CN', { minimumFractionDigits: 2 }) }}
           </span>
         </div>
@@ -188,7 +188,7 @@
               :value="p.id"
             />
           </el-select>
-          <div v-if="selectedPayeePartner" style="font-size: 12px; color: #909399; margin-top: 4px">
+          <div v-if="selectedPayeePartner" class="form-hint">
             开户行：{{ selectedPayeePartner.bank_name || '-' }}　账号：{{ selectedPayeePartner.bank_account || '-' }}
           </div>
         </el-form-item>
@@ -207,7 +207,7 @@
               :value="p.id"
             />
           </el-select>
-          <div v-if="selectedPayerPartner" style="font-size: 12px; color: #909399; margin-top: 4px">
+          <div v-if="selectedPayerPartner" class="form-hint">
             开户行：{{ selectedPayerPartner.bank_name || '-' }}　账号：{{ selectedPayerPartner.bank_account || '-' }}
           </div>
         </el-form-item>
@@ -267,7 +267,12 @@ import {
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
-const type = 'car'
+const props = defineProps({
+  investmentType: {
+    type: String,
+    default: 'car', // 'car' or 'bike'
+  },
+})
 
 const userStore = useUserStore()
 const canEdit = computed(() => userStore.hasPerm('can_edit_investments'))
@@ -333,7 +338,7 @@ const loadList = async () => {
       params.investment_date__lte = filterForm.date_range[1]
     }
 
-    const res = await getInvestmentList(type, params)
+    const res = await getInvestmentList(props.investmentType, params)
     tableData.value = res.results || []
     total.value = res.count || 0
 
@@ -431,10 +436,10 @@ const handleSubmit = async () => {
     delete submitData.payer_partner_name
 
     if (dialogMode.value === 'add') {
-      await createInvestment(type, submitData)
+      await createInvestment(props.investmentType, submitData)
       ElMessage.success('新增成功')
     } else {
-      await updateInvestment(type, formData.id, submitData)
+      await updateInvestment(props.investmentType, formData.id, submitData)
       ElMessage.success('更新成功')
     }
     dialogVisible.value = false
@@ -451,7 +456,7 @@ const handleDelete = (row) => {
     type: 'warning',
   })
     .then(async () => {
-      await deleteInvestment(type, row.id)
+      await deleteInvestment(props.investmentType, row.id)
       ElMessage.success('删除成功')
       loadList()
     })
@@ -470,7 +475,8 @@ const handleExport = async () => {
       params.investment_date__gte = filterForm.date_range[0]
       params.investment_date__lte = filterForm.date_range[1]
     }
-    await exportQueryExcel(`${type}-investments`, params, '项目投入导出')
+    const typeLabel = props.investmentType === 'car' ? '汽车' : '单车'
+    await exportQueryExcel(`${props.investmentType}-investments`, params, `${typeLabel}项目投入导出`)
     ElMessage.success('导出成功')
   } catch (e) {
     ElMessage.error('导出失败')
@@ -484,39 +490,3 @@ onMounted(() => {
   loadPartners()
 })
 </script>
-
-<style scoped>
-.investment-page {
-  min-height: 100%;
-}
-
-.filter-card {
-  margin-bottom: 16px;
-}
-
-.filter-card :deep(.el-card__body) {
-  padding: 16px 20px 0;
-}
-
-.table-card {
-  margin-bottom: 16px;
-}
-
-.table-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.toolbar-left {
-  display: flex;
-  gap: 8px;
-}
-
-.pagination {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
-</style>
