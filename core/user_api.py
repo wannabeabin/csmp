@@ -5,10 +5,44 @@ from django.contrib.auth.models import User
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from rest_framework.permissions import IsAdminUser, IsAuthenticated
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
 
 from .models import UserProfile
+
+
+def _permission_fields():
+    """UserProfile 上可配置的权限字段（can_ 前缀的布尔字段）"""
+    return {
+        f.name for f in UserProfile._meta.get_fields()
+        if f.name.startswith('can_')
+    }
+
+
+PERMISSION_FIELDS = _permission_fields()
+
+
+def _apply_permissions(profile, perms):
+    """把请求中的权限字典写入 profile
+
+    只接受白名单内的字段。原先用 hasattr(profile, key) 放行任意属性，
+    传入 {"id": 1} / {"user_id": 5} 之类会直接污染 profile 数据。
+    """
+    if not isinstance(perms, dict):
+        return
+    for key, value in perms.items():
+        if key in PERMISSION_FIELDS:
+            setattr(profile, key, bool(value))
+
+
+def _filter_grantable(operator, perms):
+    """过滤掉操作者本身无权授予的权限
+
+    非超级管理员不能把「用户管理」权限授予他人，否则该权限会无限扩散。
+    """
+    if operator.is_superuser or not isinstance(perms, dict):
+        return perms
+    return {k: v for k, v in perms.items() if k != 'can_manage_users'}
 
 
 class UserViewSet(viewsets.ViewSet):
@@ -79,11 +113,10 @@ class UserViewSet(viewsets.ViewSet):
             phone=phone,
         )
 
-        # 权限配置
-        perms = request.data.get('permissions', {})
-        for key, value in perms.items():
-            if hasattr(profile, key):
-                setattr(profile, key, bool(value))
+        # 权限配置（仅白名单字段；非超管不得授予「用户管理」权限）
+        _apply_permissions(
+            profile, _filter_grantable(request.user, request.data.get('permissions', {})),
+        )
         profile.save()
 
         return Response({
@@ -128,6 +161,13 @@ class UserViewSet(viewsets.ViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # 普通管理员不得改动超级管理员账号，否则可重置超管密码直接接管系统
+        if user.is_superuser and not request.user.is_superuser:
+            return Response(
+                {'error': '没有权限修改超级管理员账号'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         profile, _ = UserProfile.objects.get_or_create(user=user)
 
         # 基本信息
@@ -148,11 +188,10 @@ class UserViewSet(viewsets.ViewSet):
         if new_password:
             user.set_password(new_password)
 
-        # 权限配置（超管才能改超管权限）
-        perms = request.data.get('permissions', {})
-        for key, value in perms.items():
-            if hasattr(profile, key):
-                setattr(profile, key, bool(value))
+        # 权限配置（仅白名单字段；非超管不得授予「用户管理」权限）
+        _apply_permissions(
+            profile, _filter_grantable(request.user, request.data.get('permissions', {})),
+        )
 
         user.save()
         profile.save()

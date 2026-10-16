@@ -142,6 +142,10 @@ class PasswordResetHandleView(APIView):
         except PasswordResetRequest.DoesNotExist:
             return Response({'error': '申请不存在'}, status=status.HTTP_404_NOT_FOUND)
 
+        # 普通管理员不得处理超级管理员的申请，否则可借「重置密码」接管超管账号
+        if req.requester.is_superuser and not request.user.is_superuser:
+            raise PermissionDenied('没有权限处理超级管理员的申请')
+
         if req.status != 'pending':
             return Response({'error': '该申请已处理'}, status=status.HTTP_400_BAD_REQUEST)
 
