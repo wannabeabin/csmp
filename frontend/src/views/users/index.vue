@@ -1,5 +1,5 @@
 <template>
-  <div class="users-page">
+  <div class="page-container">
     <el-card shadow="never">
       <el-tabs v-model="activeTab" @tab-change="handleTabChange">
         <el-tab-pane label="用户列表" name="users">
@@ -10,7 +10,7 @@
               </el-button>
             </div>
             <div class="toolbar-right">
-              <span style="color: #909399; font-size: 13px">共 {{ userList.length }} 个用户</span>
+              <span class="toolbar-count">共 {{ userList.length }} 个用户</span>
             </div>
           </div>
 
@@ -74,10 +74,10 @@
             </el-table-column>
             <el-table-column prop="temp_password" label="临时密码" width="110" align="center">
               <template #default="{ row }">
-                <span v-if="row.temp_password" style="font-family: monospace; font-weight: 600; color: #67c23a">
+                <span v-if="row.temp_password" style="font-family: monospace; font-weight: 600; color: var(--el-color-success)">
                   {{ row.temp_password }}
                 </span>
-                <span v-else style="color: #c0c4cc">-</span>
+                <span v-else class="text-disabled">-</span>
               </template>
             </el-table-column>
             <el-table-column prop="handled_by" label="处理人" width="100" align="center" />
@@ -93,7 +93,7 @@
                     拒绝
                   </el-button>
                 </template>
-                <span v-else style="color: #c0c4cc">已处理</span>
+                <span v-else class="text-disabled">已处理</span>
               </template>
             </el-table-column>
           </el-table>
@@ -478,16 +478,3 @@ const handlePermSubmit = async () => {
   }
 }
 </script>
-
-<style scoped>
-.users-page {
-  min-height: 100%;
-}
-
-.table-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-</style>

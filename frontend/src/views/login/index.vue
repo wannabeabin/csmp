@@ -3,7 +3,7 @@
     <div class="login-bg"></div>
     <div class="login-box">
       <div class="login-header">
-        <el-icon size="40" color="#409eff"><Lightning /></el-icon>
+        <el-icon size="40" color="var(--el-color-primary)"><Lightning /></el-icon>
         <h1>充电桩合同与结算管理系统</h1>
         <p>Charging Pile Contract Management</p>
       </div>
@@ -229,13 +229,13 @@ const handleForgotSubmit = async () => {
 .login-header h1 {
   font-size: 22px;
   font-weight: 600;
-  color: #303133;
+  color: var(--el-text-color-primary);
   margin: 12px 0 6px;
 }
 
 .login-header p {
   font-size: 13px;
-  color: #909399;
+  color: var(--el-text-color-secondary);
   margin: 0;
 }
 
@@ -263,7 +263,15 @@ const handleForgotSubmit = async () => {
 
 .login-footer p {
   font-size: 12px;
-  color: #c0c4cc;
+  color: var(--el-text-color-disabled);
   margin: 0;
+}
+
+/* 小屏：登录框改为自适应宽度，避免超出屏幕 */
+@media (max-width: 480px) {
+  .login-box {
+    width: calc(100% - 32px);
+    padding: 28px 20px;
+  }
 }
 </style>

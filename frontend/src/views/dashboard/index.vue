@@ -1,8 +1,8 @@
 <template>
-  <div class="dashboard">
+  <div class="page-container">
     <!-- 概览卡片 -->
     <el-row :gutter="16" class="stat-cards">
-      <el-col :span="6">
+      <el-col :xs="24" :sm="12" :md="6">
         <el-card shadow="hover" class="stat-card card-blue">
           <div class="card-icon"><el-icon><Document /></el-icon></div>
           <div class="card-content">
@@ -15,7 +15,7 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="24" :sm="12" :md="6">
         <el-card shadow="hover" class="stat-card card-green">
           <div class="card-icon"><el-icon><CircleCheck /></el-icon></div>
           <div class="card-content">
@@ -28,7 +28,7 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="24" :sm="12" :md="6">
         <el-card shadow="hover" class="stat-card card-orange">
           <div class="card-icon"><el-icon><Coin /></el-icon></div>
           <div class="card-content">
@@ -41,7 +41,7 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col :xs="24" :sm="12" :md="6">
         <el-card shadow="hover" class="stat-card card-red">
           <div class="card-icon"><el-icon><Warning /></el-icon></div>
           <div class="card-content">
@@ -57,46 +57,46 @@
     </el-row>
 
     <!-- 图表区域 -->
-    <el-row :gutter="16" style="margin-top: 16px">
-      <el-col :span="12">
+    <el-row :gutter="16" class="mt-16">
+      <el-col :xs="24" :md="12">
         <el-card shadow="hover">
           <template #header>
-            <span style="font-weight: 600">费用类型分布</span>
+            <span class="card-title">费用类型分布</span>
           </template>
-          <div ref="feeChartRef" style="height: 320px"></div>
+          <div ref="feeChartRef" class="chart-box"></div>
         </el-card>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :md="12">
         <el-card shadow="hover">
           <template #header>
-            <span style="font-weight: 600">合同状态分布</span>
+            <span class="card-title">合同状态分布</span>
           </template>
-          <div ref="statusChartRef" style="height: 320px"></div>
+          <div ref="statusChartRef" class="chart-box"></div>
         </el-card>
       </el-col>
     </el-row>
 
     <!-- 支出汇总 -->
-    <el-row :gutter="16" style="margin-top: 16px">
+    <el-row :gutter="16" class="mt-16">
       <el-col :span="24">
         <el-card shadow="hover">
           <template #header>
-            <span style="font-weight: 600">支出汇总</span>
+            <span class="card-title">支出汇总</span>
           </template>
           <el-row :gutter="16">
-            <el-col :span="8">
+            <el-col :xs="24" :sm="8">
               <div class="summary-item">
                 <div class="summary-label">总支出金额</div>
                 <div class="summary-value">¥{{ formatMoney(dashboard?.settlements?.combined?.total_amount) }}</div>
               </div>
             </el-col>
-            <el-col :span="8">
+            <el-col :xs="24" :sm="8">
               <div class="summary-item">
                 <div class="summary-label">已付金额</div>
                 <div class="summary-value paid">¥{{ formatMoney(dashboard?.settlements?.combined?.paid_amount) }}</div>
               </div>
             </el-col>
-            <el-col :span="8">
+            <el-col :xs="24" :sm="8">
               <div class="summary-item">
                 <div class="summary-label">未付金额</div>
                 <div class="summary-value unpaid">¥{{ formatMoney(dashboard?.settlements?.combined?.unpaid_amount) }}</div>
@@ -294,8 +294,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.dashboard {
-  min-height: 100%;
+.card-title {
+  font-weight: 600;
+}
+
+.chart-box {
+  height: 320px;
 }
 
 .stat-cards {
@@ -327,19 +331,19 @@ onMounted(() => {
 }
 
 .card-blue .card-icon {
-  background: linear-gradient(135deg, #409eff, #66b1ff);
+  background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-light-3));
 }
 
 .card-green .card-icon {
-  background: linear-gradient(135deg, #67c23a, #85ce61);
+  background: linear-gradient(135deg, var(--el-color-success), var(--el-color-success-light-3));
 }
 
 .card-orange .card-icon {
-  background: linear-gradient(135deg, #e6a23c, #ebb563);
+  background: linear-gradient(135deg, var(--el-color-warning), var(--el-color-warning-light-3));
 }
 
 .card-red .card-icon {
-  background: linear-gradient(135deg, #f56c6c, #f78989);
+  background: linear-gradient(135deg, var(--el-color-danger), var(--el-color-danger-light-3));
 }
 
 .card-content {
@@ -349,20 +353,20 @@ onMounted(() => {
 
 .card-label {
   font-size: 13px;
-  color: #909399;
+  color: var(--el-text-color-secondary);
   margin-bottom: 4px;
 }
 
 .card-value {
   font-size: 26px;
   font-weight: 600;
-  color: #303133;
+  color: var(--el-text-color-primary);
   margin-bottom: 4px;
 }
 
 .card-sub {
   font-size: 12px;
-  color: #c0c4cc;
+  color: var(--el-text-color-disabled);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -375,21 +379,21 @@ onMounted(() => {
 
 .summary-label {
   font-size: 13px;
-  color: #909399;
+  color: var(--el-text-color-secondary);
   margin-bottom: 8px;
 }
 
 .summary-value {
   font-size: 24px;
   font-weight: 600;
-  color: #303133;
+  color: var(--el-text-color-primary);
 }
 
 .summary-value.paid {
-  color: #67c23a;
+  color: var(--el-color-success);
 }
 
 .summary-value.unpaid {
-  color: #f56c6c;
+  color: var(--el-color-danger);
 }
 </style>

@@ -1,10 +1,10 @@
 <template>
-  <div class="profile-page">
+  <div class="page-container">
     <el-row :gutter="20">
       <el-col :span="8">
         <el-card shadow="never" class="user-card">
           <div class="avatar-section">
-            <el-avatar :size="80" style="background: #409eff; font-size: 32px">
+            <el-avatar :size="80" style="background: var(--el-color-primary); font-size: 32px">
               {{ userInfo?.real_name?.charAt(0) || userInfo?.username?.charAt(0) }}
             </el-avatar>
             <div class="user-name">{{ userInfo?.real_name || userInfo?.username }}</div>
@@ -221,10 +221,6 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.profile-page {
-  min-height: 100%;
-}
-
 .user-card {
   text-align: center;
 }
@@ -237,7 +233,7 @@ onMounted(async () => {
   font-size: 18px;
   font-weight: 600;
   margin-top: 12px;
-  color: #303133;
+  color: var(--el-text-color-primary);
 }
 
 .user-role {
@@ -252,7 +248,7 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   padding: 8px 0;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
 .info-item:last-child {
@@ -260,12 +256,12 @@ onMounted(async () => {
 }
 
 .info-item .label {
-  color: #909399;
+  color: var(--el-text-color-secondary);
   font-size: 13px;
 }
 
 .info-item .value {
-  color: #303133;
+  color: var(--el-text-color-primary);
   font-size: 13px;
 }
 </style>

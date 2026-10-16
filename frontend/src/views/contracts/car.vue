@@ -1,5 +1,5 @@
 <template>
-  <div class="contract-page">
+  <div class="page-container">
     <!-- 筛选栏 -->
     <el-card class="filter-card" shadow="never">
       <el-form :inline="true" :model="filterForm" @submit.prevent>
@@ -64,7 +64,7 @@
           </el-button>
         </div>
         <div class="toolbar-right">
-          <span style="color: #909399; font-size: 13px">共 {{ total }} 条</span>
+          <span class="toolbar-count">共 {{ total }} 条</span>
         </div>
       </div>
 
@@ -93,9 +93,9 @@
         <el-table-column label="文件" width="70" align="center">
           <template #default="{ row }">
             <el-tooltip v-if="row.contract_file_name" :content="row.contract_file_name" placement="top">
-              <el-icon color="#67c23a" :size="18"><Document /></el-icon>
+              <el-icon color="var(--el-color-success)" :size="18"><Document /></el-icon>
             </el-tooltip>
-            <span v-else style="color: #c0c4cc">—</span>
+            <span v-else class="text-disabled">—</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="160" fixed="right" align="center">
@@ -404,9 +404,9 @@
                 </template>
               </el-upload>
               <div v-if="selectedFile" class="selected-file-info">
-                <el-icon color="#67c23a"><Document /></el-icon>
+                <el-icon color="var(--el-color-success)"><Document /></el-icon>
                 <span>{{ selectedFile.name }}</span>
-                <span style="color: #909399; font-size: 12px">（{{ formatFileSize(selectedFile.size) }}）</span>
+                <span class="file-size-text">（{{ formatFileSize(selectedFile.size) }}）</span>
                 <el-button link type="danger" size="small" @click="selectedFile = null">移除</el-button>
               </div>
               <el-button
@@ -470,7 +470,7 @@
               :value="name"
             />
           </el-select>
-          <div style="color: #909399; font-size: 12px; margin-top: 4px">
+          <div class="form-hint">
             可输入新小区名，回车确认添加；已有的小区会出现在下拉列表中
           </div>
         </el-form-item>
@@ -531,9 +531,9 @@
             </template>
           </el-upload>
           <div v-if="batchFile" class="selected-file-info">
-            <el-icon color="#67c23a"><Document /></el-icon>
+            <el-icon color="var(--el-color-success)"><Document /></el-icon>
             <span>{{ batchFile.name }}</span>
-            <span style="color: #909399; font-size: 12px">（{{ formatFileSize(batchFile.size) }}）</span>
+            <span class="file-size-text">（{{ formatFileSize(batchFile.size) }}）</span>
             <el-button link type="danger" size="small" @click="batchFile = null">移除</el-button>
           </div>
         </el-form-item>
@@ -1041,81 +1041,3 @@ onMounted(() => {
   loadList()
 })
 </script>
-
-<style scoped>
-.contract-page {
-  min-height: 100%;
-}
-
-.filter-card {
-  margin-bottom: 16px;
-}
-
-.filter-card :deep(.el-card__body) {
-  padding: 16px 20px 0;
-}
-
-.table-card {
-  margin-bottom: 16px;
-}
-
-.table-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.toolbar-left {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.pagination {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.upload-area {
-  margin-top: 16px;
-}
-
-.import-result {
-  margin-top: 16px;
-}
-
-.error-list {
-  margin-top: 12px;
-  max-height: 200px;
-  overflow-y: auto;
-  background: #fdf6ec;
-  border-radius: 4px;
-  padding: 8px 12px;
-}
-
-.error-item {
-  font-size: 12px;
-  color: #e6a23c;
-  line-height: 1.8;
-}
-
-.error-more {
-  font-size: 12px;
-  color: #909399;
-  text-align: center;
-  margin-top: 4px;
-}
-
-.selected-file-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  background: #f0f9eb;
-  border-radius: 4px;
-  margin-top: 8px;
-  font-size: 13px;
-}
-</style>

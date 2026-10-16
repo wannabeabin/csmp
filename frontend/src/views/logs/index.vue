@@ -39,10 +39,10 @@
     <el-card shadow="never">
       <div class="table-toolbar">
         <div class="toolbar-left">
-          <span style="color: #909399; font-size: 13px; line-height: 32px">操作日志记录所有增删改和文件操作，用于审计追溯</span>
+          <span class="toolbar-count" style="line-height: 32px">操作日志记录所有增删改和文件操作，用于审计追溯</span>
         </div>
         <div class="toolbar-right">
-          <span style="color: #909399; font-size: 13px">共 {{ total }} 条</span>
+          <span class="toolbar-count">共 {{ total }} 条</span>
         </div>
       </div>
 
@@ -63,7 +63,7 @@
         <el-table-column label="变更详情" width="100" align="center">
           <template #default="{ row }">
             <el-button v-if="row.changes" link type="primary" size="small" @click="showChanges(row)">查看</el-button>
-            <span v-else style="color: #c0c4cc">—</span>
+            <span v-else class="text-disabled">—</span>
           </template>
         </el-table-column>
       </el-table>
@@ -213,13 +213,8 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.page-container { min-height: 100%; }
-.filter-card { margin-bottom: 16px; }
-.filter-card :deep(.el-card__body) { padding: 16px 20px 0; }
-.table-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-.pagination { margin-top: 16px; display: flex; justify-content: flex-end; }
 .changes-json {
-  background: #f5f7fa;
+  background: var(--el-fill-color-light);
   border-radius: 4px;
   padding: 16px;
   font-size: 13px;

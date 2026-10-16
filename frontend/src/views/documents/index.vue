@@ -32,7 +32,7 @@
           </el-button>
         </div>
         <div class="toolbar-right">
-          <span style="color: #909399; font-size: 13px">共 {{ total }} 条</span>
+          <span class="toolbar-count">共 {{ total }} 条</span>
         </div>
       </div>
 
@@ -127,7 +127,7 @@
           <!-- 编辑模式：已有文件且未选择新文件 -->
           <div v-if="dialogMode === 'edit' && formData.file_name && !replaceMode" style="width: 100%">
             <div class="file-info-row">
-              <el-icon color="#67c23a"><Document /></el-icon>
+              <el-icon color="var(--el-color-success)"><Document /></el-icon>
               <span class="file-name-text">{{ formData.file_name }}</span>
               <span class="file-size-text" v-if="formData.file_size">（{{ formatFileSize(formData.file_size) }}）</span>
             </div>
@@ -157,7 +157,7 @@
               </template>
             </el-upload>
             <div v-if="selectedFile" class="selected-file-info">
-              <el-icon color="#67c23a"><Document /></el-icon>
+              <el-icon color="var(--el-color-success)"><Document /></el-icon>
               <span>{{ selectedFile.name }}</span>
               <span class="file-size-text">（{{ formatFileSize(selectedFile.size) }}）</span>
               <el-button link type="danger" size="small" @click="selectedFile = null">移除</el-button>
@@ -460,39 +460,3 @@ onMounted(() => {
   loadList()
 })
 </script>
-
-<style scoped>
-.page-container {
-  min-height: 100%;
-}
-
-.filter-card {
-  margin-bottom: 16px;
-}
-
-.filter-card :deep(.el-card__body) {
-  padding: 16px 20px 0;
-}
-
-.table-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.pagination {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.file-info-row { display: flex; align-items: center; gap: 6px; }
-.file-name-text { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-size-text { color: #909399; font-size: 12px; }
-.selected-file-info {
-  display: flex; align-items: center; gap: 6px;
-  margin-top: 8px; padding: 8px 12px;
-  background: #f0f9eb; border-radius: 4px;
-}
-</style>

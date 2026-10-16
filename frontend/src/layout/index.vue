@@ -12,7 +12,7 @@
         :collapse-transition="false"
         background-color="#001529"
         text-color="#b7c0cc"
-        active-text-color="#409eff"
+        active-text-color="var(--el-color-primary)"
         router
       >
         <template v-for="item in menuList" :key="item.path">
@@ -40,7 +40,7 @@
         <div class="header-right">
           <el-dropdown @command="handleCommand">
             <span class="user-info">
-              <el-avatar :size="32" style="background: #409eff">
+              <el-avatar :size="32" style="background: var(--el-color-primary)">
                 {{ userStore.userInfo?.real_name?.charAt(0) || userStore.userInfo?.username?.charAt(0) }}
               </el-avatar>
               <span class="username">{{ userStore.userInfo?.real_name || userStore.userInfo?.username }}</span>
@@ -73,7 +73,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessageBox, ElMessage } from 'element-plus'
@@ -83,6 +83,22 @@ const router = useRouter()
 const userStore = useUserStore()
 
 const isCollapse = ref(false)
+
+// 窄屏自动收起侧边栏，避免遮挡内容区
+const handleResize = () => {
+  if (window.innerWidth <= 768) {
+    isCollapse.value = true
+  }
+}
+
+onMounted(() => {
+  handleResize()
+  window.addEventListener('resize', handleResize)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', handleResize)
+})
 
 const activeMenu = computed(() => route.path)
 
@@ -167,7 +183,7 @@ const handleCommand = async (command) => {
 
 .header {
   background: #fff;
-  border-bottom: 1px solid #e4e7ed;
+  border-bottom: 1px solid var(--el-border-color-light);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -183,11 +199,11 @@ const handleCommand = async (command) => {
 .collapse-btn {
   font-size: 20px;
   cursor: pointer;
-  color: #606266;
+  color: var(--el-text-color-regular);
 }
 
 .collapse-btn:hover {
-  color: #409eff;
+  color: var(--el-color-primary);
 }
 
 .header-right {
@@ -200,7 +216,7 @@ const handleCommand = async (command) => {
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  color: #606266;
+  color: var(--el-text-color-regular);
 }
 
 .username {
@@ -209,7 +225,7 @@ const handleCommand = async (command) => {
 
 .main-content {
   padding: 20px;
-  background: #f0f2f5;
+  background: var(--el-bg-color-page);
   overflow-y: auto;
 }
 
@@ -221,5 +237,20 @@ const handleCommand = async (command) => {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+/* 小屏：收紧内边距，隐藏用户名文字只留头像 */
+@media (max-width: 768px) {
+  .header {
+    padding: 0 12px;
+  }
+
+  .main-content {
+    padding: 12px;
+  }
+
+  .username {
+    display: none;
+  }
 }
 </style>

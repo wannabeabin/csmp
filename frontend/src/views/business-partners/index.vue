@@ -35,7 +35,7 @@
           </el-button>
         </div>
         <div class="toolbar-right">
-          <span style="color: #909399; font-size: 13px">共 {{ total }} 条</span>
+          <span class="toolbar-count">共 {{ total }} 条</span>
         </div>
       </div>
 
@@ -285,11 +285,3 @@ onMounted(() => {
   loadList()
 })
 </script>
-
-<style scoped>
-.page-container { min-height: 100%; }
-.filter-card { margin-bottom: 16px; }
-.filter-card :deep(.el-card__body) { padding: 16px 20px 0; }
-.table-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-.pagination { margin-top: 16px; display: flex; justify-content: flex-end; }
-</style>

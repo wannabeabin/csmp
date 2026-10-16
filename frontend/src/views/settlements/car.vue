@@ -1,5 +1,5 @@
 <template>
-  <div class="settlement-page">
+  <div class="page-container">
     <!-- 筛选栏 -->
     <el-card class="filter-card" shadow="never">
       <el-form :inline="true" :model="filterForm" @submit.prevent>
@@ -77,7 +77,7 @@
           </el-button>
         </div>
         <div class="toolbar-right">
-          <span style="color: #909399; font-size: 13px">
+          <span class="toolbar-count">
             共 {{ total }} 条 · 合计 ¥{{ totalAmount.toLocaleString('zh-CN', { minimumFractionDigits: 2 }) }}
           </span>
         </div>
@@ -223,7 +223,7 @@
               :value="p.id"
             />
           </el-select>
-          <div v-if="selectedPartner" style="font-size: 12px; color: #909399; margin-top: 4px">
+          <div v-if="selectedPartner" class="form-hint">
             开户行：{{ selectedPartner.bank_name || '-' }}　账号：{{ selectedPartner.bank_account || '-' }}
           </div>
         </el-form-item>
@@ -245,7 +245,7 @@
               :value="p.id"
             />
           </el-select>
-          <div v-if="selectedPayerPartner" style="font-size: 12px; color: #909399; margin-top: 4px">
+          <div v-if="selectedPayerPartner" class="form-hint">
             开户行：{{ selectedPayerPartner.bank_name || '-' }}　账号：{{ selectedPayerPartner.bank_account || '-' }}
           </div>
         </el-form-item>
@@ -455,7 +455,7 @@
             value-format="YYYY-MM-DD"
             style="width: 100%"
           />
-          <div style="font-size: 12px; color: #909399; margin-top: 4px">不选则包含该项目全部结算记录</div>
+          <div class="form-hint">不选则包含该项目全部结算记录</div>
         </el-form-item>
         <el-form-item label="费用类型">
           <el-select v-model="sheetForm.fee_type" placeholder="全部" clearable style="width: 100%">
@@ -472,7 +472,7 @@
             >
               <div style="display: flex; justify-content: space-between">
                 <span>{{ t.name }}</span>
-                <span style="color: #909399; font-size: 12px">{{ t.description }}</span>
+                <span class="form-hint">{{ t.description }}</span>
               </div>
             </el-option>
           </el-select>
@@ -911,69 +911,3 @@ onMounted(() => {
   loadFeeTypes()
 })
 </script>
-
-<style scoped>
-.settlement-page {
-  min-height: 100%;
-}
-
-.filter-card {
-  margin-bottom: 16px;
-}
-
-.filter-card :deep(.el-card__body) {
-  padding: 16px 20px 0;
-}
-
-.table-card {
-  margin-bottom: 16px;
-}
-
-.table-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.toolbar-left {
-  display: flex;
-  gap: 8px;
-}
-
-.pagination {
-  margin-top: 16px;
-  display: flex;
-  justify-content: flex-end;
-}
-
-.upload-area {
-  margin-top: 16px;
-}
-
-.import-result {
-  margin-top: 16px;
-}
-
-.error-list {
-  margin-top: 12px;
-  max-height: 200px;
-  overflow-y: auto;
-  background: #fdf6ec;
-  border-radius: 4px;
-  padding: 8px 12px;
-}
-
-.error-item {
-  font-size: 12px;
-  color: #e6a23c;
-  line-height: 1.8;
-}
-
-.error-more {
-  font-size: 12px;
-  color: #909399;
-  text-align: center;
-  margin-top: 4px;
-}
-</style>
