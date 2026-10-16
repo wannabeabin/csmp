@@ -15,6 +15,7 @@ from rest_framework import status
 from urllib.parse import quote
 
 from .models import CarContract, BikeContract, CarSettlement, BikeSettlement, BusinessPartner
+from .permissions import user_has_perm
 from .template_engine import fill_template, list_templates, get_template_path
 
 
@@ -51,6 +52,21 @@ def _format_period_text(record):
     if pe:
         return pe.strftime('%Y-%m-%d')
     return ''
+
+
+def _sum_or_blank(records, field_name):
+    """合计指定字段；当所有记录该字段均为空时返回空字符串
+
+    不能用 `sum(...) or ''`：Decimal('0') 是 falsy，
+    会把「合计恰好为 0」也当成空值，导致结算单合计栏显示空白。
+    """
+    values = [
+        getattr(r, field_name) for r in records
+        if getattr(r, field_name) is not None
+    ]
+    if not values:
+        return ''
+    return sum(values, Decimal('0'))
 
 
 def _build_row_data(records):
@@ -96,23 +112,6 @@ def _build_context(project_name, records, contract, payee_partner, fee_type_labe
     elif contract:
         payee_name = contract.party_b or ''
 
-    # 计算合计
-    total_electricity = sum(
-        (r.electricity_amount or Decimal('0')) for r in records
-        if r.electricity_amount is not None
-    ) or ''
-    total_service = sum(
-        (r.service_amount or Decimal('0')) for r in records
-        if r.service_amount is not None
-    ) or ''
-    total_service_share = sum(
-        (r.service_share_amount or Decimal('0')) for r in records
-        if r.service_share_amount is not None
-    ) or ''
-    total_general = sum(
-        (r.amount or Decimal('0')) for r in records
-    ) or ''
-
     return {
         'project_name': project_name,
         'send_date': now.strftime('%Y-%m-%d'),
@@ -121,10 +120,10 @@ def _build_context(project_name, records, contract, payee_partner, fee_type_labe
         'payee_bank_account': payee_bank_account,
         'payee_bank_name': payee_bank_name,
         'fee_type_label': fee_type_label or '',
-        'total_electricity_amount': total_electricity if total_electricity != '' else '',
-        'total_service_amount': total_service if total_service != '' else '',
-        'total_service_share_amount': total_service_share if total_service_share != '' else '',
-        'total_amount': total_general,
+        'total_electricity_amount': _sum_or_blank(records, 'electricity_amount'),
+        'total_service_amount': _sum_or_blank(records, 'service_amount'),
+        'total_service_share_amount': _sum_or_blank(records, 'service_share_amount'),
+        'total_amount': _sum_or_blank(records, 'amount'),
     }
 
 
@@ -218,6 +217,14 @@ class SettlementSheetView(APIView):
         """
         if data_type not in ('car-settlements', 'bike-settlements'):
             return Response({'error': '类型错误'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # 结算单含收付双方账户与金额明细，按业务线校验查看权限
+        required_perm = (
+            'can_view_car_settlements' if data_type == 'car-settlements'
+            else 'can_view_bike_settlements'
+        )
+        if not user_has_perm(request.user, required_perm):
+            return Response({'error': '没有操作权限'}, status=status.HTTP_403_FORBIDDEN)
 
         project_name = request.query_params.get('project_name', '').strip()
         if not project_name:

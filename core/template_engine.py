@@ -131,6 +131,13 @@ def fill_template(template_path, context, row_data, sheet_name=None):
                 if new_val != cell.value:
                     cell.value = new_val
 
+    # ---- 第四步：清理残留的 {{row:xxx}} 占位符 ----
+    # 没有任何数据、或记录数少于模板预留行时，未填充的占位符会原样输出到成品里
+    for row in ws.iter_rows(min_row=1, max_row=ws.max_row):
+        for cell in row:
+            if isinstance(cell.value, str) and _ROW_PATTERN.search(cell.value):
+                cell.value = _ROW_PATTERN.sub('', cell.value)
+
     # 输出
     buffer = BytesIO()
     wb.save(buffer)
@@ -176,25 +183,13 @@ def _fill_data_rows(ws, start_row, row_data, max_col):
             for i in range(1, rows_needed + 1):
                 ws.row_dimensions[template_row + i].height = template_height
 
-    # 填充数据
+    # 填充数据（多余的占位符统一由 fill_template 第四步清理）
     for idx, record in enumerate(row_data):
         current_row = start_row + idx
         for col in range(1, max_col + 1):
             cell = ws.cell(row=current_row, column=col)
             if cell.value is not None and isinstance(cell.value, str):
                 cell.value = _fill_row_cell(cell.value, record, None)
-
-    # 如果记录数少于模板预留行，清空多余行
-    # （模板可能预留了空行，数据填完后清空剩余行的 {{row:}} 占位符）
-    for col in range(1, max_col + 1):
-        # 检查数据行之后是否还有 {{row:}} 占位符
-        check_row = start_row + num_records
-        while check_row <= ws.max_row:
-            cell = ws.cell(row=check_row, column=col)
-            if cell.value is not None and isinstance(cell.value, str):
-                if _ROW_PATTERN.search(cell.value):
-                    cell.value = _ROW_PATTERN.sub('', cell.value)
-            check_row += 1
 
 
 def list_templates(meta_path):

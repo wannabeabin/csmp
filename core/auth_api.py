@@ -2,6 +2,7 @@
 认证相关 API：登录、登出、获取当前用户信息
 """
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.models import User
 from django.db import IntegrityError
 from rest_framework import status
 from rest_framework.views import APIView
@@ -59,15 +60,18 @@ class LoginView(APIView):
 
         user = authenticate(request, username=username, password=password)
         if not user:
+            # Django 的 ModelBackend 会直接拒绝未激活账号（authenticate 返回 None），
+            # 所以「账号已被禁用」分支原本永远命中不到。
+            # 这里只在密码正确的前提下补判一次，避免无条件暴露账号是否存在。
+            candidate = User.objects.filter(username=username).first()
+            if candidate and candidate.check_password(password) and not candidate.is_active:
+                return Response(
+                    {'error': '账号已被禁用'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
             return Response(
                 {'error': '用户名或密码错误'},
                 status=status.HTTP_401_UNAUTHORIZED,
-            )
-
-        if not user.is_active:
-            return Response(
-                {'error': '账号已被禁用'},
-                status=status.HTTP_403_FORBIDDEN,
             )
 
         # 生成/获取 Token
