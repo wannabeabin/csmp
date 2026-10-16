@@ -13,6 +13,8 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -29,13 +31,27 @@ except ImportError:
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-8nqgl_nx-x+z#ch4)fo9!gr7^(hi53!!zx4ss#6sn^778$o75@')
+_SECRET_KEY_INSECURE_DEFAULT = 'django-insecure-8nqgl_nx-x+z#ch4)fo9!gr7^(hi53!!zx4ss#6sn^778$o75@'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', _SECRET_KEY_INSECURE_DEFAULT)
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
 
+# 生产环境安全底线：默认密钥与通配主机名只允许出现在 DEBUG 模式下，
+# 否则一旦忘了改配置就会带着开发密钥和 * 主机名上线。
+if not DEBUG and SECRET_KEY == _SECRET_KEY_INSECURE_DEFAULT:
+    raise ImproperlyConfigured(
+        'DEBUG=False 时必须设置 DJANGO_SECRET_KEY（生成命令见 .env.example 内注释）'
+    )
+
+_raw_hosts = os.environ.get('ALLOWED_HOSTS', '').strip()
+if not DEBUG and not _raw_hosts:
+    raise ImproperlyConfigured(
+        'DEBUG=False 时必须显式设置 ALLOWED_HOSTS（逗号分隔），不再默认放行全部主机'
+    )
+
 ALLOWED_HOSTS = [
-    h.strip() for h in os.environ.get('ALLOWED_HOSTS', '*').split(',') if h.strip()
+    h.strip() for h in (_raw_hosts or '*').split(',') if h.strip()
 ]
 
 
@@ -210,7 +226,7 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 20,
 }
 
-# CORS（CORS_ALLOWED_ORIGINS 逗号分隔；留空则允许所有来源，不推荐用于生产）
+# CORS（CORS_ALLOWED_ORIGINS 逗号分隔，留空表示未限制来源）
 _cors_origins = [
     o.strip() for o in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()
 ]
@@ -218,8 +234,12 @@ if _cors_origins:
     CORS_ALLOW_ALL_ORIGINS = False
     CORS_ALLOWED_ORIGINS = _cors_origins
 else:
-    CORS_ALLOW_ALL_ORIGINS = True
-CORS_ALLOW_CREDENTIALS = True
+    # 未显式配置时：开发环境放开便于本地调试，生产环境默认不放开跨域
+    CORS_ALLOW_ALL_ORIGINS = DEBUG
+
+# 通配来源不能同时携带凭据（浏览器规范不允许）。本项目用 Token 头认证、
+# 不依赖 Cookie，因此仅在明确配置了来源时才允许携带凭据。
+CORS_ALLOW_CREDENTIALS = not CORS_ALLOW_ALL_ORIGINS
 
 # 合同到期预警天数（天），可从环境变量覆盖
 try:
