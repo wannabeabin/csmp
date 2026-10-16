@@ -1,6 +1,55 @@
 import request from '@/utils/request'
 
 // ============================================================
+// 文件下载通用逻辑
+// ============================================================
+
+/** 触发浏览器下载 */
+const triggerDownload = (blob, filename) => {
+  const url = window.URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  window.URL.revokeObjectURL(url)
+}
+
+/** 解析 Content-Disposition 中的文件名，兼容 RFC 5987 与普通 filename 写法 */
+const parseFilename = (disposition, fallback) => {
+  if (!disposition) return fallback
+  const star = disposition.match(/filename\*=UTF-8''([^;]+)/)
+  if (star) {
+    try {
+      return decodeURIComponent(star[1])
+    } catch (e) {
+      return fallback
+    }
+  }
+  const plain = disposition.match(/filename="?([^";]+)"?/)
+  if (plain) {
+    try {
+      return decodeURIComponent(plain[1])
+    } catch (e) {
+      return plain[1]
+    }
+  }
+  return fallback
+}
+
+/** 带 Token 拉取文件并触发下载 */
+const downloadWithToken = async (url, fallbackFilename) => {
+  const token = localStorage.getItem('token')
+  const res = await fetch(url, {
+    headers: { Authorization: `Token ${token}` },
+  })
+  if (!res.ok) throw new Error('下载失败')
+  const filename = parseFilename(res.headers.get('Content-Disposition'), fallbackFilename)
+  triggerDownload(await res.blob(), filename)
+}
+
+// ============================================================
 // 认证
 // ============================================================
 export const login = (data) => request.post('/auth/login/', data)
@@ -39,37 +88,8 @@ export const uploadContractFile = (type, id, file) => {
   })
 }
 
-export const downloadContractFile = (type, id) => {
-  const token = localStorage.getItem('token')
-  return fetch(`/api/${type}-contracts/${id}/download-file/`, {
-    headers: { 'Authorization': `Token ${token}` },
-  }).then((res) => {
-    if (!res.ok) throw new Error('下载失败')
-    // 在 res 仍处于作用域内时解析文件名
-    let filename = '合同文件'
-    const disposition = res.headers.get('Content-Disposition')
-    if (disposition) {
-      const match = disposition.match(/filename\*=UTF-8''(.+)/)
-      if (match) {
-        try {
-          filename = decodeURIComponent(match[1])
-        } catch (e) {
-          filename = '合同文件'
-        }
-      }
-    }
-    return res.blob().then((blob) => ({ blob, filename }))
-  }).then(({ blob, filename }) => {
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
-  })
-}
+export const downloadContractFile = (type, id) =>
+  downloadWithToken(`/api/${type}-contracts/${id}/download-file/`, '合同文件')
 
 // ============================================================
 // 结算管理
@@ -109,36 +129,8 @@ export const uploadDocumentFile = (id, file) => {
   })
 }
 
-export const downloadDocumentFile = (id) => {
-  const token = localStorage.getItem('token')
-  return fetch(`/api/project-documents/${id}/download-file/`, {
-    headers: { 'Authorization': `Token ${token}` },
-  }).then((res) => {
-    if (!res.ok) throw new Error('下载失败')
-    let filename = '项目文件'
-    const disposition = res.headers.get('Content-Disposition')
-    if (disposition) {
-      const match = disposition.match(/filename\*=UTF-8''(.+)/)
-      if (match) {
-        try {
-          filename = decodeURIComponent(match[1])
-        } catch (e) {
-          filename = '项目文件'
-        }
-      }
-    }
-    return res.blob().then((blob) => ({ blob, filename }))
-  }).then(({ blob, filename }) => {
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
-  })
-}
+export const downloadDocumentFile = (id) =>
+  downloadWithToken(`/api/project-documents/${id}/download-file/`, '项目文件')
 
 export const removeDocumentFile = (id) => request.post(`/project-documents/${id}/remove-file/`)
 
@@ -160,36 +152,8 @@ export const uploadMiscFile = (id, file) => {
   })
 }
 
-export const downloadMiscFile = (id) => {
-  const token = localStorage.getItem('token')
-  return fetch(`/api/misc-records/${id}/download-file/`, {
-    headers: { 'Authorization': `Token ${token}` },
-  }).then((res) => {
-    if (!res.ok) throw new Error('下载失败')
-    let filename = '杂项文件'
-    const disposition = res.headers.get('Content-Disposition')
-    if (disposition) {
-      const match = disposition.match(/filename\*=UTF-8''(.+)/)
-      if (match) {
-        try {
-          filename = decodeURIComponent(match[1])
-        } catch (e) {
-          filename = '杂项文件'
-        }
-      }
-    }
-    return res.blob().then((blob) => ({ blob, filename }))
-  }).then(({ blob, filename }) => {
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
-  })
-}
+export const downloadMiscFile = (id) =>
+  downloadWithToken(`/api/misc-records/${id}/download-file/`, '杂项文件')
 
 export const removeMiscFile = (id) => request.post(`/misc-records/${id}/remove-file/`)
 
@@ -223,37 +187,17 @@ export const getSettlementFeeTypes = () => request.get('/meta/settlement-fee-typ
 // 导入导出
 // ============================================================
 
-// 下载导入模板
-export const downloadTemplate = (dataType) => {
-  const token = localStorage.getItem('token')
-  return fetch(`/api/${dataType}/template/`, {
-    headers: { 'Authorization': `Token ${token}` },
-  }).then((res) => {
-    if (!res.ok) throw new Error('下载失败')
-    const disposition = res.headers.get('Content-Disposition')
-    let filename = '导入模板.xlsx'
-    if (disposition) {
-      const match = disposition.match(/filename="?([^";]+)"?/)
-      if (match) {
-        try {
-          filename = decodeURIComponent(match[1])
-        } catch (e) {
-          filename = match[1]
-        }
-      }
-    }
-    return res.blob().then((blob) => {
-      const blobUrl = window.URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = blobUrl
-      link.download = filename
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      window.URL.revokeObjectURL(blobUrl)
-    })
-  })
+// 数据类型 → 中文名（用于拼下载文件名）
+const TYPE_NAMES = {
+  'car-contracts': '汽车合同',
+  'bike-contracts': '单车合同',
+  'car-settlements': '汽车结算',
+  'bike-settlements': '单车结算',
 }
+
+// 下载导入模板
+export const downloadTemplate = (dataType) =>
+  downloadWithToken(`/api/${dataType}/template/`, `${TYPE_NAMES[dataType] || '数据'}导入模板.xlsx`)
 
 // 导入数据
 export const importData = (dataType, file) => {
@@ -266,95 +210,45 @@ export const importData = (dataType, file) => {
 
 // 导出当前查询结果为 Excel（通用）
 export const exportQueryExcel = (apiPath, params, defaultFilename) => {
-  const token = localStorage.getItem('token')
   const queryStr = new URLSearchParams(params || {}).toString()
-  const url = `/api/${apiPath}/export-excel/?${queryStr}`
-  return fetch(url, {
-    headers: { 'Authorization': `Token ${token}` },
-  }).then((res) => {
-    if (!res.ok) throw new Error('导出失败')
-    const disposition = res.headers.get('Content-Disposition')
-    let filename = defaultFilename || '数据导出'
-    if (disposition) {
-      const match = disposition.match(/filename\*=UTF-8''(.+)/)
-      if (match) {
-        filename = decodeURIComponent(match[1])
-      }
-    }
-    return res.blob().then((blob) => {
-      const blobUrl = window.URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = blobUrl
-      link.download = filename
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      window.URL.revokeObjectURL(blobUrl)
-    })
-  })
+  return downloadWithToken(
+    `/api/${apiPath}/export-excel/?${queryStr}`,
+    defaultFilename || '数据导出',
+  )
 }
 
-// 导出数据（按筛选条件）
+// 导出数据（按筛选条件，走后端模板字段）
 export const exportData = (dataType, params) => {
-  // 构造带 token 的下载链接
-  const token = localStorage.getItem('token')
   const queryStr = new URLSearchParams(params || {}).toString()
-  const url = `/api/${dataType}/export/?${queryStr}`
-
-  // 使用 fetch 下载以支持 token 认证
-  return fetch(url, {
-    headers: { 'Authorization': `Token ${token}` },
-  }).then((res) => {
-    if (!res.ok) throw new Error('导出失败')
-    return res.blob()
-  }).then((blob) => {
-    const disposition = blob.type // 简化处理
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    // 从 headers 拿文件名比较麻烦，这里用默认
-    const typeNames = {
-      'car-contracts': '汽车合同',
-      'bike-contracts': '单车合同',
-      'car-settlements': '汽车结算',
-      'bike-settlements': '单车结算',
-    }
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-    link.download = `${typeNames[dataType] || '数据'}导出_${today}.xlsx`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
-  })
+  const today = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  return downloadWithToken(
+    `/api/${dataType}/export/?${queryStr}`,
+    `${TYPE_NAMES[dataType] || '数据'}导出_${today}.xlsx`,
+  )
 }
 
 // 生成项目结算单
-export const generateSettlementSheet = (dataType, params) => {
+export const generateSettlementSheet = async (dataType, params) => {
   const token = localStorage.getItem('token')
   const queryStr = new URLSearchParams(params || {}).toString()
   const url = `/api/${dataType}/settlement-sheet/?${queryStr}`
 
-  return fetch(url, {
-    headers: { 'Authorization': `Token ${token}` },
-  }).then((res) => {
-    if (!res.ok) {
-      return res.json().then((data) => {
-        throw new Error(data.error || '生成失败')
-      }).catch(() => {
-        throw new Error('生成失败')
-      })
-    }
-    return res.blob()
-  }).then((blob) => {
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = params?.project_name ? `${params.project_name}_结算单.xlsx` : '结算单.xlsx'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
+  const res = await fetch(url, {
+    headers: { Authorization: `Token ${token}` },
   })
+  if (!res.ok) {
+    // 生成失败时后端返回 JSON 错误信息，尽量把它透出来
+    let message = '生成失败'
+    try {
+      const data = await res.json()
+      message = data.error || message
+    } catch (e) {
+      // 响应不是 JSON，沿用默认提示
+    }
+    throw new Error(message)
+  }
+  const filename = params?.project_name ? `${params.project_name}_结算单.xlsx` : '结算单.xlsx'
+  triggerDownload(await res.blob(), filename)
 }
 
 // 获取结算单模板列表
