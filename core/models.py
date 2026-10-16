@@ -817,23 +817,30 @@ class OperationLog(models.Model):
     def __str__(self):
         return f'{self.username} {self.get_action_display()} {self.get_table_name_display()}#{self.record_id}'
 
+    @staticmethod
+    def _request_meta(request):
+        """从请求中提取操作人与来源 IP"""
+        user = request.user if request.user.is_authenticated else None
+        username = user.username if user else '匿名'
+        xff = request.META.get('HTTP_X_FORWARDED_FOR')
+        ip = xff.split(',')[0].strip() if xff else request.META.get('REMOTE_ADDR', '')
+        return user, username, ip
+
+    @staticmethod
+    def _dump_changes(changes):
+        """把变更内容序列化为 JSON 字符串"""
+        if not changes:
+            return None
+        import json
+        try:
+            return json.dumps(changes, ensure_ascii=False, default=str)
+        except (TypeError, ValueError):
+            return str(changes)
+
     @classmethod
     def log(cls, request, action, table_name, record_id, record_desc='', changes=None):
         """快捷方法：记录一条操作日志"""
-        user = request.user if request.user.is_authenticated else None
-        username = user.username if user else '匿名'
-        # 获取 IP
-        xff = request.META.get('HTTP_X_FORWARDED_FOR')
-        ip = xff.split(',')[0].strip() if xff else request.META.get('REMOTE_ADDR', '')
-
-        import json
-        changes_json = None
-        if changes:
-            try:
-                changes_json = json.dumps(changes, ensure_ascii=False, default=str)
-            except (TypeError, ValueError):
-                changes_json = str(changes)
-
+        user, username, ip = cls._request_meta(request)
         return cls.objects.create(
             user=user,
             username=username,
@@ -841,7 +848,34 @@ class OperationLog(models.Model):
             table_name=table_name,
             record_id=record_id,
             record_desc=record_desc,
-            changes=changes_json,
+            changes=cls._dump_changes(changes),
             ip_address=ip,
         )
+
+    @classmethod
+    def log_many(cls, request, action, table_name, items):
+        """批量记录操作日志（单次 INSERT）
+
+        用于 Excel 导入等一次性产生大量记录的场景，避免逐条写入拖慢响应。
+
+        :param items: 可迭代的 (record_id, record_desc, changes) 元组
+        :return: 实际写入条数
+        """
+        user, username, ip = cls._request_meta(request)
+        objs = [
+            cls(
+                user=user,
+                username=username,
+                action=action,
+                table_name=table_name,
+                record_id=record_id,
+                record_desc=record_desc,
+                changes=cls._dump_changes(changes),
+                ip_address=ip,
+            )
+            for record_id, record_desc, changes in items
+        ]
+        if objs:
+            cls.objects.bulk_create(objs)
+        return len(objs)
 

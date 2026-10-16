@@ -19,7 +19,18 @@ from .models import (
     BikeContract,
     CarSettlement,
     BikeSettlement,
+    OperationLog,
 )
+from .permissions import user_has_perm
+
+
+# 数据类型 → 操作日志的表名（与 OperationLog.TABLE_CHOICES 保持一致）
+LOG_TABLE_NAMES = {
+    'car-contracts': 'car_contracts',
+    'bike-contracts': 'bike_contracts',
+    'car-settlements': 'car_settlements',
+    'bike-settlements': 'bike_settlements',
+}
 
 
 # ============================================================
@@ -143,6 +154,37 @@ def _parse_value(value, field_name):
     return str(value).strip()
 
 
+def _is_empty_row(row):
+    """判断整行是否为空
+
+    不能直接用 any(row)：设备数量 0、是否已付 False 这类值都是有效数据，
+    用 any() 会把它们误判为空行整行跳过。
+    """
+    for value in row:
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        return False
+    return True
+
+
+def _is_missing(value):
+    """判断必填字段是否缺失
+
+    只有 None 与空白字符串算缺失。注意金额 0、是否已付 False 都是有效值，
+    用 `not value` 会把它们一并判成缺失，导致「金额为 0」的行无法导入。
+    """
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _record_desc(obj, data_type):
+    """生成可读的记录描述，与各 ViewSet 的 LOG_DESC_FIELDS 保持一致"""
+    if data_type.endswith('contracts'):
+        return f'{getattr(obj, "contract_code", "") or ""} - {getattr(obj, "project_name", "") or ""}'
+    return f'{getattr(obj, "project_name", "") or ""} - {getattr(obj, "fee_type", "") or ""}'
+
+
 # ============================================================
 # 模板下载
 # ============================================================
@@ -247,8 +289,7 @@ class ImportView(APIView):
 
         # 检查权限
         user = request.user
-        profile = getattr(user, 'profile', None)
-        if not (user.is_superuser or getattr(profile, 'can_import', True)):
+        if not user_has_perm(user, 'can_import'):
             return Response({'error': '没有导入权限'}, status=status.HTTP_403_FORBIDDEN)
 
         file_obj = request.FILES.get('file')
@@ -266,12 +307,14 @@ class ImportView(APIView):
             return Response({'error': '文件中没有数据'}, status=status.HTTP_400_BAD_REQUEST)
 
         field_names = [f[0] for f in fields]
+        required_fields = [f for f in fields if f[2]]
         created_count = 0
         errors = []
+        log_items = []  # (record_id, record_desc, changes)，用于批量补写操作日志
 
         for row_idx, row in enumerate(rows, start=3):
-            # 跳过空行
-            if not any(row):
+            # 跳过真正的空行（注意别把「全 0 / False」这类有效数据行判成空行）
+            if _is_empty_row(row):
                 continue
 
             try:
@@ -280,11 +323,10 @@ class ImportView(APIView):
                     if i < len(row):
                         data[field_name] = _parse_value(row[i], field_name)
 
-                # 必填校验
-                required_fields = [f[0] for f in fields if f[2]]
-                missing = [f for f in required_fields if not data.get(f)]
+                # 必填校验（0 / False 属于有效值，不能被判成缺失）
+                missing = [f[0] for f in required_fields if _is_missing(data.get(f[0]))]
                 if missing:
-                    missing_labels = [f[1] for f in fields if f[0] in missing]
+                    missing_labels = [f[1] for f in required_fields if f[0] in missing]
                     errors.append(f'第{row_idx}行：缺少必填字段 {", ".join(missing_labels)}')
                     continue
 
@@ -292,11 +334,23 @@ class ImportView(APIView):
                 if data_type in ('car-settlements', 'bike-settlements'):
                     data['created_by_id'] = user.id
 
-                model_class.objects.create(**data)
+                obj = model_class.objects.create(**data)
                 created_count += 1
+                log_items.append((obj.id, _record_desc(obj, data_type), None))
 
             except Exception as e:
                 errors.append(f'第{row_idx}行：{str(e)}')
+
+        # 批量补写操作日志，保持「全表增删改自动审计」的一致性
+        if log_items:
+            try:
+                OperationLog.log_many(
+                    request, 'create',
+                    LOG_TABLE_NAMES.get(data_type, data_type),
+                    log_items,
+                )
+            except Exception:
+                pass
 
         return Response({
             'message': f'导入完成，成功 {created_count} 条，失败 {len(errors)} 条',
@@ -321,9 +375,7 @@ class ExportView(APIView):
             return Response({'error': '类型错误'}, status=status.HTTP_400_BAD_REQUEST)
 
         # 检查权限
-        user = request.user
-        profile = getattr(user, 'profile', None)
-        if not (user.is_superuser or getattr(profile, 'can_export', True)):
+        if not user_has_perm(request.user, 'can_export'):
             return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
 
         # 构造查询（支持简单筛选）
