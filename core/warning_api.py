@@ -28,11 +28,11 @@ class ContractExpiryWarningView(APIView):
         today = timezone.now().date()
         end_date = today + timedelta(days=days)
 
-        # 汽车合同 — 只查进行中/运营中/无限期之外的有效合同
-        car_qs = CarContract.objects.filter(
+        # 汽车合同 — 只看运营中的合同
+        car_qs = CarContract.objects.select_related('project').filter(
             end_date__gte=today,
             end_date__lte=end_date,
-            status__in=['进行中', '运营中'],
+            status='运营中',
         ).order_by('end_date')
 
         car_list = []
@@ -53,10 +53,10 @@ class ContractExpiryWarningView(APIView):
             })
 
         # 单车合同
-        bike_qs = BikeContract.objects.filter(
+        bike_qs = BikeContract.objects.select_related('project').filter(
             end_date__gte=today,
             end_date__lte=end_date,
-            status__in=['进行中', '运营中'],
+            status='运营中',
         ).order_by('end_date')
 
         bike_list = []

@@ -16,6 +16,8 @@ import os
 import uuid
 
 from .models import (
+    CarProject,
+    BikeProject,
     CarContract,
     BikeContract,
     CarSettlement,
@@ -29,6 +31,8 @@ from .models import (
     OperationLog,
 )
 from .serializers import (
+    CarProjectSerializer,
+    BikeProjectSerializer,
     CarContractSerializer,
     BikeContractSerializer,
     CarSettlementSerializer,
@@ -44,10 +48,6 @@ from .serializers import (
 )
 from .permissions import HasModelPermission, user_has_perm
 
-
-# ============================================================
-# 合同 ViewSet 基类
-# ============================================================
 
 class OperationLogMixin:
     """自动记录操作日志的 Mixin，覆盖 create/update/destroy/upload_file/download_file"""
@@ -196,14 +196,91 @@ class OperationLogMixin:
         )
         response['Content-Disposition'] = f"attachment; filename*=UTF-8''{encoded}"
         return response
+# ============================================================
+# 项目（小区）ViewSet 基类
+# ============================================================
+
+class BaseProjectViewSet(OperationLogMixin, viewsets.ModelViewSet):
+    """项目主数据通用 ViewSet
+
+    合同、结算、投入均以 project_id 关联本表，删除前需确认无业务引用。
+    """
+
+    permission_classes = [IsAuthenticated, HasModelPermission]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['status', 'city', 'cooperation_mode', 'is_active']
+    search_fields = ['project_id', 'project_name', 'address', 'platform_tag']
+    ordering_fields = ['built_at', 'end_at', 'created_at', 'project_name']
+    LOG_DESC_FIELDS = ['project_id', 'project_name']
+
+    EXPORT_COLUMNS = [
+        ('project_id', '小区ID'),
+        ('project_name', '小区名称'),
+        ('platform_tag', '标识'),
+        ('cooperation_mode', '合作模式'),
+        ('province', '省份'),
+        ('city', '城市'),
+        ('district', '区县'),
+        ('address', '详细地址'),
+        ('status', '状态'),
+        ('built_at', '建站时间'),
+        ('end_at', '撤场时间'),
+        ('is_active', '启用'),
+        ('remark', '备注'),
+    ]
+    EXPORT_FILENAME = '项目导出'
+
+    def perform_destroy(self, instance):
+        """被合同/结算/投入引用时拒绝删除，避免业务数据悬空"""
+        from django.db.models.deletion import ProtectedError
+        from rest_framework.exceptions import ValidationError
+        try:
+            super().perform_destroy(instance)
+        except ProtectedError:
+            raise ValidationError({'error': '该项目已被合同、结算或投入记录引用，不能删除'})
+
+    @action(detail=False, methods=['get'], url_path='options')
+    def options(self, request):
+        """轻量下拉选项：只返回 id、名称与地区，供合同/结算/投入表单选择"""
+        queryset = self.get_queryset().filter(is_active=True).values(
+            'project_id', 'project_name', 'province', 'city', 'district', 'address', 'status',
+        )
+        keyword = request.query_params.get('search')
+        if keyword:
+            queryset = queryset.filter(project_name__icontains=keyword)
+        return Response(list(queryset[:500]))
+
+
+class CarProjectViewSet(BaseProjectViewSet):
+    """汽车项目 API"""
+    queryset = CarProject.objects.all()
+    serializer_class = CarProjectSerializer
+    LOG_TABLE_NAME = 'car_projects'
+    VIEW_PERM = 'can_view_car_projects'
+    EDIT_PERM = 'can_edit_car_projects'
+
+
+class BikeProjectViewSet(BaseProjectViewSet):
+    """单车项目 API"""
+    queryset = BikeProject.objects.all()
+    serializer_class = BikeProjectSerializer
+    LOG_TABLE_NAME = 'bike_projects'
+    VIEW_PERM = 'can_view_bike_projects'
+    EDIT_PERM = 'can_edit_bike_projects'
+
+
+# ============================================================
+# 合同 ViewSet 基类
+# ============================================================
+
 
 
 class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """合同管理通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['status', 'contract_type', 'province', 'city', 'deposit_status', 'department']
-    search_fields = ['contract_code', 'contract_name', 'project_name', 'party_b', 'salesman', 'project_owner', 'department']
+    filterset_fields = ['status', 'contract_type', 'deposit_status', 'department', 'project']
+    search_fields = ['contract_code', 'contract_name', 'project__project_name', 'project__project_id', 'party_b', 'salesman', 'project_owner', 'department']
     ordering_fields = ['sign_date', 'end_date', 'created_at', 'device_count']
     LOG_DESC_FIELDS = ['contract_code', 'project_name']
 
@@ -328,8 +405,8 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
         return response
 
     @staticmethod
-    def _parse_project_names(raw):
-        """把 project_names 统一解析为列表
+    def _parse_project_ids(raw):
+        """把 project_ids 统一解析为列表
 
         multipart 下前端用 JSON.stringify 提交，这里兼容 JSON 字符串、
         单值字符串、原生列表三种形态。
@@ -372,19 +449,19 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
             parser_classes=[MultiPartParser, FormParser])
     def batch_create(self, request):
         """
-        批量新增合同 — 一份合同信息 + 多个小区名称
-        自动生成多条记录，每条的小区不同，其他字段相同
+        批量新增合同 — 一份合同信息 + 多个项目
+        自动生成多条记录，每条关联的项目不同，其他字段相同
         支持同时上传合同文件，所有记录共享同一份文件
         """
-        # project_names 在 multipart 下是 JSON 字符串，先统一还原为列表
-        project_names = self._parse_project_names(request.data.get('project_names'))
-        if not project_names:
-            return Response({'error': '请至少提供一个小区名称'},
+        # project_ids 在 multipart 下是 JSON 字符串，先统一还原为列表
+        project_ids = self._parse_project_ids(request.data.get('project_ids'))
+        if not project_ids:
+            return Response({'error': '请至少选择一个项目'},
                             status=status.HTTP_400_BAD_REQUEST)
 
         model_class = self.get_queryset().model
 
-        # 收集合同字段（排除文件与 project_names），跳过空值
+        # 收集合同字段（排除文件与 project_ids），跳过空值
         raw_data = {}
         for k, v in request.data.items():
             if k == 'file':
@@ -392,7 +469,7 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
             if v in ('', 'null', None):
                 continue
             raw_data[k] = v
-        raw_data['project_names'] = project_names
+        raw_data['project_ids'] = project_ids
 
         # 交给序列化器统一校验，未知字段直接拒绝（避免静默丢弃）
         serializer = ContractBatchCreateSerializer(data=raw_data)
@@ -404,7 +481,20 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
             )
         serializer.is_valid(raise_exception=True)
         contract_data = dict(serializer.validated_data)
-        contract_data.pop('project_names', None)
+        project_ids = contract_data.pop('project_ids')
+
+        # 强制从项目表选择：任一小区ID未登记则整批拒绝
+        project_model = model_class._meta.get_field('project').related_model
+        existing_ids = set(
+            project_model.objects.filter(project_id__in=project_ids)
+            .values_list('project_id', flat=True)
+        )
+        missing = [pid for pid in project_ids if pid not in existing_ids]
+        if missing:
+            return Response(
+                {'error': f'以下项目不存在，请先在项目表中创建：{"、".join(missing)}'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         # 处理文件上传（先落盘，事务失败时回收，避免留下孤儿文件）
         uploaded_file = request.FILES.get('file')
@@ -440,9 +530,9 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
             with transaction.atomic():
                 created = [
                     model_class.objects.create(
-                        project_name=project_name, **contract_data, **file_info,
+                        project_id=project_id, **contract_data, **file_info,
                     )
-                    for project_name in project_names
+                    for project_id in project_ids
                 ]
         except Exception as exc:
             if abs_path and os.path.exists(abs_path):
@@ -737,8 +827,8 @@ class BaseSettlementViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """结算管理通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['fee_type', 'is_paid', 'project_name', 'contract_id']
-    search_fields = ['project_name', 'remark']
+    filterset_fields = ['fee_type', 'is_paid', 'contract_id', 'project']
+    search_fields = ['project__project_name', 'project__project_id', 'remark']
     ordering_fields = ['period_start', 'period_end', 'amount', 'created_at']
     LOG_DESC_FIELDS = ['project_name', 'fee_type']
 
@@ -801,8 +891,8 @@ class BaseProjectInvestmentViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """项目投入通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['investment_type', 'project_name']
-    search_fields = ['project_name', 'remark', 'payment_reference']
+    filterset_fields = ['investment_type', 'project']
+    search_fields = ['project__project_name', 'project__project_id', 'remark', 'payment_reference']
     ordering_fields = ['investment_date', 'paid_date', 'amount', 'created_at']
     LOG_DESC_FIELDS = ['project_name', 'investment_type']
 
@@ -1140,19 +1230,19 @@ class DashboardViewSet(viewsets.ViewSet):
         # —— 汽车合同统计 ——
         car_total = CarContract.objects.values('contract_code').distinct().count()
         car_active = CarContract.objects.filter(
-            status__in=['进行中', '运营中']
+            status='运营中'
         ).values('contract_code').distinct().count()
         car_devices = CarContract.objects.filter(
-            status__in=['进行中', '运营中']
+            status='运营中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
 
         # —— 单车合同统计 ——
         bike_total = BikeContract.objects.values('contract_code').distinct().count()
         bike_active = BikeContract.objects.filter(
-            status__in=['进行中', '运营中']
+            status='运营中'
         ).values('contract_code').distinct().count()
         bike_devices = BikeContract.objects.filter(
-            status__in=['进行中', '运营中']
+            status='运营中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
 
         # —— 汽车结算统计 ——

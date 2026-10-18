@@ -1,6 +1,8 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .api_views import (
+    CarProjectViewSet,
+    BikeProjectViewSet,
     CarContractViewSet,
     BikeContractViewSet,
     CarSettlementViewSet,
@@ -26,6 +28,10 @@ from .password_reset_api import (
 )
 
 router = DefaultRouter()
+
+# 项目管理
+router.register(r'car-projects', CarProjectViewSet, basename='car-project')
+router.register(r'bike-projects', BikeProjectViewSet, basename='bike-project')
 
 # 合同管理
 router.register(r'car-contracts', CarContractViewSet, basename='car-contract')

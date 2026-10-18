@@ -45,6 +45,97 @@ class BusinessPartner(models.Model):
 
 
 # ============================================================
+# 项目（小区）主数据抽象基类
+# ============================================================
+
+class BaseProject(models.Model):
+    """项目（小区）主数据抽象基类 — 汽车、单车各一张表
+
+    合同、结算、项目投入均以 project_id 关联本表，小区名称与省市区地址
+    统一在此维护，业务表不再冗余存储，避免多表录入不一致。
+
+    两条业务线在平台上各自建站、独立发号，project_id 属于两套独立号段：
+    不同表之间的 project_id 数值相同不代表同一小区，也无需跨表关联。
+    """
+
+    STATUS_CHOICES = [
+        ('运营中', '运营中'),
+        ('已撤场', '已撤场'),
+    ]
+
+    # 平台信息
+    project_id = models.CharField(
+        '小区ID', max_length=50, unique=True, null=True, blank=True,
+        help_text='平台建站生成的小区ID，纯数字；未接入平台的临时项目留空',
+    )
+    project_name = models.CharField('小区名称', max_length=100)
+
+    # 自定义标记
+    platform_tag = models.CharField(
+        '标识', max_length=50, blank=True, null=True,
+        help_text='平台标识，允许重复；未填写表示未设置',
+    )
+    cooperation_mode = models.CharField(
+        '合作模式', max_length=30, blank=True, null=True,
+        help_text='自行标记的合作方式；未填写表示未设置',
+    )
+
+    # 地址
+    province = models.CharField('省份', max_length=30, blank=True, null=True)
+    city = models.CharField('城市', max_length=30, blank=True, null=True)
+    district = models.CharField('区县', max_length=30, blank=True, null=True)
+    address = models.CharField('详细地址', max_length=200, blank=True, null=True)
+
+    # 生命周期
+    status = models.CharField(
+        '状态', max_length=20, choices=STATUS_CHOICES, default='运营中'
+    )
+    built_at = models.DateTimeField(
+        '建站时间', blank=True, null=True,
+        help_text='与平台系统建站时间保持一致，格式 2023-12-09 09:38:47',
+    )
+    end_at = models.DateTimeField('撤场时间', blank=True, null=True)
+
+    # 系统
+    is_active = models.BooleanField('启用', default=True)
+    remark = models.TextField('备注', blank=True, null=True)
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        abstract = True
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['project_id']),
+            models.Index(fields=['project_name']),
+            models.Index(fields=['status']),
+            models.Index(fields=['city']),
+            models.Index(fields=['is_active']),
+        ]
+
+    def __str__(self):
+        return self.project_name
+
+
+class CarProject(BaseProject):
+    """汽车充电桩项目（小区）表"""
+
+    class Meta(BaseProject.Meta):
+        db_table = 'car_projects'
+        verbose_name = '汽车项目'
+        verbose_name_plural = '汽车项目'
+
+
+class BikeProject(BaseProject):
+    """单车/电单车充电桩项目（小区）表"""
+
+    class Meta(BaseProject.Meta):
+        db_table = 'bike_projects'
+        verbose_name = '单车项目'
+        verbose_name_plural = '单车项目'
+
+
+# ============================================================
 # 合同表抽象基类
 # ============================================================
 
@@ -62,13 +153,8 @@ class BaseContract(models.Model):
     ]
 
     STATUS_CHOICES = [
-        ('待签约', '待签约'),
-        ('进行中', '进行中'),
         ('运营中', '运营中'),
-        ('已结束', '已结束'),
-        ('已终止', '已终止'),
         ('已撤场', '已撤场'),
-        ('无限期', '无限期'),
     ]
 
     SHARE_MODE_CHOICES = [
@@ -89,13 +175,7 @@ class BaseContract(models.Model):
         ('已退还', '已退还'),
     ]
 
-    # 基础信息
-    project_id = models.CharField('小区ID', max_length=50, blank=True, null=True)
-    project_name = models.CharField('小区名称', max_length=100)
-    province = models.CharField('省份', max_length=30, blank=True, null=True)
-    city = models.CharField('城市', max_length=30, blank=True, null=True)
-    district = models.CharField('区县', max_length=30, blank=True, null=True)
-    address = models.CharField('详细地址', max_length=200, blank=True, null=True)
+    # 基础信息（小区名称、省市区、地址统一由项目表维护）
     device_count = models.IntegerField('设备数量', default=0)
     wechat_public = models.CharField('所属公众号', max_length=50, blank=True, null=True)
 
@@ -111,7 +191,7 @@ class BaseContract(models.Model):
         '合同类型', max_length=30, choices=CONTRACT_TYPE_CHOICES, default='项目合同'
     )
     status = models.CharField(
-        '状态', max_length=20, choices=STATUS_CHOICES, default='待签约'
+        '状态', max_length=20, choices=STATUS_CHOICES, default='运营中'
     )
 
     # 日期相关
@@ -172,13 +252,15 @@ class BaseContract(models.Model):
         abstract = True
         ordering = ['-created_at']
         indexes = [
-            models.Index(fields=['project_name']),
             models.Index(fields=['contract_code']),
             models.Index(fields=['status']),
-            models.Index(fields=['city']),
             models.Index(fields=['end_date']),
-            models.Index(fields=['project_id']),
         ]
+
+    @property
+    def project_name(self):
+        """项目名称（只读，来源于项目表，供日志描述与导出复用）"""
+        return self.project.project_name if self.project_id else ''
 
     def __str__(self):
         return f'{self.contract_code} - {self.project_name}'
@@ -186,33 +268,49 @@ class BaseContract(models.Model):
 
 class CarContract(BaseContract):
     """汽车充电桩合同表"""
+
+    project = models.ForeignKey(
+        CarProject,
+        to_field='project_id',
+        on_delete=models.PROTECT,
+        db_constraint=False,
+        related_name='contracts',
+        verbose_name='项目',
+        help_text='关联汽车项目表，小区名称与地址统一取自项目表',
+    )
+
     class Meta:
         db_table = 'car_contracts'
         verbose_name = '汽车合同'
         verbose_name_plural = '汽车合同'
         indexes = [
-            models.Index(fields=['project_name']),
             models.Index(fields=['contract_code']),
             models.Index(fields=['status']),
-            models.Index(fields=['city']),
             models.Index(fields=['end_date']),
-            models.Index(fields=['project_id']),
         ]
 
 
 class BikeContract(BaseContract):
     """单车/电单车充电桩合同表"""
+
+    project = models.ForeignKey(
+        BikeProject,
+        to_field='project_id',
+        on_delete=models.PROTECT,
+        db_constraint=False,
+        related_name='contracts',
+        verbose_name='项目',
+        help_text='关联单车项目表，小区名称与地址统一取自项目表',
+    )
+
     class Meta:
         db_table = 'bike_contracts'
         verbose_name = '单车合同'
         verbose_name_plural = '单车合同'
         indexes = [
-            models.Index(fields=['project_name']),
             models.Index(fields=['contract_code']),
             models.Index(fields=['status']),
-            models.Index(fields=['city']),
             models.Index(fields=['end_date']),
-            models.Index(fields=['project_id']),
         ]
 
 
@@ -233,9 +331,6 @@ class BaseSettlement(models.Model):
     ]
 
     contract_id = models.IntegerField('关联合同ID', blank=True, null=True)
-    project_id = models.CharField('小区ID', max_length=50, blank=True, null=True,
-                                  help_text='公司平台建站生成的小区ID，纯数字，结算时必填')
-    project_name = models.CharField('小区名称', max_length=100)
     period_start = models.DateField('结算开始日期')
     period_end = models.DateField('结算结束日期')
     fee_type = models.CharField('费用类型', max_length=30, choices=FEE_TYPE_CHOICES)
@@ -324,10 +419,7 @@ class BaseSettlement(models.Model):
         abstract = True
         ordering = ['-period_end', '-created_at']
         indexes = [
-            models.Index(fields=['project_id']),
-            models.Index(fields=['project_name']),
             models.Index(fields=['fee_type']),
-            models.Index(fields=['project_name', 'fee_type']),
             models.Index(fields=['period_start']),
             models.Index(fields=['is_paid']),
             models.Index(fields=['contract_id']),
@@ -335,21 +427,32 @@ class BaseSettlement(models.Model):
             models.Index(fields=['payer_partner']),
         ]
 
+    @property
+    def project_name(self):
+        return self.project.project_name if self.project_id else ''
+
     def __str__(self):
         return f'{self.project_name} - {self.fee_type} - {self.amount}'
 
 
 class CarSettlement(BaseSettlement):
     """汽车合同结算表"""
+
+    project = models.ForeignKey(
+        CarProject,
+        to_field='project_id',
+        on_delete=models.PROTECT,
+        db_constraint=False,
+        related_name='settlements',
+        verbose_name='项目',
+    )
+
     class Meta:
         db_table = 'car_settlements'
         verbose_name = '汽车结算'
         verbose_name_plural = '汽车结算'
         indexes = [
-            models.Index(fields=['project_id']),
-            models.Index(fields=['project_name']),
             models.Index(fields=['fee_type']),
-            models.Index(fields=['project_name', 'fee_type']),
             models.Index(fields=['period_start']),
             models.Index(fields=['is_paid']),
             models.Index(fields=['contract_id']),
@@ -360,15 +463,22 @@ class CarSettlement(BaseSettlement):
 
 class BikeSettlement(BaseSettlement):
     """单车合同结算表"""
+
+    project = models.ForeignKey(
+        BikeProject,
+        to_field='project_id',
+        on_delete=models.PROTECT,
+        db_constraint=False,
+        related_name='settlements',
+        verbose_name='项目',
+    )
+
     class Meta:
         db_table = 'bike_settlements'
         verbose_name = '单车结算'
         verbose_name_plural = '单车结算'
         indexes = [
-            models.Index(fields=['project_id']),
-            models.Index(fields=['project_name']),
             models.Index(fields=['fee_type']),
-            models.Index(fields=['project_name', 'fee_type']),
             models.Index(fields=['period_start']),
             models.Index(fields=['is_paid']),
             models.Index(fields=['contract_id']),
@@ -398,10 +508,7 @@ class BaseProjectInvestment(models.Model):
         ('其他', '其他'),
     ]
 
-    # 项目信息
-    project_id = models.CharField('小区ID', max_length=50, blank=True, null=True,
-                                  help_text='公司平台建站生成的小区ID，纯数字')
-    project_name = models.CharField('小区名称', max_length=100)
+    # 项目信息（小区名称由项目表带出）
     investment_type = models.CharField('投入类型', max_length=30, choices=INVESTMENT_TYPE_CHOICES)
 
     # 金额
@@ -471,13 +578,15 @@ class BaseProjectInvestment(models.Model):
         abstract = True
         ordering = ['-investment_date', '-created_at']
         indexes = [
-            models.Index(fields=['project_id']),
-            models.Index(fields=['project_name']),
             models.Index(fields=['investment_type']),
             models.Index(fields=['payee_partner']),
             models.Index(fields=['payer_partner']),
             models.Index(fields=['contract_id']),
         ]
+
+    @property
+    def project_name(self):
+        return self.project.project_name if self.project_id else ''
 
     def __str__(self):
         return f'{self.project_name} - {self.investment_type} - {self.amount}'
@@ -485,13 +594,21 @@ class BaseProjectInvestment(models.Model):
 
 class CarProjectInvestment(BaseProjectInvestment):
     """汽车充电桩项目投入表"""
+
+    project = models.ForeignKey(
+        CarProject,
+        to_field='project_id',
+        on_delete=models.PROTECT,
+        db_constraint=False,
+        related_name='investments',
+        verbose_name='项目',
+    )
+
     class Meta:
         db_table = 'car_project_investments'
         verbose_name = '汽车项目投入'
         verbose_name_plural = '汽车项目投入'
         indexes = [
-            models.Index(fields=['project_id']),
-            models.Index(fields=['project_name']),
             models.Index(fields=['investment_type']),
             models.Index(fields=['payee_partner']),
             models.Index(fields=['payer_partner']),
@@ -501,13 +618,21 @@ class CarProjectInvestment(BaseProjectInvestment):
 
 class BikeProjectInvestment(BaseProjectInvestment):
     """单车/电单车充电桩项目投入表"""
+
+    project = models.ForeignKey(
+        BikeProject,
+        to_field='project_id',
+        on_delete=models.PROTECT,
+        db_constraint=False,
+        related_name='investments',
+        verbose_name='项目',
+    )
+
     class Meta:
         db_table = 'bike_project_investments'
         verbose_name = '单车项目投入'
         verbose_name_plural = '单车项目投入'
         indexes = [
-            models.Index(fields=['project_id']),
-            models.Index(fields=['project_name']),
             models.Index(fields=['investment_type']),
             models.Index(fields=['payee_partner']),
             models.Index(fields=['payer_partner']),
@@ -653,6 +778,10 @@ class UserProfile(models.Model):
     can_edit_business_partners = models.BooleanField('编辑往来单位', default=True)
     can_view_investments = models.BooleanField('查看项目投入', default=True)
     can_edit_investments = models.BooleanField('编辑项目投入', default=True)
+    can_view_car_projects = models.BooleanField('查看汽车项目', default=True)
+    can_edit_car_projects = models.BooleanField('编辑汽车项目', default=True)
+    can_view_bike_projects = models.BooleanField('查看单车项目', default=True)
+    can_edit_bike_projects = models.BooleanField('编辑单车项目', default=True)
     can_import = models.BooleanField('批量导入', default=True)
     can_export = models.BooleanField('导出Excel', default=True)
     can_manage_users = models.BooleanField('用户管理', default=False)
@@ -690,6 +819,10 @@ class UserProfile(models.Model):
             'can_edit_business_partners': self.can_edit_business_partners,
             'can_view_investments': self.can_view_investments,
             'can_edit_investments': self.can_edit_investments,
+            'can_view_car_projects': self.can_view_car_projects,
+            'can_edit_car_projects': self.can_edit_car_projects,
+            'can_view_bike_projects': self.can_view_bike_projects,
+            'can_edit_bike_projects': self.can_edit_bike_projects,
             'can_import': self.can_import,
             'can_export': self.can_export,
             'can_manage_users': self.can_manage_users,
@@ -770,6 +903,8 @@ class OperationLog(models.Model):
     ]
 
     TABLE_CHOICES = [
+        ('car_projects', '汽车项目'),
+        ('bike_projects', '单车项目'),
         ('car_contracts', '汽车合同'),
         ('bike_contracts', '单车合同'),
         ('car_settlements', '汽车结算'),

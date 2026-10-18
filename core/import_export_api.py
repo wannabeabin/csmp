@@ -3,6 +3,7 @@
 支持：合同/结算的 Excel 模板下载、批量导入、按筛选条件导出
 """
 import io
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from django.db import models
 from django.http import HttpResponse
@@ -15,6 +16,8 @@ from openpyxl import Workbook, load_workbook
 from urllib.parse import quote
 
 from .models import (
+    CarProject,
+    BikeProject,
     CarContract,
     BikeContract,
     CarSettlement,
@@ -26,6 +29,8 @@ from .permissions import user_has_perm
 
 # 数据类型 → 操作日志的表名（与 OperationLog.TABLE_CHOICES 保持一致）
 LOG_TABLE_NAMES = {
+    'car-projects': 'car_projects',
+    'bike-projects': 'bike_projects',
     'car-contracts': 'car_contracts',
     'bike-contracts': 'bike_contracts',
     'car-settlements': 'car_settlements',
@@ -37,13 +42,23 @@ LOG_TABLE_NAMES = {
 # 字段定义（用于模板生成、导入解析、导出）
 # ============================================================
 
-CONTRACT_FIELDS = [
-    ('project_id', '小区ID', False),
+PROJECT_FIELDS = [
+    ('project_id', '小区ID', True),
     ('project_name', '小区名称', True),
+    ('platform_tag', '标识', False),
+    ('cooperation_mode', '合作模式', False),
     ('province', '省份', False),
     ('city', '城市', False),
     ('district', '区县', False),
     ('address', '详细地址', False),
+    ('status', '状态', False),
+    ('built_at', '建站时间', False),
+    ('end_at', '撤场时间', False),
+    ('remark', '备注', False),
+]
+
+CONTRACT_FIELDS = [
+    ('project_id', '小区ID', True),
     ('device_count', '设备数量', False),
     ('wechat_public', '所属公众号', False),
     ('party_a', '甲方', False),
@@ -73,8 +88,7 @@ CONTRACT_FIELDS = [
 ]
 
 SETTLEMENT_FIELDS = [
-    ('project_id', '小区ID', False),
-    ('project_name', '小区名称', True),
+    ('project_id', '小区ID', True),
     ('contract_id', '关联合同ID', False),
     ('period_start', '结算开始日期', True),
     ('period_end', '结算结束日期', True),
@@ -89,6 +103,8 @@ SETTLEMENT_FIELDS = [
 def _get_model_by_type(data_type):
     """根据类型获取 Model"""
     mapping = {
+        'car-projects': CarProject,
+        'bike-projects': BikeProject,
         'car-contracts': CarContract,
         'bike-contracts': BikeContract,
         'car-settlements': CarSettlement,
@@ -99,9 +115,11 @@ def _get_model_by_type(data_type):
 
 def _get_fields_by_type(data_type):
     """根据类型获取字段定义"""
+    if data_type in ('car-projects', 'bike-projects'):
+        return PROJECT_FIELDS
     if data_type in ('car-contracts', 'bike-contracts'):
         return CONTRACT_FIELDS
-    elif data_type in ('car-settlements', 'bike-settlements'):
+    if data_type in ('car-settlements', 'bike-settlements'):
         return SETTLEMENT_FIELDS
     return []
 
@@ -109,6 +127,29 @@ def _get_fields_by_type(data_type):
 def _parse_value(value, field_name):
     """根据字段名做类型转换"""
     is_empty = value is None or value == ''
+
+    # 日期时间字段（平台格式 2023-12-09 09:38:47，按当前时区补 aware）
+    if field_name in ('built_at', 'end_at'):
+        if is_empty:
+            return None
+        if isinstance(value, datetime):
+            dt = value
+        elif hasattr(value, 'year'):
+            dt = datetime(value.year, value.month, value.day)
+        else:
+            text = str(value).strip().replace('/', '-')
+            dt = None
+            for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
+                try:
+                    dt = datetime.strptime(text, fmt)
+                    break
+                except ValueError:
+                    continue
+            if dt is None:
+                raise ValueError(f'时间格式不正确：{value}')
+        if timezone.is_naive(dt):
+            dt = timezone.make_aware(dt, timezone.get_current_timezone())
+        return dt
 
     # 日期字段
     date_fields = [
@@ -180,6 +221,8 @@ def _is_missing(value):
 
 def _record_desc(obj, data_type):
     """生成可读的记录描述，与各 ViewSet 的 LOG_DESC_FIELDS 保持一致"""
+    if data_type.endswith('projects'):
+        return f'{getattr(obj, "project_id", "") or ""} - {getattr(obj, "project_name", "") or ""}'
     if data_type.endswith('contracts'):
         return f'{getattr(obj, "contract_code", "") or ""} - {getattr(obj, "project_name", "") or ""}'
     return f'{getattr(obj, "project_name", "") or ""} - {getattr(obj, "fee_type", "") or ""}'
@@ -211,12 +254,17 @@ class TemplateDownloadView(APIView):
         ws.append(required_row)
 
         # 示例行（第3行）
-        if data_type in ('car-contracts', 'bike-contracts'):
+        if data_type in ('car-projects', 'bike-projects'):
             sample = [
-                '', '示例小区', '云南省', '昆明市', '五华区',
-                '示例路1号', 10, '示例公众号',
+                '10001', '示例小区', '未设置', '未设置',
+                '云南省', '昆明市', '五华区', '示例路1号',
+                '运营中', '2023-12-09 09:38:47', '', '备注内容',
+            ]
+        elif data_type in ('car-contracts', 'bike-contracts'):
+            sample = [
+                '10001', 10, '示例公众号',
                 '我方公司', '对方公司', '',
-                'HT-2026-001', '示例合同', '项目合同', '进行中',
+                'HT-2026-001', '示例合同', '项目合同', '运营中',
                 '2026-01-01', '2026-01-01', '2028-12-31',
                 '1.2元/度', '500元/月', '0.3元/度', '按月结算',
                 '消费', '线上分成', '0.15',
@@ -225,7 +273,7 @@ class TemplateDownloadView(APIView):
             ]
         else:
             sample = [
-                '10001', '示例小区', 1,
+                '10001', '',
                 '2026-07-01', '2026-07-31',
                 '电费', 1200.50,
                 '否', '',
@@ -330,6 +378,31 @@ class ImportView(APIView):
                     errors.append(f'第{row_idx}行：缺少必填字段 {", ".join(missing_labels)}')
                     continue
 
+                # 「未设置」还原为 NULL，保持库内语义干净
+                for unset_field in ('platform_tag', 'cooperation_mode'):
+                    if data.get(unset_field) == '未设置':
+                        data[unset_field] = None
+
+                # 项目表：按小区ID幂等更新，便于反复导入平台导出的数据
+                if data_type in ('car-projects', 'bike-projects'):
+                    pid = data.pop('project_id', None)
+                    if pid:
+                        obj, _ = model_class.objects.update_or_create(
+                            project_id=pid, defaults=data,
+                        )
+                    else:
+                        obj = model_class.objects.create(**data)
+                    created_count += 1
+                    log_items.append((obj.id, _record_desc(obj, data_type), None))
+                    continue
+
+                # 业务表：小区ID必须已在项目表中登记，杜绝凭空造项目
+                pid = data.get('project_id')
+                project_model = model_class._meta.get_field('project').related_model
+                if not pid or not project_model.objects.filter(project_id=pid).exists():
+                    errors.append(f'第{row_idx}行：小区ID「{pid or ""}」未在项目表中登记')
+                    continue
+
                 # 结算记录自动记录录入人
                 if data_type in ('car-settlements', 'bike-settlements'):
                     data['created_by_id'] = user.id
@@ -380,11 +453,16 @@ class ExportView(APIView):
 
         # 构造查询（支持简单筛选）
         queryset = model_class.objects.all()
+        if data_type not in ('car-projects', 'bike-projects'):
+            queryset = queryset.select_related('project')
 
-        # 支持按 project_name 筛选
+        # 支持按项目名称筛选
         project_name = request.query_params.get('project_name')
         if project_name:
-            queryset = queryset.filter(project_name__icontains=project_name)
+            if data_type in ('car-projects', 'bike-projects'):
+                queryset = queryset.filter(project_name__icontains=project_name)
+            else:
+                queryset = queryset.filter(project__project_name__icontains=project_name)
 
         # 合同：按状态、类型筛选
         if data_type in ('car-contracts', 'bike-contracts'):
@@ -407,16 +485,22 @@ class ExportView(APIView):
         # 搜索
         search = request.query_params.get('search')
         if search:
-            if data_type in ('car-contracts', 'bike-contracts'):
+            if data_type in ('car-projects', 'bike-projects'):
                 queryset = queryset.filter(
                     models.Q(project_name__icontains=search)
+                    | models.Q(project_id__icontains=search)
+                    | models.Q(address__icontains=search)
+                )
+            elif data_type in ('car-contracts', 'bike-contracts'):
+                queryset = queryset.filter(
+                    models.Q(project__project_name__icontains=search)
                     | models.Q(contract_code__icontains=search)
                     | models.Q(contract_name__icontains=search)
                     | models.Q(party_b__icontains=search)
                 )
             else:
                 queryset = queryset.filter(
-                    models.Q(project_name__icontains=search)
+                    models.Q(project__project_name__icontains=search)
                     | models.Q(remark__icontains=search)
                 )
 
@@ -436,10 +520,15 @@ class ExportView(APIView):
             row = []
             for field_name, _, _ in fields:
                 val = getattr(obj, field_name, '')
-                if val is None:
+                if field_name in ('platform_tag', 'cooperation_mode') and not val:
+                    val = '未设置'
+                elif val is None:
                     val = ''
                 elif isinstance(val, bool):
                     val = '是' if val else '否'
+                elif isinstance(val, datetime):
+                    # openpyxl 不接受带时区的 datetime，统一转本地时区后去掉 tzinfo
+                    val = timezone.localtime(val).replace(tzinfo=None) if timezone.is_aware(val) else val
                 row.append(val)
             ws.append(row)
 
@@ -459,6 +548,8 @@ class ExportView(APIView):
         buffer.seek(0)
 
         type_names = {
+            'car-projects': '汽车项目',
+            'bike-projects': '单车项目',
             'car-contracts': '汽车合同',
             'bike-contracts': '单车合同',
             'car-settlements': '汽车结算',

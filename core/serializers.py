@@ -1,5 +1,7 @@
 from rest_framework import serializers
 from .models import (
+    CarProject,
+    BikeProject,
     CarContract,
     BikeContract,
     CarSettlement,
@@ -15,14 +17,90 @@ from .models import (
 
 
 # ============================================================
+# 项目（小区）Serializers
+# ============================================================
+
+class BaseProjectSerializer(serializers.ModelSerializer):
+    """项目主数据序列化器
+
+    「标识」「合作模式」在库中用 NULL 表示未设置，对外统一输出「未设置」，
+    提交「未设置」时还原为 NULL，保证数据库里不出现无意义的字符串。
+    """
+
+    UNSET_FIELDS = ('platform_tag', 'cooperation_mode')
+    UNSET_LABEL = '未设置'
+
+    class Meta:
+        abstract = True
+        fields = '__all__'
+        read_only_fields = ['created_at', 'updated_at']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        for field in self.UNSET_FIELDS:
+            if not data.get(field):
+                data[field] = self.UNSET_LABEL
+        return data
+
+    def to_internal_value(self, data):
+        data = data.copy()
+        for field in self.UNSET_FIELDS:
+            if isinstance(data.get(field), str) and data[field].strip() == self.UNSET_LABEL:
+                data[field] = None
+        return super().to_internal_value(data)
+
+    def validate_project_id(self, value):
+        """小区ID 全局唯一，空串统一转 NULL（否则第二条空值会撞唯一约束）"""
+        if value is None or not str(value).strip():
+            return None
+        value = str(value).strip()
+        queryset = self.Meta.model.objects.filter(project_id=value)
+        if self.instance is not None:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            raise serializers.ValidationError('该小区ID已存在')
+        return value
+
+
+class CarProjectSerializer(BaseProjectSerializer):
+    class Meta(BaseProjectSerializer.Meta):
+        model = CarProject
+
+
+class BikeProjectSerializer(BaseProjectSerializer):
+    class Meta(BaseProjectSerializer.Meta):
+        model = BikeProject
+
+
+# ============================================================
 # 合同 Serializers
 # ============================================================
 
 class BaseContractSerializer(serializers.ModelSerializer):
+    """合同序列化器
+
+    project_id 以平台小区ID字符串读写，指向项目表的外键；
+    小区名称与省市区地址不再落库，由关联项目表只读带出。
+    """
+
+    project_id = serializers.CharField(max_length=50, allow_blank=False, allow_null=False)
+    project_name = serializers.CharField(source='project.project_name', read_only=True)
+    province = serializers.CharField(source='project.province', read_only=True)
+    city = serializers.CharField(source='project.city', read_only=True)
+    district = serializers.CharField(source='project.district', read_only=True)
+    address = serializers.CharField(source='project.address', read_only=True)
+
     class Meta:
         abstract = True
-        fields = '__all__'
+        exclude = ['project']
         read_only_fields = ['created_at', 'updated_at', 'contract_file_path', 'contract_file_uploaded_at']
+
+    def validate_project_id(self, value):
+        """强制从项目表选择：未登记的小区ID一律拒绝"""
+        related_model = self.Meta.model._meta.get_field('project').related_model
+        if not related_model.objects.filter(project_id=value).exists():
+            raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
+        return value
 
 
 class CarContractSerializer(BaseContractSerializer):
@@ -36,18 +114,13 @@ class BikeContractSerializer(BaseContractSerializer):
 
 
 class ContractBatchCreateSerializer(serializers.Serializer):
-    """批量新增合同 — 一份合同 + 多个小区"""
-    project_names = serializers.ListField(
-        child=serializers.CharField(max_length=100),
-        help_text='小区名称列表',
+    """批量新增合同 — 一份合同 + 多个项目"""
+    project_ids = serializers.ListField(
+        child=serializers.CharField(max_length=50),
+        help_text='平台小区ID列表，必须在对应项目表中已存在',
     )
 
-    # 合同字段（与 BaseContract 一致，但不含 project_name）
-    project_id = serializers.CharField(max_length=50, required=False, allow_null=True)
-    province = serializers.CharField(max_length=30, required=False, allow_null=True)
-    city = serializers.CharField(max_length=30, required=False, allow_null=True)
-    district = serializers.CharField(max_length=30, required=False, allow_null=True)
-    address = serializers.CharField(max_length=200, required=False, allow_null=True)
+    # 合同字段（小区名称与省市区地址由项目表带出，不在此录入）
     device_count = serializers.IntegerField(required=False, default=0)
     wechat_public = serializers.CharField(max_length=50, required=False, allow_null=True)
 
@@ -58,7 +131,7 @@ class ContractBatchCreateSerializer(serializers.Serializer):
     contract_code = serializers.CharField(max_length=50)
     contract_name = serializers.CharField(max_length=200, required=False, allow_null=True)
     contract_type = serializers.CharField(max_length=30, required=False, default='项目合同')
-    status = serializers.CharField(max_length=20, required=False, default='待签约')
+    status = serializers.CharField(max_length=20, required=False, default='运营中')
 
     sign_date = serializers.DateField(required=False, allow_null=True)
     start_date = serializers.DateField(required=False, allow_null=True)
@@ -105,6 +178,8 @@ class ContractBatchUpdateSerializer(serializers.Serializer):
 # ============================================================
 
 class BaseSettlementSerializer(serializers.ModelSerializer):
+    project_id = serializers.CharField(max_length=50, allow_blank=False, allow_null=False)
+    project_name = serializers.CharField(source='project.project_name', read_only=True)
     created_by_name = serializers.SerializerMethodField()
     payee_partner_name = serializers.SerializerMethodField()
     payee_bank_name = serializers.SerializerMethodField()
@@ -115,8 +190,14 @@ class BaseSettlementSerializer(serializers.ModelSerializer):
 
     class Meta:
         abstract = True
-        fields = '__all__'
+        exclude = ['project']
         read_only_fields = ['created_at', 'updated_at', 'created_by']
+
+    def validate_project_id(self, value):
+        related_model = self.Meta.model._meta.get_field('project').related_model
+        if not related_model.objects.filter(project_id=value).exists():
+            raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
+        return value
 
     def get_created_by_name(self, obj):
         if obj.created_by:
@@ -172,6 +253,8 @@ class BikeSettlementSerializer(BaseSettlementSerializer):
 # ============================================================
 
 class BaseProjectInvestmentSerializer(serializers.ModelSerializer):
+    project_id = serializers.CharField(max_length=50, allow_blank=False, allow_null=False)
+    project_name = serializers.CharField(source='project.project_name', read_only=True)
     payee_partner_name = serializers.SerializerMethodField()
     payee_bank_name = serializers.SerializerMethodField()
     payee_bank_account = serializers.SerializerMethodField()
@@ -182,8 +265,14 @@ class BaseProjectInvestmentSerializer(serializers.ModelSerializer):
 
     class Meta:
         abstract = True
-        fields = '__all__'
+        exclude = ['project']
         read_only_fields = ['created_at', 'updated_at', 'created_by']
+
+    def validate_project_id(self, value):
+        related_model = self.Meta.model._meta.get_field('project').related_model
+        if not related_model.objects.filter(project_id=value).exists():
+            raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
+        return value
 
     def get_payee_partner_name(self, obj):
         if obj.payee_partner:

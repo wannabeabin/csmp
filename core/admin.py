@@ -21,22 +21,20 @@ from .models import (
 class BaseContractAdmin(admin.ModelAdmin):
     """合同管理通用 Admin"""
     list_display = [
-        'contract_code', 'project_name', 'contract_type', 'status',
+        'contract_code', 'project', 'contract_type', 'status',
         'department', 'project_owner', 'party_b',
         'sign_date', 'end_date', 'device_count',
         'contract_file_name',
     ]
-    list_filter = ['status', 'contract_type', 'province', 'city', 'deposit_status', 'department']
-    search_fields = ['contract_code', 'contract_name', 'project_name', 'party_b', 'salesman', 'project_owner', 'contract_file_name']
+    list_filter = ['status', 'contract_type', 'project__province', 'project__city', 'deposit_status', 'department']
+    search_fields = ['contract_code', 'contract_name', 'project__project_name', 'party_b', 'salesman', 'project_owner', 'contract_file_name']
     date_hierarchy = 'sign_date'
     readonly_fields = ['created_at', 'updated_at', 'contract_file_uploaded_at']
 
     fieldsets = [
         ('基础信息', {
             'fields': [
-                'project_id', 'project_name',
-                ('province', 'city', 'district'),
-                'address', 'device_count', 'wechat_public',
+                'project', 'device_count', 'wechat_public',
             ]
         }),
         ('签约主体', {
@@ -107,18 +105,18 @@ class BikeContractAdmin(BaseContractAdmin):
 class BaseSettlementAdmin(admin.ModelAdmin):
     """结算管理通用 Admin"""
     list_display = [
-        'project_id', 'project_name', 'fee_type', 'amount', 'payee_partner',
+        'project', 'fee_type', 'amount', 'payee_partner',
         'payer_partner', 'period_start', 'period_end', 'is_paid', 'paid_date',
     ]
     list_filter = ['fee_type', 'is_paid', 'period_start']
-    search_fields = ['project_id', 'project_name', 'remark', 'payment_reference']
+    search_fields = ['project__project_id', 'project__project_name', 'remark', 'payment_reference']
     date_hierarchy = 'period_end'
     readonly_fields = ['created_at', 'updated_at']
 
     fieldsets = [
         ('基本信息', {
             'fields': [
-                ('project_id', 'project_name'),
+                'project',
                 'contract_id',
                 ('period_start', 'period_end'),
             ]
@@ -185,20 +183,20 @@ class BikeSettlementAdmin(BaseSettlementAdmin):
 class BaseProjectInvestmentAdmin(admin.ModelAdmin):
     """项目投入通用 Admin"""
     list_display = [
-        'project_name', 'investment_type', 'amount',
+        'project', 'investment_type', 'amount',
         'payee_partner', 'payer_partner',
         'investment_date', 'paid_date',
         'contract_id',
     ]
     list_filter = ['investment_type', 'investment_date', 'paid_date']
-    search_fields = ['project_id', 'project_name', 'remark', 'payment_reference']
+    search_fields = ['project__project_id', 'project__project_name', 'remark', 'payment_reference']
     date_hierarchy = 'investment_date'
     readonly_fields = ['created_at', 'updated_at']
 
     fieldsets = [
         ('项目信息', {
             'fields': [
-                ('project_id', 'project_name'),
+                'project',
                 'investment_type',
             ]
         }),

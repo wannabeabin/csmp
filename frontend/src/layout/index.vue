@@ -107,6 +107,8 @@ const currentPageTitle = computed(() => route.meta?.title || '')
 // 菜单配置
 const menuList = [
   { path: '/dashboard', title: '首页看板', icon: 'DataAnalysis', perm: 'can_view_dashboard' },
+  { path: '/car-projects', title: '汽车项目', icon: 'Location', perm: 'can_view_car_projects' },
+  { path: '/bike-projects', title: '单车项目', icon: 'MapLocation', perm: 'can_view_bike_projects' },
   { path: '/car-contracts', title: '汽车合同', icon: 'Van', perm: 'can_view_car_contracts' },
   { path: '/bike-contracts', title: '单车合同', icon: 'Bicycle', perm: 'can_view_bike_contracts' },
   { path: '/car-settlements', title: '汽车结算', icon: 'Money', perm: 'can_view_car_settlements' },

@@ -162,6 +162,16 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
+              <el-form-item label="汽车项目">
+                <el-switch v-model="permForm.can_view_car_projects" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="单车项目">
+                <el-switch v-model="permForm.can_view_bike_projects" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
               <el-form-item label="汽车合同">
                 <el-switch v-model="permForm.can_view_car_contracts" />
               </el-form-item>
@@ -215,6 +225,16 @@
 
           <el-divider content-position="left">编辑权限</el-divider>
           <el-row :gutter="16">
+            <el-col :span="12">
+              <el-form-item label="编辑汽车项目">
+                <el-switch v-model="permForm.can_edit_car_projects" />
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="编辑单车项目">
+                <el-switch v-model="permForm.can_edit_bike_projects" />
+              </el-form-item>
+            </el-col>
             <el-col :span="12">
               <el-form-item label="编辑汽车合同">
                 <el-switch v-model="permForm.can_edit_car_contracts" />

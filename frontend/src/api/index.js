@@ -67,6 +67,17 @@ export const updateUser = (id, data) => request.put(`/users/${id}/`, data)
 export const deleteUser = (id) => request.delete(`/users/${id}/`)
 
 // ============================================================
+// 项目管理
+// ============================================================
+export const getProjectList = (type, params) => request.get(`/${type}-projects/`, { params })
+export const getProjectDetail = (type, id) => request.get(`/${type}-projects/${id}/`)
+export const createProject = (type, data) => request.post(`/${type}-projects/`, data)
+export const updateProject = (type, id, data) => request.put(`/${type}-projects/${id}/`, data)
+export const deleteProject = (type, id) => request.delete(`/${type}-projects/${id}/`)
+export const getProjectOptions = (type, params) =>
+  request.get(`/${type}-projects/options/`, { params })
+
+// ============================================================
 // 合同管理
 // ============================================================
 export const getContractList = (type, params) => request.get(`/${type}-contracts/`, { params })
@@ -189,6 +200,8 @@ export const getSettlementFeeTypes = () => request.get('/meta/settlement-fee-typ
 
 // 数据类型 → 中文名（用于拼下载文件名）
 const TYPE_NAMES = {
+  'car-projects': '汽车项目',
+  'bike-projects': '单车项目',
   'car-contracts': '汽车合同',
   'bike-contracts': '单车合同',
   'car-settlements': '汽车结算',

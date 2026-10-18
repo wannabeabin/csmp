@@ -160,13 +160,30 @@
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="小区名称" prop="project_name">
-                  <el-input v-model="formData.project_name" />
+                <el-form-item label="所属项目" prop="project_id">
+                  <el-select
+                    v-model="formData.project_id"
+                    filterable
+                    remote
+                    :remote-method="searchProjects"
+                    :loading="projectLoading"
+                    placeholder="请选择项目（必选）"
+                    style="width: 100%"
+                  >
+                    <el-option
+                      v-for="p in projectOptions"
+                      :key="p.project_id"
+                      :label="`${p.project_name}（${p.project_id}）`"
+                      :value="p.project_id"
+                    />
+                  </el-select>
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="小区ID">
-                  <el-input v-model="formData.project_id" />
+                <el-form-item label="项目信息">
+                  <span style="color: var(--el-text-color-secondary); font-size: 13px">
+                    {{ selectedProjectText }}
+                  </span>
                 </el-form-item>
               </el-col>
               <el-col :span="8">
@@ -186,26 +203,6 @@
               <el-col :span="8">
                 <el-form-item label="设备数量">
                   <el-input-number v-model="formData.device_count" :min="0" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="省份">
-                  <el-input v-model="formData.province" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="城市">
-                  <el-input v-model="formData.city" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="区县">
-                  <el-input v-model="formData.district" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="24">
-                <el-form-item label="详细地址">
-                  <el-input v-model="formData.address" />
                 </el-form-item>
               </el-col>
               <el-col :span="12">
@@ -435,12 +432,12 @@
     <!-- 批量新增弹窗 -->
     <el-dialog
       v-model="batchDialogVisible"
-      title="批量新增合同（一份合同 + 多个小区）"
+      title="批量新增合同（一份合同 + 多个项目）"
       width="800px"
       :close-on-click-modal="false"
     >
       <el-alert
-        title="填写合同基本信息，勾选或输入多个小区名称，系统会自动生成多条记录"
+        title="填写合同基本信息并选择多个项目，系统会为每个项目生成一条合同记录"
         type="info"
         show-icon
         :closable="false"
@@ -453,25 +450,26 @@
         <el-form-item label="合同名称">
           <el-input v-model="batchForm.contract_name" />
         </el-form-item>
-        <el-form-item label="小区列表" required>
+        <el-form-item label="项目列表" required>
           <el-select
-            v-model="batchForm.project_names"
+            v-model="batchForm.project_ids"
             multiple
             filterable
-            allow-create
-            default-first-option
-            placeholder="输入小区名称后回车添加"
+            remote
+            :remote-method="searchProjects"
+            :loading="projectLoading"
+            placeholder="搜索并选择项目"
             style="width: 100%"
           >
             <el-option
-              v-for="name in existingProjects"
-              :key="name"
-              :label="name"
-              :value="name"
+              v-for="p in projectOptions"
+              :key="p.project_id"
+              :label="`${p.project_name}（${p.project_id}）`"
+              :value="p.project_id"
             />
           </el-select>
           <div class="form-hint">
-            可输入新小区名，回车确认添加；已有的小区会出现在下拉列表中
+            仅可选择项目表中已登记的项目；未登记的项目请先在「项目」页面创建
           </div>
         </el-form-item>
         <el-row :gutter="16">
@@ -606,6 +604,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
 import {
+  getProjectOptions,
   getContractList,
   createContract,
   updateContract,
@@ -637,21 +636,10 @@ const canEdit = computed(() =>
 const canImport = computed(() => userStore.hasPerm('can_import'))
 const canExport = computed(() => userStore.hasPerm('can_export'))
 
-const statusOptions = ['待签约', '进行中', '运营中', '已结束', '已终止', '已撤场', '无限期']
+const statusOptions = ['运营中', '已撤场']
 const typeOptions = ['项目合同', '框架协议', '补充协议', '施工', '借款', '通知', '撤场转让']
 
-const statusTagType = (status) => {
-  const map = {
-    待签约: 'info',
-    进行中: 'primary',
-    运营中: 'success',
-    已结束: 'info',
-    已终止: 'danger',
-    已撤场: 'warning',
-    无限期: 'success',
-  }
-  return map[status] || 'info'
-}
+const statusTagType = (status) => (status === '运营中' ? 'success' : 'warning')
 
 // 列表数据
 const loading = ref(false)
@@ -667,8 +655,34 @@ const filterForm = reactive({
   search: '',
 })
 
-// 已有小区列表（用于批量新增时的下拉）
-const existingProjects = ref([])
+// 项目下拉选项（来自项目表，合同只能从中选择）
+const projectOptions = ref([])
+const projectLoading = ref(false)
+
+const loadProjectOptions = async (keyword = '') => {
+  projectLoading.value = true
+  try {
+    const res = await getProjectOptions(props.contractType, keyword ? { search: keyword } : {})
+    projectOptions.value = res || []
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+const searchProjects = (keyword) => {
+  loadProjectOptions(keyword || '')
+}
+
+const selectedProject = computed(() =>
+  projectOptions.value.find((p) => p.project_id === formData.project_id)
+)
+
+const selectedProjectText = computed(() => {
+  const p = selectedProject.value
+  if (!p) return '选择项目后自动带出地区与地址'
+  const region = [p.province, p.city, p.district].filter(Boolean).join(' ')
+  return [region, p.address].filter(Boolean).join(' ') || '该项目暂未填写地区与地址'
+})
 
 const loadList = async () => {
   loading.value = true
@@ -684,10 +698,6 @@ const loadList = async () => {
     const res = await getContractList(props.contractType, params)
     tableData.value = res.results || []
     total.value = res.count || 0
-
-    // 收集已有小区名
-    const names = [...new Set(tableData.value.map((item) => item.project_name))]
-    existingProjects.value = [...new Set([...existingProjects.value, ...names])]
   } finally {
     loading.value = false
   }
@@ -721,11 +731,6 @@ const activeTab = ref('basic')
 
 const defaultFormData = () => ({
   project_id: '',
-  project_name: '',
-  province: '',
-  city: '',
-  district: '',
-  address: '',
   device_count: 0,
   wechat_public: '',
   party_a: '',
@@ -734,7 +739,7 @@ const defaultFormData = () => ({
   contract_code: '',
   contract_name: '',
   contract_type: '项目合同',
-  status: '待签约',
+  status: '运营中',
   sign_date: '',
   start_date: '',
   end_date: '',
@@ -764,7 +769,7 @@ const formData = reactive(defaultFormData())
 
 const formRules = {
   contract_code: [{ required: true, message: '请输入合同编号', trigger: 'blur' }],
-  project_name: [{ required: true, message: '请输入小区名称', trigger: 'blur' }],
+  project_id: [{ required: true, message: '请选择项目', trigger: 'change' }],
 }
 
 // 合同文件
@@ -916,9 +921,9 @@ const batchDialogVisible = ref(false)
 const batchForm = reactive({
   contract_code: '',
   contract_name: '',
-  project_names: [],
+  project_ids: [],
   contract_type: '项目合同',
-  status: '待签约',
+  status: '运营中',
   sign_date: '',
   party_a: '',
   party_b: '',
@@ -928,9 +933,9 @@ const handleBatchAdd = () => {
   Object.assign(batchForm, {
     contract_code: '',
     contract_name: '',
-    project_names: [],
+    project_ids: [],
     contract_type: '项目合同',
-    status: '待签约',
+    status: '运营中',
     sign_date: '',
     party_a: '',
     party_b: '',
@@ -943,8 +948,8 @@ const handleBatchSubmit = async () => {
     ElMessage.warning('请输入合同编号')
     return
   }
-  if (!batchForm.project_names || batchForm.project_names.length === 0) {
-    ElMessage.warning('请至少添加一个小区')
+  if (!batchForm.project_ids || batchForm.project_ids.length === 0) {
+    ElMessage.warning('请至少选择一个项目')
     return
   }
   if (!batchFile.value) {
@@ -954,11 +959,11 @@ const handleBatchSubmit = async () => {
   submitLoading.value = true
   try {
     const formData = new FormData()
-    // project_names 转 JSON
-    formData.append('project_names', JSON.stringify(batchForm.project_names))
+    // project_ids 转 JSON
+    formData.append('project_ids', JSON.stringify(batchForm.project_ids))
     // 其他字段
     for (const [key, value] of Object.entries(batchForm)) {
-      if (key === 'project_names') continue
+      if (key === 'project_ids') continue
       if (value !== '' && value !== null && value !== undefined) {
         formData.append(key, value)
       }
@@ -1039,5 +1044,6 @@ const handleExportExcel = async () => {
 
 onMounted(() => {
   loadList()
+  loadProjectOptions()
 })
 </script>

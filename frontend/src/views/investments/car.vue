@@ -134,14 +134,31 @@
         label-width="110px"
       >
         <el-row :gutter="16">
-          <el-col :span="8">
-            <el-form-item label="小区ID">
-              <el-input v-model="formData.project_id" placeholder="平台小区ID" />
+          <el-col :span="16">
+            <el-form-item label="所属项目" prop="project_id">
+              <el-select
+                v-model="formData.project_id"
+                filterable
+                remote
+                :remote-method="searchProjects"
+                :loading="projectLoading"
+                placeholder="请选择项目（必选）"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="p in projectOptions"
+                  :key="p.project_id"
+                  :label="`${p.project_name}（${p.project_id}）`"
+                  :value="p.project_id"
+                />
+              </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="16">
-            <el-form-item label="小区名称" prop="project_name">
-              <el-input v-model="formData.project_name" placeholder="请输入小区名称" />
+          <el-col :span="8">
+            <el-form-item label="项目信息">
+              <span style="color: var(--el-text-color-secondary); font-size: 13px">
+                {{ selectedProjectText }}
+              </span>
             </el-form-item>
           </el-col>
         </el-row>
@@ -258,6 +275,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
 import {
+  getProjectOptions,
   getInvestmentList,
   createInvestment,
   updateInvestment,
@@ -298,6 +316,30 @@ const partnerOptionLabel = (p) => {
   if (p.short_name) return `${p.short_name}${label} - ${p.name}`
   return `${p.name}${label}`
 }
+
+const projectOptions = ref([])
+const projectLoading = ref(false)
+
+const loadProjectOptions = async (keyword = '') => {
+  projectLoading.value = true
+  try {
+    const res = await getProjectOptions(props.investmentType, keyword ? { search: keyword } : {})
+    projectOptions.value = res || []
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+const searchProjects = (keyword) => {
+  loadProjectOptions(keyword || '')
+}
+
+const selectedProjectText = computed(() => {
+  const p = projectOptions.value.find((item) => item.project_id === formData.project_id)
+  if (!p) return '选择项目后自动带出信息'
+  const region = [p.province, p.city, p.district].filter(Boolean).join(' ')
+  return [region, p.address].filter(Boolean).join(' ') || '该项目暂未填写地区与地址'
+})
 
 const partnerOptions = ref([])
 
@@ -377,7 +419,6 @@ const submitLoading = ref(false)
 const defaultFormData = () => ({
   id: null,
   project_id: '',
-  project_name: '',
   investment_type: '设备采购',
   amount: 0,
   investment_date: '',
@@ -394,7 +435,7 @@ const defaultFormData = () => ({
 const formData = reactive(defaultFormData())
 
 const formRules = {
-  project_name: [{ required: true, message: '请输入小区名称', trigger: 'blur' }],
+  project_id: [{ required: true, message: '请选择项目', trigger: 'change' }],
   investment_type: [{ required: true, message: '请选择投入类型', trigger: 'change' }],
   amount: [{ required: true, message: '请输入金额', trigger: 'blur' }],
 }
@@ -487,6 +528,7 @@ const handleExport = async () => {
 
 onMounted(() => {
   loadList()
+  loadProjectOptions()
   loadPartners()
 })
 </script>

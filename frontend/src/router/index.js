@@ -21,6 +21,18 @@ const routes = [
         meta: { title: '首页看板', icon: 'DataAnalysis', perm: 'can_view_dashboard' },
       },
       {
+        path: 'car-projects',
+        name: 'CarProjects',
+        component: () => import('@/views/projects/car.vue'),
+        meta: { title: '汽车项目', icon: 'Location', perm: 'can_view_car_projects' },
+      },
+      {
+        path: 'bike-projects',
+        name: 'BikeProjects',
+        component: () => import('@/views/projects/bike.vue'),
+        meta: { title: '单车项目', icon: 'MapLocation', perm: 'can_view_bike_projects' },
+      },
+      {
         path: 'car-contracts',
         name: 'CarContracts',
         component: () => import('@/views/contracts/car.vue'),

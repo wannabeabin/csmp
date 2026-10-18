@@ -24,17 +24,17 @@ TEMPLATE_DIR = os.path.join(settings.BASE_DIR, 'templates', 'settlement')
 META_PATH = os.path.join(TEMPLATE_DIR, '_meta.json')
 
 
-def _get_contract_info(contract_model, project_name):
+def _get_contract_info(contract_model, project_id):
     """获取项目的合同信息（取最新一份项目合同）"""
     try:
         contract = contract_model.objects.filter(
-            project_name=project_name,
+            project_id=project_id,
             contract_type='项目合同',
-            status__in=('进行中', '运营中'),
+            status='运营中',
         ).order_by('-sign_date').first()
         if not contract:
             contract = contract_model.objects.filter(
-                project_name=project_name,
+                project_id=project_id,
             ).order_by('-sign_date').first()
         return contract
     except Exception:
@@ -127,13 +127,13 @@ def _build_context(project_name, records, contract, payee_partner, fee_type_labe
     }
 
 
-def generate_settlement_excel(vehicle_type, project_name, template_id,
+def generate_settlement_excel(vehicle_type, project_id, template_id,
                                period_start=None, period_end=None, fee_type=None):
     """
     基于模板生成项目结算单 Excel
 
     :param vehicle_type: 'car' 或 'bike'
-    :param project_name: 项目名称
+    :param project_id: 平台小区ID
     :param template_id: 模板ID
     :param period_start: 结算开始日期（可选筛选）
     :param period_end: 结算结束日期（可选筛选）
@@ -154,7 +154,7 @@ def generate_settlement_excel(vehicle_type, project_name, template_id,
         return None, None
 
     # 查询结算记录
-    queryset = settlement_model.objects.filter(project_name=project_name)
+    queryset = settlement_model.objects.filter(project_id=project_id)
     if period_start:
         queryset = queryset.filter(period_end__gte=period_start)
     if period_end:
@@ -167,7 +167,7 @@ def generate_settlement_excel(vehicle_type, project_name, template_id,
         return None, None
 
     # 获取合同信息
-    contract = _get_contract_info(contract_model, project_name)
+    contract = _get_contract_info(contract_model, project_id)
 
     # 获取收款方信息（取第一条记录的收款方，或按往来单位）
     payee_partner = None
@@ -180,6 +180,7 @@ def generate_settlement_excel(vehicle_type, project_name, template_id,
 
     # 构建数据
     fee_type_label = fee_type or (first_record.fee_type if first_record else '结算')
+    project_name = first_record.project_name if first_record else project_id
     context = _build_context(project_name, list(queryset), contract, payee_partner, fee_type_label)
     row_data = _build_row_data(list(queryset))
 
@@ -209,7 +210,7 @@ class SettlementSheetView(APIView):
         """
         data_type: car-settlements 或 bike-settlements
         参数:
-          - project_name: 项目名称（必填）
+          - project_id: 平台小区ID（必填）
           - template_id: 模板ID（必填）
           - period_start: 结算开始日期（可选）
           - period_end: 结算结束日期（可选）
@@ -226,9 +227,9 @@ class SettlementSheetView(APIView):
         if not user_has_perm(request.user, required_perm):
             return Response({'error': '没有操作权限'}, status=status.HTTP_403_FORBIDDEN)
 
-        project_name = request.query_params.get('project_name', '').strip()
-        if not project_name:
-            return Response({'error': '请指定项目名称'}, status=status.HTTP_400_BAD_REQUEST)
+        project_id = request.query_params.get('project_id', '').strip()
+        if not project_id:
+            return Response({'error': '请指定项目'}, status=status.HTTP_400_BAD_REQUEST)
 
         template_id = request.query_params.get('template_id', '').strip()
         if not template_id:
@@ -240,7 +241,7 @@ class SettlementSheetView(APIView):
         fee_type = request.query_params.get('fee_type') or None
 
         filename, buffer = generate_settlement_excel(
-            vehicle_type, project_name, template_id,
+            vehicle_type, project_id, template_id,
             period_start, period_end, fee_type,
         )
 

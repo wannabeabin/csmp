@@ -170,28 +170,31 @@
         :disabled="dialogMode === 'view'"
       >
         <el-row :gutter="16">
-          <el-col :span="8">
-            <el-form-item label="小区ID" prop="project_id">
-              <el-input v-model="formData.project_id" placeholder="平台小区ID" />
-            </el-form-item>
-          </el-col>
           <el-col :span="16">
-            <el-form-item label="小区名称" prop="project_name">
+            <el-form-item label="所属项目" prop="project_id">
               <el-select
-                v-model="formData.project_name"
+                v-model="formData.project_id"
                 filterable
-                allow-create
-                default-first-option
-                placeholder="输入或选择小区名称"
+                remote
+                :remote-method="searchProjects"
+                :loading="projectLoading"
+                placeholder="请选择项目（必选）"
                 style="width: 100%"
               >
                 <el-option
-                  v-for="name in existingProjects"
-                  :key="name"
-                  :label="name"
-                  :value="name"
+                  v-for="p in projectOptions"
+                  :key="p.project_id"
+                  :label="`${p.project_name}（${p.project_id}）`"
+                  :value="p.project_id"
                 />
               </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="项目信息">
+              <span style="color: var(--el-text-color-secondary); font-size: 13px">
+                {{ selectedProjectText }}
+              </span>
             </el-form-item>
           </el-col>
         </el-row>
@@ -430,18 +433,21 @@
         style="margin-bottom: 16px"
       />
       <el-form :model="sheetForm" label-width="100px">
-        <el-form-item label="项目名称" required>
+        <el-form-item label="所属项目" required>
           <el-select
-            v-model="sheetForm.project_name"
+            v-model="sheetForm.project_id"
             filterable
-            placeholder="选择或输入项目名称"
+            remote
+            :remote-method="searchProjects"
+            :loading="projectLoading"
+            placeholder="搜索并选择项目"
             style="width: 100%"
           >
             <el-option
-              v-for="name in allProjectNames"
-              :key="name"
-              :label="name"
-              :value="name"
+              v-for="p in projectOptions"
+              :key="p.project_id"
+              :label="`${p.project_name}（${p.project_id}）`"
+              :value="p.project_id"
             />
           </el-select>
         </el-form-item>
@@ -492,6 +498,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
 import {
+  getProjectOptions,
   getSettlementList,
   createSettlement,
   updateSettlement,
@@ -583,8 +590,28 @@ const total = ref(0)
 const totalAmount = ref(0)
 const currentPage = ref(1)
 const pageSize = ref(20)
-const existingProjects = ref([])
+const projectOptions = ref([])
+const projectLoading = ref(false)
 const partnerOptions = ref([])
+
+const loadProjectOptions = async (keyword = '') => {
+  projectLoading.value = true
+  try {
+    const res = await getProjectOptions(props.settlementType, keyword ? { search: keyword } : {})
+    projectOptions.value = res || []
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+const searchProjects = (keyword) => {
+  loadProjectOptions(keyword || '')
+}
+
+const selectedProjectText = computed(() => {
+  const p = projectOptions.value.find((item) => item.project_id === formData.project_id)
+  return p ? `${p.project_name}（${p.project_id}）` : '请选择项目'
+})
 
 const filterForm = reactive({
   fee_type: '',
@@ -611,9 +638,6 @@ const loadList = async () => {
     // 累计金额（当前页）
     totalAmount.value = tableData.value.reduce((sum, item) => sum + Number(item.amount || 0), 0)
 
-    // 收集小区名
-    const names = [...new Set(tableData.value.map((item) => item.project_name))]
-    existingProjects.value = [...new Set([...existingProjects.value, ...names])]
   } finally {
     loading.value = false
   }
@@ -648,7 +672,6 @@ const submitLoading = ref(false)
 const defaultFormData = () => ({
   id: null,
   project_id: '',
-  project_name: '',
   contract_id: null,
   period_start: '',
   period_end: '',
@@ -684,8 +707,7 @@ const defaultFormData = () => ({
 const formData = reactive(defaultFormData())
 
 const formRules = {
-  project_id: [{ required: true, message: '请输入小区ID', trigger: 'blur' }],
-  project_name: [{ required: true, message: '请输入小区名称', trigger: 'blur' }],
+  project_id: [{ required: true, message: '请选择项目', trigger: 'change' }],
   fee_type: [{ required: true, message: '请选择费用类型', trigger: 'change' }],
   amount: [{ required: true, message: '请输入金额', trigger: 'blur' }],
   payee_partner: [{ required: true, message: '请选择收款方', trigger: 'change' }],
@@ -842,24 +864,13 @@ const handleExportExcel = async () => {
 // 生成结算单
 const sheetDialogVisible = ref(false)
 const sheetLoading = ref(false)
-const allProjectNames = ref([])
 const templateOptions = ref([])
 const sheetForm = reactive({
-  project_name: '',
+  project_id: '',
   period_range: [],
   fee_type: '',
   template_id: '',
 })
-
-const loadAllProjects = async () => {
-  try {
-    const res = await getContractList(props.settlementType, { page_size: 1000 })
-    const names = [...new Set((res.results || []).map((item) => item.project_name))]
-    allProjectNames.value = names
-  } catch (e) {
-    allProjectNames.value = existingProjects.value
-  }
-}
 
 const loadTemplates = async () => {
   try {
@@ -871,8 +882,8 @@ const loadTemplates = async () => {
 }
 
 const handleGenerateSheet = async () => {
-  if (!sheetForm.project_name) {
-    ElMessage.warning('请选择项目名称')
+  if (!sheetForm.project_id) {
+    ElMessage.warning('请选择项目')
     return
   }
   if (!sheetForm.template_id) {
@@ -883,7 +894,7 @@ const handleGenerateSheet = async () => {
   try {
     const dataType = `${props.settlementType}-settlements`
     const params = {
-      project_name: sheetForm.project_name,
+      project_id: sheetForm.project_id,
       template_id: sheetForm.template_id,
     }
     if (sheetForm.period_range && sheetForm.period_range.length === 2) {
@@ -905,7 +916,7 @@ const handleGenerateSheet = async () => {
 
 onMounted(() => {
   loadList()
-  loadAllProjects()
+  loadProjectOptions()
   loadPartners()
   loadTemplates()
   loadFeeTypes()
