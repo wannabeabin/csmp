@@ -174,6 +174,21 @@ def _get_fields_by_type(data_type):
     return []
 
 
+def _export_fields(data_type):
+    """导出列 = 小区名称 + 报表字段
+
+    小区名称不参与导入（导入以 project_id 为准），但导出时没有名称
+    整张表只看得到一串ID，故只在导出路径补一列。
+    """
+    fields = list(_get_fields_by_type(data_type))
+    if data_type in (
+        'car-contracts', 'bike-contracts',
+        'car-settlements', 'bike-settlements',
+    ):
+        return [('project_name', '小区名称', False)] + fields
+    return fields
+
+
 def _parse_value(value, field_name):
     """根据字段名做类型转换"""
     is_empty = value is None or value == ''
@@ -477,9 +492,10 @@ class ExportView(APIView):
 
     def get(self, request, data_type):
         model_class = _get_model_by_type(data_type)
-        fields = _get_fields_by_type(data_type)
-        if not model_class or not fields:
+        base_fields = _get_fields_by_type(data_type)
+        if not model_class or not base_fields:
             return Response({'error': '类型错误'}, status=status.HTTP_400_BAD_REQUEST)
+        fields = _export_fields(data_type)
 
         # 检查权限：导出需要导出权限 + 该业务线查看权限
         if not user_has_perm(request.user, 'can_export'):

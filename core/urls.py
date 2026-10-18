@@ -19,7 +19,7 @@ from .auth_api import LoginView, LogoutView, UserInfoView
 from .warning_api import ContractExpiryWarningView
 from .import_export_api import TemplateDownloadView, ImportView, ExportView
 from .settlement_sheet_api import SettlementSheetView, SettlementTemplateListView
-from .meta_api import SettlementFeeTypeOptionsView
+from .meta_api import SettlementFeeTypeOptionsView, PermissionMetaView
 from .user_api import UserViewSet
 from .password_reset_api import (
     PasswordResetRequestView,
@@ -74,6 +74,7 @@ urlpatterns = [
 
     # 选项字典
     path('meta/settlement-fee-types/', SettlementFeeTypeOptionsView.as_view(), name='meta-settlement-fee-types'),
+    path('meta/permissions/', PermissionMetaView.as_view(), name='meta-permissions'),
 
     # 导入导出
     path('<str:data_type>/template/', TemplateDownloadView.as_view(), name='template-download'),

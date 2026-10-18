@@ -233,6 +233,11 @@ cp .env.example .env
 | `ALLOWED_HOSTS` | 允许的主机名，逗号分隔（生产建议限制） |
 | `CORS_ALLOWED_ORIGINS` | 允许的跨域来源，逗号分隔（留空则允许所有） |
 | `PORT` | 服务监听端口（默认 8000） |
+| `GUNICORN_WORKERS` | gunicorn 工作进程数（默认 2，SQLite 下不宜过大） |
+| `TOKEN_TTL_DAYS` | 登录令牌有效期（天，默认 30；0 表示不过期） |
+| `HTTPS_ENABLED` | 设为 `true` 时启用 HSTS、Secure Cookie、SSL 重定向 |
+| `LOG_LEVEL` | 日志级别（默认 `INFO`） |
+| `CSMP_ADMIN_USERNAME` / `CSMP_ADMIN_PASSWORD` | 首次部署自动创建的超管账号，密码留空则随机生成 |
 | `CONTRACT_EXPIRE_WARNING_DAYS` | 合同到期预警天数（默认 60） |
 | `FILE_UPLOAD_MAX_MEMORY_SIZE` | 上传内存阈值，字节（默认 2.5MB） |
 
@@ -248,15 +253,30 @@ npm run build
 ### 后端部署
 
 ```bash
-pip install -r requirements.txt
-pip install gunicorn             # 生产 WSGI 服务器
+pip install -r requirements.txt   # 已包含 gunicorn（Windows 自动跳过）
 pip install psycopg2-binary      # 使用 PostgreSQL 时需安装驱动
 python manage.py migrate
 python manage.py collectstatic --noinput
-gunicorn config.wsgi:application -b 0.0.0.0:8000 -w 4
+gunicorn config.wsgi:application -b 0.0.0.0:8000 -w 2 --timeout 120
 ```
 
-> gunicorn 和数据库驱动不在 `requirements.txt` 中，按需单独安装。
+> `cli.py start` 会自动检测：Linux/macOS 优先用 gunicorn，未安装或 Windows 则回退 `runserver` 并给出提示。
+
+### 数据库备份
+
+```bash
+python cli.py backup
+```
+
+按 `DB_ENGINE` 自动选择方式：
+
+| 数据库 | 方式 | 是否需要停机 |
+|--------|------|--------------|
+| SQLite | `sqlite3` 在线 backup API | 否 |
+| PostgreSQL | `pg_dump -Fc`（需安装客户端） | 否 |
+| MySQL / MariaDB | `mysqldump --single-transaction`（需安装客户端） | 否 |
+
+备份文件存放在 `backups/`，默认保留最近 30 份。
 
 ### 数据库切换
 
@@ -283,6 +303,24 @@ DB_PORT=3306
 ```
 
 改完 `.env` 后执行 `python manage.py migrate` 即可建表。SQLite 已有数据迁移到其他数据库需另行导出导入（`python manage.py dumpdata` / `loaddata`），`migrate` 只建表结构不搬运数据。
+
+## 质量检查
+
+```bash
+bash scripts/check.sh
+```
+
+依次执行：Django 系统检查、迁移一致性检查、后端单元测试、前端 ESLint、前端构建。可接入任意 CI（Gitee Go、GitHub Actions）作为流水线脚本。
+
+单独运行：
+
+```bash
+python manage.py test          # 后端测试（45 个用例）
+cd frontend && pnpm lint       # 前端静态检查
+cd frontend && pnpm format     # 按 .prettierrc 格式化
+```
+
+测试覆盖：项目主数据约束、合同/结算的字段校验、令牌生命周期、权限隔离、文件上传白名单、Excel 导入导出。
 
 ## 许可证
 

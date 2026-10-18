@@ -91,6 +91,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { getLogList, exportQueryExcel } from '@/api'
+import { ElMessage } from 'element-plus'
 import { Search, RefreshLeft, Download } from '@element-plus/icons-vue'
 
 const loading = ref(false)

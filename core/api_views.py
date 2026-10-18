@@ -466,6 +466,9 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
             if getattr(field, 'auto_now', False) or getattr(field, 'auto_now_add', False):
                 continue
             names.add(field.name)
+            # 外键同时允许用 attname（如 project_id）提交，与单条接口字段名保持一致
+            if field.is_relation and field.many_to_one:
+                names.add(field.attname)
         return names
 
     @action(detail=False, methods=['post'], url_path='batch-create',
@@ -619,11 +622,17 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
             )
 
         # 逐字段走模型转换，把类型/格式错误转成 400 而不是落到数据库层
+        attname_fields = {
+            f.attname: f for f in model_class._meta.concrete_fields
+            if f.is_relation and f.many_to_one
+        }
         cleaned = {}
         field_errors = {}
         for name, value in update_data.items():
             try:
-                cleaned[name] = model_class._meta.get_field(name).to_python(value)
+                # project_id 这类外键 attname 取不到 get_field，需要按外键字段转换
+                field = attname_fields.get(name) or model_class._meta.get_field(name)
+                cleaned[name] = field.to_python(value)
             except Exception as exc:
                 field_errors[name] = str(exc)
         if field_errors:
@@ -631,6 +640,15 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
                 {'error': '字段值非法', 'detail': field_errors},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        # 批量改项目时校验目标项目存在，避免写入悬空的项目ID
+        if 'project_id' in cleaned:
+            project_model = model_class._meta.get_field('project').related_model
+            if not project_model.objects.filter(project_id=cleaned['project_id']).exists():
+                return Response(
+                    {'error': f'项目「{cleaned["project_id"]}」不存在，请先在项目表中创建'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         queryset = model_class.objects.filter(contract_code=contract_code)
         if not update_all:

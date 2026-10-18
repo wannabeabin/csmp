@@ -86,7 +86,6 @@ export const createContract = (type, data) => request.post(`/${type}-contracts/`
 export const updateContract = (type, id, data) => request.put(`/${type}-contracts/${id}/`, data)
 export const deleteContract = (type, id) => request.delete(`/${type}-contracts/${id}/`)
 export const batchCreateContract = (type, data) => request.post(`/${type}-contracts/batch-create/`, data)
-export const batchUpdateContract = (type, data) => request.put(`/${type}-contracts/batch-update/`, data)
 export const getContractsByCode = (type, contractCode) =>
   request.get(`/${type}-contracts/by-code/`, { params: { contract_code: contractCode } })
 
@@ -193,6 +192,9 @@ export const getExpiryWarning = (days) =>
 // 选项字典
 // ============================================================
 export const getSettlementFeeTypes = () => request.get('/meta/settlement-fee-types/')
+
+// 权限位元数据（用户权限配置表单按此动态渲染）
+export const getPermissionMeta = () => request.get('/meta/permissions/')
 
 // ============================================================
 // 导入导出

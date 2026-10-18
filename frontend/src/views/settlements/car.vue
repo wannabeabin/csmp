@@ -509,7 +509,6 @@ import {
   exportQueryExcel,
   generateSettlementSheet,
   getSettlementTemplates,
-  getContractList,
   getActiveBusinessPartners,
   getSettlementFeeTypes,
 } from '@/api'

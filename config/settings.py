@@ -276,3 +276,79 @@ try:
     CONTRACT_EXPIRE_WARNING_DAYS = int(os.environ.get('CONTRACT_EXPIRE_WARNING_DAYS', '60'))
 except ValueError:
     CONTRACT_EXPIRE_WARNING_DAYS = 60
+
+
+# ============================================================
+# 日志
+# ============================================================
+
+LOG_LEVEL = os.environ.get('LOG_LEVEL', 'INFO').upper()
+LOG_DIR = BASE_DIR / 'logs'
+try:
+    LOG_DIR.mkdir(exist_ok=True)
+    _LOG_FILE = str(LOG_DIR / 'app.log')
+except OSError:
+    _LOG_FILE = None
+
+_handlers = {
+    'console': {
+        'class': 'logging.StreamHandler',
+        'formatter': 'verbose',
+    },
+}
+if _LOG_FILE:
+    _handlers['file'] = {
+        'class': 'logging.handlers.RotatingFileHandler',
+        'filename': _LOG_FILE,
+        'maxBytes': 5 * 1024 * 1024,
+        'backupCount': 5,
+        'encoding': 'utf-8',
+        'formatter': 'verbose',
+    }
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'verbose': {
+            'format': '[{asctime}] {levelname} {name}: {message}',
+            'style': '{',
+        },
+    },
+    'handlers': _handlers,
+    'root': {
+        'handlers': list(_handlers.keys()),
+        'level': LOG_LEVEL,
+    },
+    'loggers': {
+        # 请求异常单独收敛到 WARNING，避免 DEBUG 日志刷屏
+        'django.request': {
+            'handlers': list(_handlers.keys()),
+            'level': 'WARNING',
+            'propagate': False,
+        },
+    },
+}
+
+
+# ============================================================
+# 传输层安全
+# ============================================================
+
+# 内网 HTTP 部署默认关闭 HTTPS 相关项，避免开启后无法访问；
+# 通过 HTTPS_ENABLED=true 一键启用整组安全策略。
+HTTPS_ENABLED = os.environ.get('HTTPS_ENABLED', 'false').lower() in ('true', '1', 'yes')
+
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = 'DENY'
+SECURE_REFERRER_POLICY = 'same-origin'
+
+if HTTPS_ENABLED:
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # 反向代理终止 TLS 时，让 Django 识别原始协议
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')

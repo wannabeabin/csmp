@@ -144,7 +144,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import { getDashboard, getExpiryWarning } from '@/api'
 
@@ -244,7 +244,6 @@ const renderStatusChart = () => {
   const carData = dashboard.value?.status_breakdown?.car || []
   const bikeData = dashboard.value?.status_breakdown?.bike || []
 
-  const allStatuses = [...new Set([...carData.map((d) => d.status), ...bikeData.map((d) => d.status)])]
 
   const option = {
     tooltip: {
@@ -281,15 +280,24 @@ const renderStatusChart = () => {
   statusChart.setOption(option)
 }
 
+const handleResize = () => {
+  feeChart?.resize()
+  statusChart?.resize()
+}
+
 onMounted(() => {
   loadDashboard()
   loadWarning()
+  window.addEventListener('resize', handleResize)
+})
 
-  // 响应式
-  window.addEventListener('resize', () => {
-    feeChart?.resize()
-    statusChart?.resize()
-  })
+onBeforeUnmount(() => {
+  // 移除非匿名监听并销毁图表实例，否则反复进出看板会累积监听与内存
+  window.removeEventListener('resize', handleResize)
+  feeChart?.dispose()
+  statusChart?.dispose()
+  feeChart = null
+  statusChart = null
 })
 </script>
 

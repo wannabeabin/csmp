@@ -284,7 +284,7 @@ class CarContract(BaseContract):
         help_text='关联汽车项目表，小区名称与地址统一取自项目表',
     )
 
-    class Meta:
+    class Meta(BaseContract.Meta):
         db_table = 'car_contracts'
         verbose_name = '汽车合同'
         verbose_name_plural = '汽车合同'
@@ -308,7 +308,7 @@ class BikeContract(BaseContract):
         help_text='关联单车项目表，小区名称与地址统一取自项目表',
     )
 
-    class Meta:
+    class Meta(BaseContract.Meta):
         db_table = 'bike_contracts'
         verbose_name = '单车合同'
         verbose_name_plural = '单车合同'
@@ -460,7 +460,7 @@ class CarSettlement(BaseSettlement):
         verbose_name='项目',
     )
 
-    class Meta:
+    class Meta(BaseSettlement.Meta):
         db_table = 'car_settlements'
         verbose_name = '汽车结算'
         verbose_name_plural = '汽车结算'
@@ -486,7 +486,7 @@ class BikeSettlement(BaseSettlement):
         verbose_name='项目',
     )
 
-    class Meta:
+    class Meta(BaseSettlement.Meta):
         db_table = 'bike_settlements'
         verbose_name = '单车结算'
         verbose_name_plural = '单车结算'
@@ -620,7 +620,7 @@ class CarProjectInvestment(BaseProjectInvestment):
         verbose_name='项目',
     )
 
-    class Meta:
+    class Meta(BaseProjectInvestment.Meta):
         db_table = 'car_project_investments'
         verbose_name = '汽车项目投入'
         verbose_name_plural = '汽车项目投入'
@@ -644,7 +644,7 @@ class BikeProjectInvestment(BaseProjectInvestment):
         verbose_name='项目',
     )
 
-    class Meta:
+    class Meta(BaseProjectInvestment.Meta):
         db_table = 'bike_project_investments'
         verbose_name = '单车项目投入'
         verbose_name_plural = '单车项目投入'

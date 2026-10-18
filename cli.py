@@ -107,6 +107,18 @@ def _pause_before_exit():
         pass
 
 
+def _has_gunicorn():
+    """当前 Python 环境是否安装了 gunicorn"""
+    try:
+        subprocess.run(
+            [sys.executable, '-c', 'import gunicorn'],
+            capture_output=True, check=True,
+        )
+        return True
+    except (subprocess.CalledProcessError, OSError):
+        return False
+
+
 def _check_python():
     """检查 Python 和 Django 是否可用"""
     try:
@@ -395,11 +407,27 @@ def cmd_start(skip_prepare=False):
         cmd_status()
         return True
 
-    # 启动 Django
-    cmd = [
-        sys.executable, 'manage.py', 'runserver',
-        f'0.0.0.0:{PORT}', '--noreload'
-    ]
+    # 启动服务：Linux/macOS 优先 gunicorn，Windows 回退 runserver
+    if _is_windows():
+        cmd = [sys.executable, 'manage.py', 'runserver', f'0.0.0.0:{PORT}', '--noreload']
+    elif _has_gunicorn():
+        try:
+            workers = int(os.environ.get('GUNICORN_WORKERS', '2'))
+        except (ValueError, TypeError):
+            workers = 2
+        _info(f'使用 gunicorn 启动（workers={max(workers, 1)}）')
+        cmd = [
+            sys.executable, '-m', 'gunicorn', 'config.wsgi:application',
+            '--bind', f'0.0.0.0:{PORT}',
+            '--workers', str(max(workers, 1)),
+            '--timeout', '120',
+            '--access-logfile', '-',
+            '--error-logfile', '-',
+        ]
+    else:
+        _warn('未安装 gunicorn，回退到 runserver（不建议生产使用）')
+        _warn('安装后可获得多进程与超时保护：pip install gunicorn')
+        cmd = [sys.executable, 'manage.py', 'runserver', f'0.0.0.0:{PORT}', '--noreload']
 
     proc = None
     log_f = None
@@ -614,47 +642,88 @@ def cmd_status():
     return True
 
 
-def cmd_backup():
-    """备份数据库。返回 True 表示备份成功"""
-    _info('开始数据库备份...')
-
-    BACKUP_DIR.mkdir(exist_ok=True)
-
-    was_running = False
-    running, pid = _is_running()
-    if running:
-        _warn('服务正在运行，先停止服务以防止数据库文件损坏...')
-        if not cmd_stop():
-            _err('无法停止服务，备份已取消（避免数据库文件损坏）')
-            return False
-        was_running = True
-        time.sleep(1)
-
+def _backup_sqlite(timestamp):
+    """SQLite 在线备份 —— 用 backup API，服务无需停机"""
     if not DB_FILE.exists():
         _err(f'数据库文件不存在: {DB_FILE}')
-        if was_running:
-            _info('恢复服务运行...')
-            cmd_start(skip_prepare=True)
         return False
 
-    # 生成备份文件
-    timestamp = time.strftime('%Y%m%d_%H%M%S')
     backup_file = BACKUP_DIR / f'db_{timestamp}.sqlite3'
-
     try:
-        shutil.copy2(DB_FILE, backup_file)
-        # 同时备份 WAL 和 SHM 文件（如果存在，防止异常退出时丢失未 checkpoint 的事务）
-        for suffix in ('-wal', '-shm'):
-            wal_file = DB_FILE.parent / (DB_FILE.name + suffix)
-            if wal_file.exists():
-                shutil.copy2(wal_file, backup_file.parent / (backup_file.name + suffix))
+        import sqlite3
+        src = sqlite3.connect(str(DB_FILE))
+        dst = sqlite3.connect(str(backup_file))
+        try:
+            with dst:
+                src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
     except Exception as e:
         _err(f'数据库备份失败: {e}')
-        if was_running:
-            _info('恢复服务运行...')
-            cmd_start(skip_prepare=True)
+        backup_file.unlink(missing_ok=True)
         return False
 
+    return _report_backup(backup_file)
+
+
+def _backup_postgres(timestamp):
+    """PostgreSQL —— pg_dump 自定义格式，可用 pg_restore 还原"""
+    if not shutil.which('pg_dump'):
+        _err('未找到 pg_dump，请先安装 PostgreSQL 客户端工具')
+        return False
+
+    backup_file = BACKUP_DIR / f'db_{timestamp}.dump'
+    env = os.environ.copy()
+    env.setdefault('PGPASSWORD', os.environ.get('DB_PASSWORD', ''))
+    cmd = [
+        'pg_dump',
+        '-h', os.environ.get('DB_HOST', 'localhost'),
+        '-p', os.environ.get('DB_PORT', '5432'),
+        '-U', os.environ.get('DB_USER', 'csmp'),
+        '-Fc', '-f', str(backup_file),
+        os.environ.get('DB_NAME', 'csmp'),
+    ]
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    if result.returncode != 0:
+        _err(f'pg_dump 失败: {(result.stderr or "").strip()[:300]}')
+        backup_file.unlink(missing_ok=True)
+        return False
+
+    return _report_backup(backup_file)
+
+
+def _backup_mysql(timestamp):
+    """MySQL / MariaDB —— mysqldump 一致性快照"""
+    if not shutil.which('mysqldump'):
+        _err('未找到 mysqldump，请先安装 MySQL 客户端工具')
+        return False
+
+    backup_file = BACKUP_DIR / f'db_{timestamp}.sql'
+    env = os.environ.copy()
+    # 密码走环境变量而不是命令行，避免出现在进程列表里
+    env['MYSQL_PWD'] = os.environ.get('DB_PASSWORD', '')
+    cmd = [
+        'mysqldump',
+        '-h', os.environ.get('DB_HOST', 'localhost'),
+        '-P', os.environ.get('DB_PORT', '3306'),
+        '-u', os.environ.get('DB_USER', 'csmp'),
+        '--single-transaction', '--routines', '--triggers',
+        os.environ.get('DB_NAME', 'csmp'),
+    ]
+    with open(backup_file, 'wb') as f:
+        result = subprocess.run(cmd, env=env, stdout=f, stderr=subprocess.PIPE)
+
+    if result.returncode != 0:
+        _err(f'mysqldump 失败: {result.stderr.decode("utf-8", "replace").strip()[:300]}')
+        backup_file.unlink(missing_ok=True)
+        return False
+
+    return _report_backup(backup_file)
+
+
+def _report_backup(backup_file):
+    """打印备份结果并清理超出保留数量的旧备份"""
     size = backup_file.stat().st_size
     print()
     print('=' * 44)
@@ -663,25 +732,31 @@ def cmd_backup():
     print(f'  文件大小: {size:,} bytes')
     print('=' * 44)
 
-    # 清理旧备份（保留 30 份，-wal/-shm 伴随文件一并清理）
-    backups = sorted(BACKUP_DIR.glob('*.sqlite3'), key=lambda p: p.stat().st_mtime, reverse=True)
+    backups = sorted(
+        BACKUP_DIR.glob('db_*'), key=lambda p: p.stat().st_mtime, reverse=True,
+    )
     if len(backups) > 30:
         _info('清理旧备份（保留最近 30 份）...')
         for old in backups[30:]:
-            for victim in (old, Path(str(old) + '-wal'), Path(str(old) + '-shm')):
-                try:
-                    victim.unlink(missing_ok=True)
-                except OSError:
-                    _warn(f'清理旧备份失败: {victim.name}')
-
-    # 如果之前在运行，尝试恢复
-    if was_running:
-        _info('恢复服务运行...')
-        if not cmd_start(skip_prepare=True):
-            _warn('备份成功，但服务恢复启动失败，请手动启动')
-            return True  # 备份本身是成功的
-
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                _warn(f'清理旧备份失败: {old.name}')
     return True
+
+
+def cmd_backup():
+    """备份数据库 —— 按当前数据库类型选择备份方式"""
+    engine = os.environ.get('DB_ENGINE', 'sqlite').lower()
+    _info(f'开始数据库备份（{engine}）...')
+    BACKUP_DIR.mkdir(exist_ok=True)
+    timestamp = time.strftime('%Y%m%d_%H%M%S')
+
+    if engine in ('postgres', 'postgresql', 'psql'):
+        return _backup_postgres(timestamp)
+    if engine in ('mysql', 'mariadb'):
+        return _backup_mysql(timestamp)
+    return _backup_sqlite(timestamp)
 
 
 # ---------- 交互式菜单 ----------

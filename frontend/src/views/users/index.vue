@@ -166,147 +166,16 @@
       />
       <div v-if="!currentUser?.is_superuser">
         <el-form label-width="120px">
-          <el-divider content-position="left">页面查看</el-divider>
-          <el-row :gutter="16">
-            <el-col :span="12">
-              <el-form-item label="首页看板">
-                <el-switch v-model="permForm.can_view_dashboard" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="汽车项目">
-                <el-switch v-model="permForm.can_view_car_projects" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="单车项目">
-                <el-switch v-model="permForm.can_view_bike_projects" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="汽车合同">
-                <el-switch v-model="permForm.can_view_car_contracts" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="单车合同">
-                <el-switch v-model="permForm.can_view_bike_contracts" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="汽车结算">
-                <el-switch v-model="permForm.can_view_car_settlements" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="单车结算">
-                <el-switch v-model="permForm.can_view_bike_settlements" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="项目投入">
-                <el-switch v-model="permForm.can_view_investments" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="项目文件">
-                <el-switch v-model="permForm.can_view_documents" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="杂项备查">
-                <el-switch v-model="permForm.can_view_misc" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="往来单位">
-                <el-switch v-model="permForm.can_view_business_partners" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="回本预测">
-                <el-switch v-model="permForm.can_view_payback" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="操作日志">
-                <el-switch v-model="permForm.can_view_logs" />
-              </el-form-item>
-            </el-col>
-          </el-row>
-
-          <el-divider content-position="left">编辑权限</el-divider>
-          <el-row :gutter="16">
-            <el-col :span="12">
-              <el-form-item label="编辑汽车项目">
-                <el-switch v-model="permForm.can_edit_car_projects" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="编辑单车项目">
-                <el-switch v-model="permForm.can_edit_bike_projects" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="编辑汽车合同">
-                <el-switch v-model="permForm.can_edit_car_contracts" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="编辑单车合同">
-                <el-switch v-model="permForm.can_edit_bike_contracts" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="编辑汽车结算">
-                <el-switch v-model="permForm.can_edit_car_settlements" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="编辑单车结算">
-                <el-switch v-model="permForm.can_edit_bike_settlements" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="编辑项目投入">
-                <el-switch v-model="permForm.can_edit_investments" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="编辑项目文件">
-                <el-switch v-model="permForm.can_edit_documents" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="编辑杂项备查">
-                <el-switch v-model="permForm.can_edit_misc" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="编辑往来单位">
-                <el-switch v-model="permForm.can_edit_business_partners" />
-              </el-form-item>
-            </el-col>
-          </el-row>
-
-          <el-divider content-position="left">其他权限</el-divider>
-          <el-row :gutter="16">
-            <el-col :span="12">
-              <el-form-item label="批量导入">
-                <el-switch v-model="permForm.can_import" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="导出Excel">
-                <el-switch v-model="permForm.can_export" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item label="用户管理">
-                <el-switch v-model="permForm.can_manage_users" />
-              </el-form-item>
-            </el-col>
-          </el-row>
+          <template v-for="group in permissionGroups" :key="group.key">
+            <el-divider content-position="left">{{ group.title }}</el-divider>
+            <el-row :gutter="16">
+              <el-col :span="12" v-for="item in group.items" :key="item.name">
+                <el-form-item :label="item.label">
+                  <el-switch v-model="permForm[item.name]" />
+                </el-form-item>
+              </el-col>
+            </el-row>
+          </template>
         </el-form>
       </div>
       <template #footer>
@@ -324,7 +193,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { getUserList, createUser, updateUser, deleteUser, getPasswordResetList, handlePasswordReset } from '@/api'
+import { getUserList, createUser, updateUser, deleteUser, getPasswordResetList, handlePasswordReset, getPermissionMeta } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const loading = ref(false)
@@ -375,7 +244,7 @@ const handleApprove = async (row) => {
 }
 
 const handleReject = async (row) => {
-  let remark = ''
+  let remark
   try {
     const { value } = await ElMessageBox.prompt(
       '请输入拒绝原因（选填）',
@@ -403,11 +272,23 @@ const handleReject = async (row) => {
 
 onMounted(() => {
   loadUsers()
+  loadPermissionMeta()
 })
 
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
+
+// 权限位元数据：由后端按模型字段生成，前端不再硬编码开关
+const permissionGroups = ref([])
+
+const loadPermissionMeta = async () => {
+  try {
+    permissionGroups.value = await getPermissionMeta()
+  } catch (e) {
+    permissionGroups.value = []
+  }
+}
 
 const loadUsers = async () => {
   loading.value = true

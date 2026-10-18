@@ -188,10 +188,48 @@ class ContractBatchUpdateSerializer(serializers.Serializer):
 
 
 # ============================================================
+# 收付双方信息展平（结算、投入共用）
+# ============================================================
+
+class PartnerInfoMixin:
+    """把收款方/支付方/录入人展平成可读字段
+
+    结算与投入两张表结构一致，早前各写了一份完全相同的 7 个方法，
+    这里收敛到一处，改字段时只需改一次。
+    """
+
+    def get_created_by_name(self, obj):
+        if obj.created_by:
+            profile = getattr(obj.created_by, 'profile', None)
+            if profile and profile.real_name:
+                return profile.real_name
+            return obj.created_by.username
+        return None
+
+    def get_payee_partner_name(self, obj):
+        return str(obj.payee_partner) if obj.payee_partner else None
+
+    def get_payee_bank_name(self, obj):
+        return obj.payee_partner.bank_name if obj.payee_partner else None
+
+    def get_payee_bank_account(self, obj):
+        return obj.payee_partner.bank_account if obj.payee_partner else None
+
+    def get_payer_partner_name(self, obj):
+        return str(obj.payer_partner) if obj.payer_partner else None
+
+    def get_payer_bank_name(self, obj):
+        return obj.payer_partner.bank_name if obj.payer_partner else None
+
+    def get_payer_bank_account(self, obj):
+        return obj.payer_partner.bank_account if obj.payer_partner else None
+
+
+# ============================================================
 # 结算 Serializers
 # ============================================================
 
-class BaseSettlementSerializer(serializers.ModelSerializer):
+class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
     project_id = serializers.CharField(max_length=50, allow_blank=False, allow_null=False)
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     created_by_name = serializers.SerializerMethodField()
@@ -220,44 +258,6 @@ class BaseSettlementSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
         return value
 
-    def get_created_by_name(self, obj):
-        if obj.created_by:
-            profile = getattr(obj.created_by, 'profile', None)
-            if profile and profile.real_name:
-                return profile.real_name
-            return obj.created_by.username
-        return None
-
-    def get_payee_partner_name(self, obj):
-        if obj.payee_partner:
-            return str(obj.payee_partner)
-        return None
-
-    def get_payee_bank_name(self, obj):
-        if obj.payee_partner:
-            return obj.payee_partner.bank_name
-        return None
-
-    def get_payee_bank_account(self, obj):
-        if obj.payee_partner:
-            return obj.payee_partner.bank_account
-        return None
-
-    def get_payer_partner_name(self, obj):
-        if obj.payer_partner:
-            return str(obj.payer_partner)
-        return None
-
-    def get_payer_bank_name(self, obj):
-        if obj.payer_partner:
-            return obj.payer_partner.bank_name
-        return None
-
-    def get_payer_bank_account(self, obj):
-        if obj.payer_partner:
-            return obj.payer_partner.bank_account
-        return None
-
 
 class CarSettlementSerializer(BaseSettlementSerializer):
     class Meta(BaseSettlementSerializer.Meta):
@@ -273,7 +273,7 @@ class BikeSettlementSerializer(BaseSettlementSerializer):
 # 项目投入 Serializers
 # ============================================================
 
-class BaseProjectInvestmentSerializer(serializers.ModelSerializer):
+class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSerializer):
     project_id = serializers.CharField(max_length=50, allow_blank=False, allow_null=False)
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     payee_partner_name = serializers.SerializerMethodField()
@@ -294,44 +294,6 @@ class BaseProjectInvestmentSerializer(serializers.ModelSerializer):
         if not related_model.objects.filter(project_id=value).exists():
             raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
         return value
-
-    def get_payee_partner_name(self, obj):
-        if obj.payee_partner:
-            return str(obj.payee_partner)
-        return None
-
-    def get_payee_bank_name(self, obj):
-        if obj.payee_partner:
-            return obj.payee_partner.bank_name
-        return None
-
-    def get_payee_bank_account(self, obj):
-        if obj.payee_partner:
-            return obj.payee_partner.bank_account
-        return None
-
-    def get_payer_partner_name(self, obj):
-        if obj.payer_partner:
-            return str(obj.payer_partner)
-        return None
-
-    def get_payer_bank_name(self, obj):
-        if obj.payer_partner:
-            return obj.payer_partner.bank_name
-        return None
-
-    def get_payer_bank_account(self, obj):
-        if obj.payer_partner:
-            return obj.payer_partner.bank_account
-        return None
-
-    def get_created_by_name(self, obj):
-        if obj.created_by:
-            profile = getattr(obj.created_by, 'profile', None)
-            if profile and profile.real_name:
-                return profile.real_name
-            return obj.created_by.username
-        return None
 
 
 class CarProjectInvestmentSerializer(BaseProjectInvestmentSerializer):

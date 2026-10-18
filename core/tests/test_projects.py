@@ -1,0 +1,77 @@
+"""项目主数据的接口行为测试"""
+from django.contrib.auth.models import User
+from rest_framework.test import APITestCase
+
+from core.models import CarProject, CarContract
+
+
+class ProjectApiTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_superuser('proj_admin', 'a@a.com', 'Passw0rd!x')
+        self.client.force_authenticate(self.user)
+
+    def _create(self, **kwargs):
+        payload = {'project_name': '阳光小区'}
+        payload.update(kwargs)
+        return self.client.post('/api/car-projects/', payload, format='json')
+
+    def test_create_project_parses_platform_time(self):
+        r = self._create(project_id='P001', city='杭州', built_at='2023-12-09 09:38:47')
+        self.assertEqual(r.status_code, 201)
+        # 平台给的是北京时间裸字符串，入库后应按 Asia/Shanghai 带时区
+        self.assertIn('2023-12-09T09:38:47', r.data['built_at'])
+        self.assertEqual(r.data['platform_tag'], '未设置')
+        self.assertEqual(r.data['cooperation_mode'], '未设置')
+        self.assertEqual(r.data['status'], '运营中')
+
+    def test_duplicate_project_id_rejected(self):
+        CarProject.objects.create(project_id='P001', project_name='A')
+        r = self._create(project_id='P001', project_name='B')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('project_id', r.data)
+
+    def test_blank_project_id_stored_as_null(self):
+        r1 = self._create(project_id='', project_name='A')
+        r2 = self._create(project_id='', project_name='B')
+        self.assertEqual(r1.status_code, 201)
+        self.assertEqual(r2.status_code, 201)
+        self.assertIsNone(CarProject.objects.get(pk=r1.data['id']).project_id)
+
+    def test_unset_fields_roundtrip(self):
+        r = self._create(project_id='P002', platform_tag='未设置', cooperation_mode='自营')
+        self.assertEqual(r.status_code, 201)
+        self.assertIsNone(CarProject.objects.get(pk=r.data['id']).platform_tag)
+        self.assertEqual(r.data['platform_tag'], '未设置')
+        self.assertEqual(r.data['cooperation_mode'], '自营')
+
+    def test_end_before_built_rejected(self):
+        r = self._create(
+            project_id='P003',
+            built_at='2024-01-01 00:00:00',
+            end_at='2023-01-01 00:00:00',
+        )
+        self.assertEqual(r.status_code, 400)
+
+    def test_delete_referenced_project_blocked(self):
+        CarProject.objects.create(project_id='P900', project_name='被引用')
+        CarContract.objects.create(project_id='P900', contract_code='HT-1')
+        project = CarProject.objects.get(project_id='P900')
+
+        r = self.client.delete(f'/api/car-projects/{project.id}/')
+        self.assertEqual(r.status_code, 400)
+        self.assertTrue(CarProject.objects.filter(pk=project.id).exists())
+
+    def test_delete_unreferenced_project(self):
+        project = CarProject.objects.create(project_id='P901', project_name='待删除')
+        r = self.client.delete(f'/api/car-projects/{project.id}/')
+        self.assertEqual(r.status_code, 204)
+        self.assertFalse(CarProject.objects.filter(pk=project.id).exists())
+
+    def test_options_only_returns_active(self):
+        CarProject.objects.create(project_id='P1', project_name='启用项目')
+        CarProject.objects.create(project_id='P2', project_name='停用项目', is_active=False)
+
+        r = self.client.get('/api/car-projects/options/')
+        self.assertEqual(r.status_code, 200)
+        ids = [item['project_id'] for item in r.data]
+        self.assertEqual(ids, ['P1'])
