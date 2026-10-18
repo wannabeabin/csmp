@@ -5,6 +5,7 @@
 """
 import secrets
 import string
+from datetime import timedelta
 from django.contrib.auth.models import User
 from django.utils import timezone
 from rest_framework.views import APIView
@@ -12,6 +13,8 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.authtoken.models import Token
+from rest_framework.throttling import ScopedRateThrottle
 
 from .models import PasswordResetRequest, UserProfile
 
@@ -33,6 +36,8 @@ def _generate_temp_password(length=8):
 class PasswordResetRequestView(APIView):
     """提交密码重置申请（无需登录）"""
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'password-reset'
 
     def post(self, request):
         username = request.data.get('username')
@@ -58,10 +63,9 @@ class PasswordResetRequestView(APIView):
             status='pending',
         ).count()
         if pending_count >= 3:
-            return Response(
-                {'error': '您已有多条待处理申请，请等待管理员处理'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            # 静默丢弃，返回与成功一致的结果：
+            # 若在此报错，攻击者可用「是否存在待处理申请」反推用户名是否有效
+            return Response({'message': '申请已提交，管理员会尽快处理'})
 
         PasswordResetRequest.objects.create(
             requester=user,
@@ -82,7 +86,9 @@ class PasswordResetListView(APIView):
             raise PermissionDenied('没有权限')
 
         status_filter = request.query_params.get('status', '')
-        qs = PasswordResetRequest.objects.all()
+        qs = PasswordResetRequest.objects.select_related(
+            'requester', 'requester__profile', 'handled_by', 'handled_by__profile',
+        ).order_by('-created_at')
 
         if status_filter in ('pending', 'approved', 'rejected'):
             qs = qs.filter(status=status_filter)
@@ -94,10 +100,15 @@ class PasswordResetListView(APIView):
         except (ValueError, TypeError):
             page, page_size = 1, 20
 
+        page = max(page, 1)
+        page_size = min(max(page_size, 1), 200)
         total = qs.count()
         start = (page - 1) * page_size
         end = start + page_size
         items = qs[start:end]
+
+        # 临时密码只在处理完成后 7 天内可查看，避免长期明文留存被翻出来
+        reveal_deadline = timezone.now() - timedelta(days=7)
 
         result = []
         for req in items:
@@ -115,7 +126,11 @@ class PasswordResetListView(APIView):
                 'reason': req.reason,
                 'status': req.status,
                 'status_label': req.get_status_display(),
-                'temp_password': req.temp_password if req.status == 'approved' else None,
+                'temp_password': (
+                    req.temp_password
+                    if req.status == 'approved' and req.handled_at and req.handled_at >= reveal_deadline
+                    else None
+                ),
                 'handled_by': handled_by_name,
                 'handled_at': req.handled_at.strftime('%Y-%m-%d %H:%M') if req.handled_at else '',
                 'handle_remark': req.handle_remark,
@@ -157,6 +172,8 @@ class PasswordResetHandleView(APIView):
             temp_pwd = _generate_temp_password()
             req.requester.set_password(temp_pwd)
             req.requester.save()
+            # 重置密码后旧令牌立即作废，防止原持有者继续使用
+            Token.objects.filter(user=req.requester).delete()
 
             req.status = 'approved'
             req.temp_password = temp_pwd

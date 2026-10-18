@@ -17,6 +17,8 @@ import os
 import sys
 import time
 import shutil
+import secrets
+import string
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -304,17 +306,38 @@ def _collect_static():
     return True
 
 
+def _generate_password(length=16):
+    """生成随机初始密码（去掉易混淆的 0/O/1/l/I）"""
+    alphabet = ''.join(
+        c for c in (string.ascii_letters + string.digits) if c not in '0O1lI'
+    )
+    return ''.join(secrets.choice(alphabet) for _ in range(length))
+
+
 def _ensure_admin():
-    """首次部署时确保存在默认超级管理员 admin/admin123（仅当不存在时创建）"""
+    """首次部署时创建超级管理员
+
+    用户名取 CSMP_ADMIN_USERNAME（默认 admin），密码取 CSMP_ADMIN_PASSWORD。
+    未提供密码时随机生成并只打印一次 —— 不再使用 admin123 这类固定默认口令，
+    否则任何知道项目的人都能在首次部署后直接登录超管。
+    """
+    username = os.environ.get('CSMP_ADMIN_USERNAME', 'admin')
+    password = os.environ.get('CSMP_ADMIN_PASSWORD') or _generate_password()
+
     env = os.environ.copy()
-    env['DJANGO_SUPERUSER_PASSWORD'] = 'admin123'
+    env['DJANGO_SUPERUSER_PASSWORD'] = password
     result = subprocess.run(
         [sys.executable, 'manage.py', 'createsuperuser', '--noinput',
-         '--username', 'admin', '--email', 'admin@example.com'],
+         '--username', username, '--email', os.environ.get('CSMP_ADMIN_EMAIL', 'admin@example.com')],
         cwd=str(BASE_DIR), env=env, capture_output=True, text=True,
     )
     if result.returncode == 0:
-        _warn('已创建默认超级管理员 admin / admin123，请登录后尽快修改密码')
+        print()
+        print('=' * 52)
+        _warn(f'已创建超级管理员：{username}')
+        _warn(f'初始密码：{password}')
+        _warn('该密码只显示这一次，请登录后立即修改')
+        print('=' * 52)
 
 
 def _prepare():

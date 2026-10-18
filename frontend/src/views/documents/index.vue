@@ -56,7 +56,7 @@
               :key="link.id"
               size="small"
               style="margin-right: 4px; margin-bottom: 4px"
-            >{{ link.project_name }}</el-tag>
+            ><span v-if="link.business_line">{{ link.business_line === 'car' ? '汽车' : '单车' }} · </span>{{ link.project_name }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="180" fixed="right" align="center">
@@ -180,18 +180,43 @@
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="关联小区">
-          <el-select
-            v-model="formData.project_links_input"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            placeholder="输入小区名，回车添加"
-            style="width: 100%"
-          >
-            <el-option v-for="p in projects" :key="p" :label="p" :value="p" />
-          </el-select>
+        <el-form-item label="关联项目">
+          <div style="display: flex; gap: 8px; width: 100%">
+            <el-select v-model="linkBusinessLine" style="width: 110px" @change="loadLinkProjects()">
+              <el-option label="汽车" value="car" />
+              <el-option label="单车" value="bike" />
+            </el-select>
+            <el-select
+              v-model="linkProjectId"
+              filterable
+              remote
+              clearable
+              :remote-method="searchLinkProjects"
+              :loading="projectLoading"
+              placeholder="搜索并选择项目"
+              style="flex: 1"
+              @change="addProjectLink"
+            >
+              <el-option
+                v-for="p in projectOptions"
+                :key="p.project_id"
+                :label="`${p.project_name}（${p.project_id}）`"
+                :value="p.project_id"
+              />
+            </el-select>
+          </div>
+          <div v-if="formData.project_links_input.length" style="margin-top: 8px">
+            <el-tag
+              v-for="(link, idx) in formData.project_links_input"
+              :key="`${link.business_line}-${link.project_id}`"
+              closable
+              style="margin-right: 6px"
+              @close="removeProjectLink(idx)"
+            >
+              {{ link.business_line === 'car' ? '汽车' : '单车' }} · {{ link.project_name }}
+            </el-tag>
+          </div>
+          <div class="form-hint">文件可同时关联汽车与单车项目；项目需先在「项目」页面登记</div>
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="formData.remark" type="textarea" :rows="3" />
@@ -209,6 +234,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
 import {
+  getProjectOptions,
   getDocumentList,
   createDocument,
   updateDocument,
@@ -231,7 +257,6 @@ const tableData = ref([])
 const total = ref(0)
 const currentPage = ref(1)
 const pageSize = ref(20)
-const projects = ref([])
 
 const filterForm = reactive({
   document_type: '',
@@ -252,12 +277,6 @@ const loadList = async () => {
     tableData.value = res.results || []
     total.value = res.count || 0
 
-    // 收集小区名
-    const all = new Set()
-    tableData.value.forEach((d) => {
-      ;(d.project_links || []).forEach((l) => all.add(l.project_name))
-    })
-    projects.value = [...all]
   } finally {
     loading.value = false
   }
@@ -288,6 +307,46 @@ const submitLoading = ref(false)
 const selectedFile = ref(null)
 const replaceMode = ref(false)
 
+// 关联项目选择（文件可跨业务线关联）
+const linkBusinessLine = ref('car')
+const linkProjectId = ref('')
+const projectOptions = ref([])
+const projectLoading = ref(false)
+
+const loadLinkProjects = async (keyword = '') => {
+  projectLoading.value = true
+  try {
+    const res = await getProjectOptions(
+      linkBusinessLine.value,
+      keyword ? { search: keyword } : {}
+    )
+    projectOptions.value = res || []
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+const searchLinkProjects = (keyword) => loadLinkProjects(keyword || '')
+
+const addProjectLink = (projectId) => {
+  if (!projectId) return
+  const project = projectOptions.value.find((p) => p.project_id === projectId)
+  if (!project) return
+  const exists = formData.project_links_input.some(
+    (l) => l.business_line === linkBusinessLine.value && l.project_id === projectId
+  )
+  if (!exists) {
+    formData.project_links_input.push({
+      business_line: linkBusinessLine.value,
+      project_id: projectId,
+      project_name: project.project_name,
+    })
+  }
+  linkProjectId.value = ''
+}
+
+const removeProjectLink = (index) => formData.project_links_input.splice(index, 1)
+
 const defaultForm = () => ({
   id: null,
   document_name: '',
@@ -315,7 +374,11 @@ const handleAdd = () => {
 
 const handleEdit = (row) => {
   Object.assign(formData, defaultForm(), row, {
-    project_links_input: (row.project_links || []).map((l) => l.project_name),
+    project_links_input: (row.project_links || []).map((l) => ({
+      business_line: l.business_line || 'car',
+      project_id: l.project_id || '',
+      project_name: l.project_name,
+    })),
   })
   selectedFile.value = null
   replaceMode.value = false
@@ -458,5 +521,6 @@ const handleExport = async () => {
 
 onMounted(() => {
   loadList()
+  loadLinkProjects()
 })
 </script>

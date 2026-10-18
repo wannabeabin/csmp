@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Sum, Count, Q
 from django.utils import timezone
@@ -47,6 +48,21 @@ from .serializers import (
     OperationLogSerializer,
 )
 from .permissions import HasModelPermission, user_has_perm
+
+
+# 允许上传的附件类型。刻意排除 html/svg/js 等可被浏览器执行的类型：
+# 若生产环境用 Nginx 托管 /media/，上传 .html 会形成同源 XSS，进而窃取 Token。
+ALLOWED_UPLOAD_EXTENSIONS = {
+    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+    '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tif', '.tiff',
+    '.txt', '.csv', '.zip', '.rar', '.7z', '.dwg', '.dxf',
+}
+
+
+def _check_upload_ext(filename):
+    """返回 (扩展名, 是否允许)"""
+    ext = os.path.splitext(filename or '')[1].lower()
+    return ext, ext in ALLOWED_UPLOAD_EXTENSIONS
 
 
 class OperationLogMixin:
@@ -335,8 +351,15 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # 扩展名白名单，避免上传可执行脚本类文件
+        ext, allowed = _check_upload_ext(file.name)
+        if not allowed:
+            return Response(
+                {'error': f'不支持的文件类型 {ext or "（无扩展名）"}，请上传文档、图片或压缩包'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # 生成 UUID 存储文件名，保留原始扩展名
-        ext = os.path.splitext(file.name)[1]
         stored_name = f'{uuid.uuid4().hex}{ext}'
 
         # 目录: contracts/car/ 或 contracts/bike/
@@ -481,7 +504,8 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
             )
         serializer.is_valid(raise_exception=True)
         contract_data = dict(serializer.validated_data)
-        project_ids = contract_data.pop('project_ids')
+        # 去重，避免同一个项目被重复生成多条合同
+        project_ids = list(dict.fromkeys(contract_data.pop('project_ids')))
 
         # 强制从项目表选择：任一小区ID未登记则整批拒绝
         project_model = model_class._meta.get_field('project').related_model
@@ -506,7 +530,12 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
                     {'error': f'文件大小不能超过 66MB（当前 {uploaded_file.size / 1024 / 1024:.1f}MB）'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
-            ext = os.path.splitext(uploaded_file.name)[1]
+            ext, allowed = _check_upload_ext(uploaded_file.name)
+            if not allowed:
+                return Response(
+                    {'error': f'不支持的文件类型 {ext or "（无扩展名）"}，请上传文档、图片或压缩包'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             stored_name = f'{uuid.uuid4().hex}{ext}'
             rel_dir = os.path.join('contracts', self._get_contract_type_dir())
             abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
@@ -649,9 +678,22 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
         return Response(serializer.data)
 
 
+    def perform_destroy(self, instance):
+        """删除合同时一并清理磁盘上的合同文件"""
+        file_path = instance.contract_file_path
+        super().perform_destroy(instance)
+        if file_path:
+            abs_path = os.path.join(settings.MEDIA_ROOT, file_path)
+            try:
+                if os.path.exists(abs_path):
+                    os.remove(abs_path)
+            except OSError:
+                pass
+
+
 class CarContractViewSet(BaseContractViewSet):
     """汽车合同 API"""
-    queryset = CarContract.objects.all()
+    queryset = CarContract.objects.select_related('project')
     serializer_class = CarContractSerializer
     LOG_TABLE_NAME = 'car_contracts'
     VIEW_PERM = 'can_view_car_contracts'
@@ -660,7 +702,7 @@ class CarContractViewSet(BaseContractViewSet):
 
 class BikeContractViewSet(BaseContractViewSet):
     """单车合同 API"""
-    queryset = BikeContract.objects.all()
+    queryset = BikeContract.objects.select_related('project')
     serializer_class = BikeContractSerializer
     LOG_TABLE_NAME = 'bike_contracts'
     VIEW_PERM = 'can_view_bike_contracts'
@@ -677,6 +719,18 @@ class FileUploadDownloadMixin:
     MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
     FILE_SUB_DIR = ''  # 子类覆盖，如 'project_docs' / 'misc'
 
+    def _delete_stored_file(self, obj):
+        """删除记录时同步清理磁盘文件，避免 media 目录堆积孤儿文件"""
+        path = getattr(obj, 'file_path', None)
+        if not path:
+            return
+        abs_path = os.path.join(settings.MEDIA_ROOT, path)
+        try:
+            if os.path.exists(abs_path):
+                os.remove(abs_path)
+        except OSError:
+            pass
+
     @action(detail=True, methods=['post'], url_path='upload-file',
             parser_classes=[MultiPartParser, FormParser])
     def upload_file(self, request, pk=None):
@@ -692,8 +746,14 @@ class FileUploadDownloadMixin:
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        ext, allowed = _check_upload_ext(file.name)
+        if not allowed:
+            return Response(
+                {'error': f'不支持的文件类型 {ext or "（无扩展名）"}，请上传文档、图片或压缩包'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # 生成 UUID 存储文件名，保留原始扩展名
-        ext = os.path.splitext(file.name)[1]
         stored_name = f'{uuid.uuid4().hex}{ext}'
 
         # 目录: project_docs/ 或 misc/
@@ -867,7 +927,9 @@ class BaseSettlementViewSet(OperationLogMixin, viewsets.ModelViewSet):
 
 class CarSettlementViewSet(BaseSettlementViewSet):
     """汽车结算 API"""
-    queryset = CarSettlement.objects.all()
+    queryset = CarSettlement.objects.select_related(
+        'project', 'payee_partner', 'payer_partner', 'created_by',
+    )
     serializer_class = CarSettlementSerializer
     LOG_TABLE_NAME = 'car_settlements'
     VIEW_PERM = 'can_view_car_settlements'
@@ -876,7 +938,9 @@ class CarSettlementViewSet(BaseSettlementViewSet):
 
 class BikeSettlementViewSet(BaseSettlementViewSet):
     """单车结算 API"""
-    queryset = BikeSettlement.objects.all()
+    queryset = BikeSettlement.objects.select_related(
+        'project', 'payee_partner', 'payer_partner', 'created_by',
+    )
     serializer_class = BikeSettlementSerializer
     LOG_TABLE_NAME = 'bike_settlements'
     VIEW_PERM = 'can_view_bike_settlements'
@@ -923,7 +987,9 @@ class BaseProjectInvestmentViewSet(OperationLogMixin, viewsets.ModelViewSet):
 
 class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     """汽车项目投入 API"""
-    queryset = CarProjectInvestment.objects.all()
+    queryset = CarProjectInvestment.objects.select_related(
+        'project', 'payee_partner', 'payer_partner', 'created_by',
+    )
     serializer_class = CarProjectInvestmentSerializer
     LOG_TABLE_NAME = 'car_project_investments'
     VIEW_PERM = 'can_view_investments'
@@ -932,7 +998,9 @@ class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
 
 class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     """单车项目投入 API"""
-    queryset = BikeProjectInvestment.objects.all()
+    queryset = BikeProjectInvestment.objects.select_related(
+        'project', 'payee_partner', 'payer_partner', 'created_by',
+    )
     serializer_class = BikeProjectInvestmentSerializer
     LOG_TABLE_NAME = 'bike_project_investments'
     VIEW_PERM = 'can_view_investments'
@@ -948,7 +1016,7 @@ class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewset
     permission_classes = [IsAuthenticated, HasModelPermission]
     VIEW_PERM = 'can_view_documents'
     EDIT_PERM = 'can_edit_documents'
-    queryset = ProjectDocumentMain.objects.all()
+    queryset = ProjectDocumentMain.objects.prefetch_related('project_links')
     serializer_class = ProjectDocumentMainSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['document_type']
@@ -970,18 +1038,40 @@ class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewset
     EXPORT_FILENAME = '项目文件导出'
 
     # ---- 关联小区同步（一份文件可关联多个小区）----
-    def _sync_project_links(self, instance, names):
-        """同步「文件-小区」关联：先删后建，去重保序"""
+    def _sync_project_links(self, instance, links):
+        """同步「文件-项目」关联：先校验再重建，按（业务线, 小区ID）去重
+
+        project_name 由项目表回填，避免文件里存的小区名与项目表长期不一致。
+        """
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+
+        rows = []
+        seen = set()
+        for item in links or []:
+            business_line = (item.get('business_line') or '').strip()
+            project_id = str(item.get('project_id') or '').strip()
+            if not business_line or not project_id:
+                continue
+            key = (business_line, project_id)
+            if key in seen:
+                continue
+            project_model = CarProject if business_line == 'car' else BikeProject
+            project = project_model.objects.filter(project_id=project_id).first()
+            if not project:
+                raise DRFValidationError(
+                    {'error': f'项目「{project_id}」不存在，请先在项目表中创建'}
+                )
+            seen.add(key)
+            rows.append(ProjectDocumentLink(
+                document=instance,
+                business_line=business_line,
+                project_id=project_id,
+                project_name=project.project_name,
+            ))
+
         ProjectDocumentLink.objects.filter(document=instance).delete()
-        unique = []
-        for name in names or []:
-            name = (name or '').strip()
-            if name and name not in unique:
-                unique.append(name)
-        if unique:
-            ProjectDocumentLink.objects.bulk_create([
-                ProjectDocumentLink(document=instance, project_name=n) for n in unique
-            ])
+        if rows:
+            ProjectDocumentLink.objects.bulk_create(rows)
 
     def perform_create(self, serializer):
         # 关联小区是写入端字段，不能落到 ProjectDocumentMain 上，需先取出
@@ -1001,6 +1091,10 @@ class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewset
             if links is not None:
                 self._sync_project_links(instance, links)
         self._log_update(instance, old_snapshot)
+
+    def perform_destroy(self, instance):
+        self._delete_stored_file(instance)
+        super().perform_destroy(instance)
 
     @action(detail=False, methods=['get'], url_path='by-project')
     def by_project(self, request):
@@ -1037,6 +1131,10 @@ class MiscellaneousRecordViewSet(OperationLogMixin, FileUploadDownloadMixin, vie
     FILE_SUB_DIR = 'misc'
     LOG_TABLE_NAME = 'miscellaneous_records'
     LOG_DESC_FIELDS = ['title']
+
+    def perform_destroy(self, instance):
+        self._delete_stored_file(instance)
+        super().perform_destroy(instance)
 
     EXPORT_COLUMNS = [
         ('title', '标题'),
@@ -1212,6 +1310,18 @@ class DashboardViewSet(viewsets.ViewSet):
     VIEW_PERM = 'can_view_dashboard'
 
     def list(self, request):
+        """看板数据：聚合查询较重，缓存 60 秒；带 refresh=1 可强制刷新"""
+        cache_key = 'dashboard:v1'
+        if request.query_params.get('refresh') == '1':
+            cache.delete(cache_key)
+
+        payload = cache.get(cache_key)
+        if payload is None:
+            payload = self._build_payload()
+            cache.set(cache_key, payload, 60)
+        return Response(payload)
+
+    def _build_payload(self):
         today = timezone.now().date()
         first_day_of_month = today.replace(day=1)
 
@@ -1289,7 +1399,7 @@ class DashboardViewSet(viewsets.ViewSet):
             .order_by('-count')
         )
 
-        return Response({
+        return {
             'overview': {
                 'car': {
                     'total_contracts': car_total,
@@ -1335,4 +1445,4 @@ class DashboardViewSet(viewsets.ViewSet):
                 'car': car_status_breakdown,
                 'bike': bike_status_breakdown,
             },
-        })
+        }

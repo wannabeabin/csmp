@@ -100,6 +100,56 @@ SETTLEMENT_FIELDS = [
 ]
 
 
+# 数据类型 → 业务线权限位，避免只有「导入/导出」权限的人越权操作其他业务线
+TYPE_PERMISSIONS = {
+    'car-projects': ('can_view_car_projects', 'can_edit_car_projects'),
+    'bike-projects': ('can_view_bike_projects', 'can_edit_bike_projects'),
+    'car-contracts': ('can_view_car_contracts', 'can_edit_car_contracts'),
+    'bike-contracts': ('can_view_bike_contracts', 'can_edit_bike_contracts'),
+    'car-settlements': ('can_view_car_settlements', 'can_edit_car_settlements'),
+    'bike-settlements': ('can_view_bike_settlements', 'can_edit_bike_settlements'),
+}
+
+
+def _check_type_perm(user, data_type, edit=False):
+    """校验用户是否具备该业务线的查看/编辑权限"""
+    view_perm, edit_perm = TYPE_PERMISSIONS.get(data_type, (None, None))
+    required = edit_perm if edit else view_perm
+    return user_has_perm(user, required) if required else True
+
+
+def _get_serializer_class(data_type):
+    """按数据类型返回对应的 ModelSerializer"""
+    from .serializers import (
+        CarProjectSerializer, BikeProjectSerializer,
+        CarContractSerializer, BikeContractSerializer,
+        CarSettlementSerializer, BikeSettlementSerializer,
+    )
+    mapping = {
+        'car-projects': CarProjectSerializer,
+        'bike-projects': BikeProjectSerializer,
+        'car-contracts': CarContractSerializer,
+        'bike-contracts': BikeContractSerializer,
+        'car-settlements': CarSettlementSerializer,
+        'bike-settlements': BikeSettlementSerializer,
+    }
+    return mapping.get(data_type)
+
+
+def _format_serializer_errors(errors):
+    """把 DRF 的错误字典拍平成一行可读文本"""
+    parts = []
+    for field, value in errors.items():
+        if isinstance(value, (list, tuple)):
+            text = '；'.join(str(v) for v in value)
+        elif isinstance(value, dict):
+            text = '；'.join(str(v) for v in value.values())
+        else:
+            text = str(value)
+        parts.append(text if field == 'non_field_errors' else f'{field}: {text}')
+    return '；'.join(parts)
+
+
 def _get_model_by_type(data_type):
     """根据类型获取 Model"""
     mapping = {
@@ -210,15 +260,6 @@ def _is_empty_row(row):
     return True
 
 
-def _is_missing(value):
-    """判断必填字段是否缺失
-
-    只有 None 与空白字符串算缺失。注意金额 0、是否已付 False 都是有效值，
-    用 `not value` 会把它们一并判成缺失，导致「金额为 0」的行无法导入。
-    """
-    return value is None or (isinstance(value, str) and not value.strip())
-
-
 def _record_desc(obj, data_type):
     """生成可读的记录描述，与各 ViewSet 的 LOG_DESC_FIELDS 保持一致"""
     if data_type.endswith('projects'):
@@ -240,6 +281,8 @@ class TemplateDownloadView(APIView):
         fields = _get_fields_by_type(data_type)
         if not fields:
             return Response({'error': '类型错误'}, status=status.HTTP_400_BAD_REQUEST)
+        if not _check_type_perm(request.user, data_type):
+            return Response({'error': '没有该业务线的查看权限'}, status=status.HTTP_403_FORBIDDEN)
 
         wb = Workbook()
         ws = wb.active
@@ -332,13 +375,16 @@ class ImportView(APIView):
     def post(self, request, data_type):
         model_class = _get_model_by_type(data_type)
         fields = _get_fields_by_type(data_type)
-        if not model_class or not fields:
+        serializer_class = _get_serializer_class(data_type)
+        if not model_class or not fields or not serializer_class:
             return Response({'error': '类型错误'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # 检查权限
+        # 检查权限：既要有导入权限，也要有该业务线的编辑权限
         user = request.user
         if not user_has_perm(user, 'can_import'):
             return Response({'error': '没有导入权限'}, status=status.HTTP_403_FORBIDDEN)
+        if not _check_type_perm(user, data_type, edit=True):
+            return Response({'error': '没有该业务线的编辑权限'}, status=status.HTTP_403_FORBIDDEN)
 
         file_obj = request.FILES.get('file')
         if not file_obj:
@@ -355,7 +401,6 @@ class ImportView(APIView):
             return Response({'error': '文件中没有数据'}, status=status.HTTP_400_BAD_REQUEST)
 
         field_names = [f[0] for f in fields]
-        required_fields = [f for f in fields if f[2]]
         created_count = 0
         errors = []
         log_items = []  # (record_id, record_desc, changes)，用于批量补写操作日志
@@ -371,43 +416,32 @@ class ImportView(APIView):
                     if i < len(row):
                         data[field_name] = _parse_value(row[i], field_name)
 
-                # 必填校验（0 / False 属于有效值，不能被判成缺失）
-                missing = [f[0] for f in required_fields if _is_missing(data.get(f[0]))]
-                if missing:
-                    missing_labels = [f[1] for f in required_fields if f[0] in missing]
-                    errors.append(f'第{row_idx}行：缺少必填字段 {", ".join(missing_labels)}')
+                # 空单元格统一丢弃，让序列化器的默认值生效；
+                # 必填字段被丢弃后会由序列化器报「必填」，不会被静默写入
+                data = {k: v for k, v in data.items() if v is not None}
+
+                # 项目表按小区ID幂等更新，便于反复导入平台数据
+                instance = None
+                if data_type in ('car-projects', 'bike-projects') and data.get('project_id'):
+                    instance = model_class.objects.filter(
+                        project_id=data['project_id']
+                    ).first()
+
+                # 统一走序列化器：枚举值、类型、必填、项目存在性全部由此保证。
+                # 早前直接 create(**data) 会绕过 choices，把「进行中」这类
+                # 已废弃状态重新写进库里，后续筛选与统计都会错乱。
+                serializer = serializer_class(instance=instance, data=data)
+                if not serializer.is_valid():
+                    errors.append(
+                        f'第{row_idx}行：{_format_serializer_errors(serializer.errors)}'
+                    )
                     continue
 
-                # 「未设置」还原为 NULL，保持库内语义干净
-                for unset_field in ('platform_tag', 'cooperation_mode'):
-                    if data.get(unset_field) == '未设置':
-                        data[unset_field] = None
-
-                # 项目表：按小区ID幂等更新，便于反复导入平台导出的数据
-                if data_type in ('car-projects', 'bike-projects'):
-                    pid = data.pop('project_id', None)
-                    if pid:
-                        obj, _ = model_class.objects.update_or_create(
-                            project_id=pid, defaults=data,
-                        )
-                    else:
-                        obj = model_class.objects.create(**data)
-                    created_count += 1
-                    log_items.append((obj.id, _record_desc(obj, data_type), None))
-                    continue
-
-                # 业务表：小区ID必须已在项目表中登记，杜绝凭空造项目
-                pid = data.get('project_id')
-                project_model = model_class._meta.get_field('project').related_model
-                if not pid or not project_model.objects.filter(project_id=pid).exists():
-                    errors.append(f'第{row_idx}行：小区ID「{pid or ""}」未在项目表中登记')
-                    continue
-
-                # 结算记录自动记录录入人
+                save_kwargs = {}
                 if data_type in ('car-settlements', 'bike-settlements'):
-                    data['created_by_id'] = user.id
+                    save_kwargs['created_by'] = user
 
-                obj = model_class.objects.create(**data)
+                obj = serializer.save(**save_kwargs)
                 created_count += 1
                 log_items.append((obj.id, _record_desc(obj, data_type), None))
 
@@ -447,9 +481,11 @@ class ExportView(APIView):
         if not model_class or not fields:
             return Response({'error': '类型错误'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # 检查权限
+        # 检查权限：导出需要导出权限 + 该业务线查看权限
         if not user_has_perm(request.user, 'can_export'):
             return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
+        if not _check_type_perm(request.user, data_type):
+            return Response({'error': '没有该业务线的查看权限'}, status=status.HTTP_403_FORBIDDEN)
 
         # 构造查询（支持简单筛选）
         queryset = model_class.objects.all()

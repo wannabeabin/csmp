@@ -49,6 +49,13 @@ class BaseProjectSerializer(serializers.ModelSerializer):
                 data[field] = None
         return super().to_internal_value(data)
 
+    def validate(self, attrs):
+        built = attrs.get('built_at', getattr(self.instance, 'built_at', None))
+        end = attrs.get('end_at', getattr(self.instance, 'end_at', None))
+        if built and end and end < built:
+            raise serializers.ValidationError({'end_at': '撤场时间不能早于建站时间'})
+        return attrs
+
     def validate_project_id(self, value):
         """小区ID 全局唯一，空串统一转 NULL（否则第二条空值会撞唯一约束）"""
         if value is None or not str(value).strip():
@@ -94,6 +101,13 @@ class BaseContractSerializer(serializers.ModelSerializer):
         abstract = True
         exclude = ['project']
         read_only_fields = ['created_at', 'updated_at', 'contract_file_path', 'contract_file_uploaded_at']
+
+    def validate(self, attrs):
+        start = attrs.get('start_date', getattr(self.instance, 'start_date', None))
+        end = attrs.get('end_date', getattr(self.instance, 'end_date', None))
+        if start and end and end < start:
+            raise serializers.ValidationError({'end_date': '结束日期不能早于开始日期'})
+        return attrs
 
     def validate_project_id(self, value):
         """强制从项目表选择：未登记的小区ID一律拒绝"""
@@ -192,6 +206,13 @@ class BaseSettlementSerializer(serializers.ModelSerializer):
         abstract = True
         exclude = ['project']
         read_only_fields = ['created_at', 'updated_at', 'created_by']
+
+    def validate(self, attrs):
+        start = attrs.get('period_start', getattr(self.instance, 'period_start', None))
+        end = attrs.get('period_end', getattr(self.instance, 'period_end', None))
+        if start and end and end < start:
+            raise serializers.ValidationError({'period_end': '结算结束日期不能早于开始日期'})
+        return attrs
 
     def validate_project_id(self, value):
         related_model = self.Meta.model._meta.get_field('project').related_model
@@ -339,11 +360,24 @@ class ProjectDocumentMainSerializer(serializers.ModelSerializer):
     # 关联小区名称列表 — 写入端字段，实际落库由 ProjectDocumentViewSet 同步到
     # project_document_links 表（原实现缺少该字段，导致前端提交的关联小区被静默丢弃）
     project_links_input = serializers.ListField(
-        child=serializers.CharField(max_length=100, allow_blank=False, trim_whitespace=True),
+        child=serializers.DictField(),
         required=False,
         write_only=True,
-        help_text='关联小区名称列表，写入 project_document_links',
+        help_text='关联项目列表，元素形如 {business_line: car/bike, project_id: 平台小区ID}',
     )
+
+    def validate_project_links_input(self, value):
+        """校验业务线与小区ID格式，存在性由 ViewSet 在写入时确认"""
+        cleaned = []
+        for item in value:
+            business_line = (item.get('business_line') or '').strip()
+            project_id = str(item.get('project_id') or '').strip()
+            if business_line not in ('car', 'bike'):
+                raise serializers.ValidationError('业务线只能是 car 或 bike')
+            if not project_id:
+                raise serializers.ValidationError('关联项目缺少小区ID')
+            cleaned.append({'business_line': business_line, 'project_id': project_id})
+        return cleaned
 
     class Meta:
         model = ProjectDocumentMain

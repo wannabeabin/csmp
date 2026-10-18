@@ -39,9 +39,16 @@ DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
 
 # 生产环境安全底线：默认密钥与通配主机名只允许出现在 DEBUG 模式下，
 # 否则一旦忘了改配置就会带着开发密钥和 * 主机名上线。
-if not DEBUG and SECRET_KEY == _SECRET_KEY_INSECURE_DEFAULT:
+# 只比较「是否等于内置默认值」不够：.env.example 里的示例值也是个弱密钥，
+# 照抄模板同样能上线。这里同时拦截 django-insecure- 前缀与明显过短的密钥。
+if not DEBUG and (
+    SECRET_KEY == _SECRET_KEY_INSECURE_DEFAULT
+    or SECRET_KEY.startswith('django-insecure-')
+    or len(SECRET_KEY) < 50
+):
     raise ImproperlyConfigured(
-        'DEBUG=False 时必须设置 DJANGO_SECRET_KEY（生成命令见 .env.example 内注释）'
+        'DEBUG=False 时必须设置足够强度的 DJANGO_SECRET_KEY（长度 >= 50，且不能使用示例值；'
+        '生成命令见 .env.example 内注释）'
     )
 
 _raw_hosts = os.environ.get('ALLOWED_HOSTS', '').strip()
@@ -211,7 +218,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # REST Framework
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework.authentication.TokenAuthentication',
+        # 在 DRF Token 基础上增加有效期校验，避免令牌永久有效
+        'core.authentication.ExpiringTokenAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
@@ -224,6 +232,22 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
+    # 匿名接口限流：登录与密码重置是仅有的两个无需认证的写接口，
+    # 不限流可被用于撞库或刷申请
+    'DEFAULT_THROTTLE_RATES': {
+        'login': '10/min',
+        'password-reset': '5/min',
+        'anon': '120/min',
+    },
+}
+
+# 进程内缓存：看板等只读聚合结果短期缓存，减少重复查询
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'csmp',
+        'TIMEOUT': 300,
+    }
 }
 
 # CORS（CORS_ALLOWED_ORIGINS 逗号分隔，留空表示未限制来源）
@@ -240,6 +264,12 @@ else:
 # 通配来源不能同时携带凭据（浏览器规范不允许）。本项目用 Token 头认证、
 # 不依赖 Cookie，因此仅在明确配置了来源时才允许携带凭据。
 CORS_ALLOW_CREDENTIALS = not CORS_ALLOW_ALL_ORIGINS
+
+# Token 有效期（天）：超过该时长需重新登录；设为 0 表示不限制
+try:
+    TOKEN_TTL_DAYS = int(os.environ.get('TOKEN_TTL_DAYS', '30'))
+except ValueError:
+    TOKEN_TTL_DAYS = 30
 
 # 合同到期预警天数（天），可从环境变量覆盖
 try:

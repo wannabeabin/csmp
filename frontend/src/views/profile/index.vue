@@ -203,8 +203,8 @@ const handleChangePwd = async () => {
       new_password: pwdForm.new_password,
     })
     ElMessage.success('密码修改成功，请重新登录')
-    // 登出并跳转登录页
-    await userStore.logout()
+    // 后端已作废旧令牌，这里只清理本地状态，避免再调登出接口触发 401 提示
+    userStore.clearAuth()
     window.location.href = '/login'
   } finally {
     pwdLoading.value = false

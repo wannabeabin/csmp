@@ -1,5 +1,6 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.core.validators import MinValueValidator
 from decimal import Decimal
 
 
@@ -176,7 +177,9 @@ class BaseContract(models.Model):
     ]
 
     # 基础信息（小区名称、省市区、地址统一由项目表维护）
-    device_count = models.IntegerField('设备数量', default=0)
+    device_count = models.IntegerField(
+        '设备数量', default=0, validators=[MinValueValidator(0)]
+    )
     wechat_public = models.CharField('所属公众号', max_length=50, blank=True, null=True)
 
     # 签约主体
@@ -213,12 +216,14 @@ class BaseContract(models.Model):
         '分成形式', max_length=20, choices=SHARE_FORM_CHOICES, blank=True, null=True
     )
     share_ratio = models.DecimalField(
-        '分成比例', max_digits=8, decimal_places=4, default=Decimal('0')
+        '分成比例', max_digits=8, decimal_places=4, default=Decimal('0'),
+        validators=[MinValueValidator(Decimal('0'))],
     )
 
     # 押金相关
     deposit_amount = models.DecimalField(
-        '押金金额', max_digits=12, decimal_places=2, default=Decimal('0')
+        '押金金额', max_digits=12, decimal_places=2, default=Decimal('0'),
+        validators=[MinValueValidator(Decimal('0'))],
     )
     deposit_status = models.CharField(
         '押金状态', max_length=20, choices=DEPOSIT_STATUS_CHOICES, default='未支付'
@@ -336,7 +341,10 @@ class BaseSettlement(models.Model):
     fee_type = models.CharField('费用类型', max_length=30, choices=FEE_TYPE_CHOICES)
 
     # 金额（通用字段，用于统计汇总）
-    amount = models.DecimalField('金额', max_digits=12, decimal_places=2, default=0)
+    amount = models.DecimalField(
+        '金额', max_digits=12, decimal_places=2, default=0,
+        validators=[MinValueValidator(Decimal('0'))],
+    )
 
     # ---- 计算过程字段（全部可选，按项目结算方式选用）----
     previous_reading = models.DecimalField(
@@ -351,18 +359,23 @@ class BaseSettlement(models.Model):
     )
     electricity_unit_price = models.DecimalField(
         '电费单价', max_digits=8, decimal_places=4, blank=True, null=True,
+        validators=[MinValueValidator(Decimal('0'))],
     )
     electricity_amount = models.DecimalField(
         '电费金额', max_digits=12, decimal_places=2, blank=True, null=True,
+        validators=[MinValueValidator(Decimal('0'))],
     )
     service_unit_price = models.DecimalField(
         '服务费单价', max_digits=8, decimal_places=4, blank=True, null=True,
+        validators=[MinValueValidator(Decimal('0'))],
     )
     service_amount = models.DecimalField(
         '服务费金额', max_digits=12, decimal_places=2, blank=True, null=True,
+        validators=[MinValueValidator(Decimal('0'))],
     )
     service_share_amount = models.DecimalField(
         '服务费分成金额', max_digits=12, decimal_places=2, blank=True, null=True,
+        validators=[MinValueValidator(Decimal('0'))],
     )
 
     payee_partner = models.ForeignKey(
@@ -512,7 +525,10 @@ class BaseProjectInvestment(models.Model):
     investment_type = models.CharField('投入类型', max_length=30, choices=INVESTMENT_TYPE_CHOICES)
 
     # 金额
-    amount = models.DecimalField('金额', max_digits=12, decimal_places=2, default=0)
+    amount = models.DecimalField(
+        '金额', max_digits=12, decimal_places=2, default=0,
+        validators=[MinValueValidator(Decimal('0'))],
+    )
 
     # 日期
     investment_date = models.DateField('投入发生日期', blank=True, null=True,
@@ -677,7 +693,17 @@ class ProjectDocumentMain(models.Model):
 
 
 class ProjectDocumentLink(models.Model):
-    """项目关联文件-小区关联表（多对多）"""
+    """项目关联文件-项目关联表（多对多）
+
+    一份文件可能同时关联汽车与单车项目，而两张项目表彼此独立，
+    因此无法用单个外键表达，这里用「业务线 + 平台小区ID」软关联，
+    project_name 仅作快照冗余，写入时由项目表回填。
+    """
+
+    BUSINESS_LINE_CHOICES = [
+        ('car', '汽车'),
+        ('bike', '单车'),
+    ]
 
     document = models.ForeignKey(
         ProjectDocumentMain,
@@ -686,16 +712,29 @@ class ProjectDocumentLink(models.Model):
         db_constraint=False,
         verbose_name='关联文件',
     )
-    project_name = models.CharField('小区名称', max_length=100)
+    business_line = models.CharField(
+        '业务线', max_length=10, choices=BUSINESS_LINE_CHOICES,
+        blank=True, null=True,
+        help_text='历史数据可能为空',
+    )
+    project_id = models.CharField(
+        '小区ID', max_length=50, blank=True, null=True,
+        help_text='对应项目表中的 platform project_id',
+    )
+    project_name = models.CharField(
+        '小区名称', max_length=100,
+        help_text='写入时由项目表回填，仅作快照',
+    )
     created_at = models.DateTimeField('创建时间', auto_now_add=True)
 
     class Meta:
         db_table = 'project_document_links'
-        verbose_name = '文件-小区关联'
-        verbose_name_plural = '文件-小区关联'
+        verbose_name = '文件-项目关联'
+        verbose_name_plural = '文件-项目关联'
         indexes = [
             models.Index(fields=['document']),
             models.Index(fields=['project_name']),
+            models.Index(fields=['business_line', 'project_id']),
         ]
 
     def __str__(self):
@@ -800,34 +839,14 @@ class UserProfile(models.Model):
         return f'{self.user.username} - {self.real_name or ""}'
 
     def get_permissions(self):
-        """返回权限字典"""
+        """返回权限字典
+
+        从模型字段动态生成，新增权限位时无需再同步修改本方法。
+        """
         return {
-            'can_view_dashboard': self.can_view_dashboard,
-            'can_view_car_contracts': self.can_view_car_contracts,
-            'can_edit_car_contracts': self.can_edit_car_contracts,
-            'can_view_bike_contracts': self.can_view_bike_contracts,
-            'can_edit_bike_contracts': self.can_edit_bike_contracts,
-            'can_view_car_settlements': self.can_view_car_settlements,
-            'can_edit_car_settlements': self.can_edit_car_settlements,
-            'can_view_bike_settlements': self.can_view_bike_settlements,
-            'can_edit_bike_settlements': self.can_edit_bike_settlements,
-            'can_view_documents': self.can_view_documents,
-            'can_edit_documents': self.can_edit_documents,
-            'can_view_misc': self.can_view_misc,
-            'can_edit_misc': self.can_edit_misc,
-            'can_view_business_partners': self.can_view_business_partners,
-            'can_edit_business_partners': self.can_edit_business_partners,
-            'can_view_investments': self.can_view_investments,
-            'can_edit_investments': self.can_edit_investments,
-            'can_view_car_projects': self.can_view_car_projects,
-            'can_edit_car_projects': self.can_edit_car_projects,
-            'can_view_bike_projects': self.can_view_bike_projects,
-            'can_edit_bike_projects': self.can_edit_bike_projects,
-            'can_import': self.can_import,
-            'can_export': self.can_export,
-            'can_manage_users': self.can_manage_users,
-            'can_view_payback': self.can_view_payback,
-            'can_view_logs': self.can_view_logs,
+            field.name: bool(getattr(self, field.name))
+            for field in self._meta.concrete_fields
+            if field.name.startswith('can_')
         }
 
 

@@ -2,11 +2,14 @@
 用户管理 API — 管理员创建/编辑/删除用户，配置权限
 """
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.authtoken.models import Token
 
 from .models import UserProfile
 
@@ -20,6 +23,18 @@ def _permission_fields():
 
 
 PERMISSION_FIELDS = _permission_fields()
+
+
+def _as_bool(value):
+    """把请求里的布尔值统一解析
+
+    bool('false') 会得到 True，直接转换会把「禁用用户」写成启用。
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ('1', 'true', 'yes', 'on')
+    return bool(value)
 
 
 def _apply_permissions(profile, perms):
@@ -59,13 +74,33 @@ class UserViewSet(viewsets.ViewSet):
         raise PermissionDenied('没有用户管理权限')
 
     def list(self, request):
-        """用户列表"""
+        """用户列表（分页）"""
         self._check_admin(request)
 
-        users = User.objects.all().order_by('-date_joined')
+        try:
+            page = int(request.query_params.get('page', 1))
+            page_size = int(request.query_params.get('page_size', 20))
+        except (ValueError, TypeError):
+            page, page_size = 1, 20
+        page = max(page, 1)
+        page_size = min(max(page_size, 1), 200)
+
+        queryset = User.objects.select_related('profile').order_by('-date_joined')
+        total = queryset.count()
+        start = (page - 1) * page_size
+        users = list(queryset[start:start + page_size])
+
+        # 历史用户可能没有 profile，批量补齐后再取一次，避免逐条 get_or_create
+        missing = [u for u in users if getattr(u, 'profile', None) is None]
+        if missing:
+            UserProfile.objects.bulk_create(
+                [UserProfile(user=u) for u in missing], ignore_conflicts=True,
+            )
+            users = list(queryset[start:start + page_size])
+
         result = []
         for u in users:
-            profile, _ = UserProfile.objects.get_or_create(user=u)
+            profile = u.profile
             result.append({
                 'id': u.id,
                 'username': u.username,
@@ -78,7 +113,7 @@ class UserViewSet(viewsets.ViewSet):
                 'date_joined': u.date_joined.strftime('%Y-%m-%d') if u.date_joined else '',
                 'permissions': profile.get_permissions(),
             })
-        return Response(result)
+        return Response({'count': total, 'results': result})
 
     def create(self, request):
         """创建用户"""
@@ -177,16 +212,28 @@ class UserViewSet(viewsets.ViewSet):
             user.email = request.data['email']
         if 'phone' in request.data:
             profile.phone = request.data['phone']
+        deactivated = False
         if 'is_active' in request.data:
+            new_active = _as_bool(request.data['is_active'])
             # 不能禁用自己
-            if user == request.user:
+            if user == request.user and not new_active:
                 return Response({'error': '不能禁用自己'}, status=status.HTTP_400_BAD_REQUEST)
-            user.is_active = bool(request.data['is_active'])
+            user.is_active = new_active
+            deactivated = not new_active
 
         # 修改密码
         new_password = request.data.get('new_password')
+        password_changed = False
         if new_password:
+            try:
+                validate_password(new_password, user=user)
+            except DjangoValidationError as exc:
+                return Response(
+                    {'error': '；'.join(exc.messages)},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             user.set_password(new_password)
+            password_changed = True
 
         # 权限配置（仅白名单字段；非超管不得授予「用户管理」权限）
         _apply_permissions(
@@ -195,6 +242,10 @@ class UserViewSet(viewsets.ViewSet):
 
         user.save()
         profile.save()
+
+        # 改密码或禁用账号后，旧令牌必须立刻作废
+        if password_changed or deactivated:
+            Token.objects.filter(user=user).delete()
 
         return Response({'message': '更新成功'})
 

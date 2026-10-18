@@ -60,7 +60,7 @@ export const updateUserInfo = (data) => request.put('/auth/userinfo/', data)
 // ============================================================
 // 用户管理
 // ============================================================
-export const getUserList = () => request.get('/users/')
+export const getUserList = (params) => request.get('/users/', { params })
 export const getUserDetail = (id) => request.get(`/users/${id}/`)
 export const createUser = (data) => request.post('/users/', data)
 export const updateUser = (id, data) => request.put(`/users/${id}/`, data)
@@ -260,7 +260,8 @@ export const generateSettlementSheet = async (dataType, params) => {
     }
     throw new Error(message)
   }
-  const filename = params?.project_name ? `${params.project_name}_结算单.xlsx` : '结算单.xlsx'
+  // 文件名以后端返回的 Content-Disposition 为准，避免前端拼错或参数改名后失效
+  const filename = parseFilename(res.headers.get('Content-Disposition'), '结算单.xlsx')
   triggerDownload(await res.blob(), filename)
 }
 

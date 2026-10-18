@@ -3,46 +3,29 @@
 """
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authtoken.models import Token
+from rest_framework.throttling import ScopedRateThrottle
 
 from .models import UserProfile
 
 
 def get_user_permissions(user):
-    """获取用户权限 — 超级管理员自动拥有全部权限"""
+    """获取用户权限 — 超级管理员自动拥有全部权限
+
+    权限键从 UserProfile 字段动态生成，新增权限位时无需同步改这里。
+    """
     if user.is_superuser:
         return {
-            'can_view_dashboard': True,
-            'can_view_car_contracts': True,
-            'can_edit_car_contracts': True,
-            'can_view_bike_contracts': True,
-            'can_edit_bike_contracts': True,
-            'can_view_car_settlements': True,
-            'can_edit_car_settlements': True,
-            'can_view_bike_settlements': True,
-            'can_edit_bike_settlements': True,
-            'can_view_documents': True,
-            'can_edit_documents': True,
-            'can_view_misc': True,
-            'can_edit_misc': True,
-            'can_view_business_partners': True,
-            'can_edit_business_partners': True,
-            'can_view_investments': True,
-            'can_edit_investments': True,
-            'can_view_car_projects': True,
-            'can_edit_car_projects': True,
-            'can_view_bike_projects': True,
-            'can_edit_bike_projects': True,
-            'can_import': True,
-            'can_export': True,
-            'can_manage_users': True,
-            'can_view_payback': True,
-            'can_view_logs': True,
+            field.name: True
+            for field in UserProfile._meta.concrete_fields
+            if field.name.startswith('can_')
         }
     profile, _ = UserProfile.objects.get_or_create(user=user)
     return profile.get_permissions()
@@ -51,6 +34,8 @@ def get_user_permissions(user):
 class LoginView(APIView):
     """登录 — 返回 Token 和用户信息"""
     permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'login'
 
     def post(self, request):
         username = request.data.get('username')
@@ -144,7 +129,6 @@ class UserInfoView(APIView):
             profile.real_name = real_name
         if email is not None:
             user.email = email
-            user.save()
 
         # 修改密码
         if old_password and new_password:
@@ -153,17 +137,21 @@ class UserInfoView(APIView):
                     {'error': '原密码错误'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            try:
+                validate_password(new_password, user=user)
+            except DjangoValidationError as exc:
+                return Response(
+                    {'error': '；'.join(exc.messages)},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             user.set_password(new_password)
             user.save()
-            # 重新生成 token
+            # 密码变更后旧令牌一律作废，强制重新登录
             Token.objects.filter(user=user).delete()
-            token = Token.objects.create(user=user)
             profile.save()
-            return Response({
-                'message': '密码修改成功，请重新登录',
-                'token': token.key,
-            })
+            return Response({'message': '密码修改成功，请重新登录'})
 
+        user.save()
         profile.save()
         return Response({
             'message': '更新成功',

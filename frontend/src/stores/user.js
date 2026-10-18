@@ -28,18 +28,23 @@ export const useUserStore = defineStore('user', {
       return res
     },
 
-    async logout() {
-      try {
-        await logout()
-      } catch (e) {
-        // 忽略错误
-      }
+    /** 只清理本地登录态，不调用后端（令牌已失效时使用） */
+    clearAuth() {
       this.token = ''
       this.userInfo = null
       this.permissions = {}
       localStorage.removeItem('token')
       localStorage.removeItem('userInfo')
       localStorage.removeItem('permissions')
+    },
+
+    async logout() {
+      try {
+        await logout()
+      } catch (e) {
+        // 忽略错误
+      }
+      this.clearAuth()
     },
 
     async fetchUserInfo() {

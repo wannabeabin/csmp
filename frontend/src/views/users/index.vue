@@ -10,7 +10,7 @@
               </el-button>
             </div>
             <div class="toolbar-right">
-              <span class="toolbar-count">共 {{ userList.length }} 个用户</span>
+              <span class="toolbar-count">共 {{ total }} 个用户</span>
             </div>
           </div>
 
@@ -47,6 +47,18 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <div class="pagination">
+        <el-pagination
+          v-model:current-page="currentPage"
+          v-model:page-size="pageSize"
+          :page-sizes="[10, 20, 50]"
+          :total="total"
+          layout="total, sizes, prev, pager, next"
+          @size-change="handleSizeChange"
+          @current-change="handlePageChange"
+        />
+      </div>
         </el-tab-pane>
 
         <el-tab-pane :label="'重置申请' + (pendingCount > 0 ? ' (' + pendingCount + ')' : '')" name="reset">
@@ -393,13 +405,33 @@ onMounted(() => {
   loadUsers()
 })
 
+const currentPage = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+
 const loadUsers = async () => {
   loading.value = true
   try {
-    userList.value = await getUserList()
+    const res = await getUserList({
+      page: currentPage.value,
+      page_size: pageSize.value,
+    })
+    userList.value = res.results || []
+    total.value = res.count || 0
   } finally {
     loading.value = false
   }
+}
+
+const handlePageChange = (page) => {
+  currentPage.value = page
+  loadUsers()
+}
+
+const handleSizeChange = (size) => {
+  pageSize.value = size
+  currentPage.value = 1
+  loadUsers()
 }
 
 // 新增/编辑
