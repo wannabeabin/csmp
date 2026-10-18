@@ -71,6 +71,7 @@
       <el-table :data="tableData" stripe v-loading="loading" style="width: 100%">
         <el-table-column prop="contract_code" label="合同编号" width="140" />
         <el-table-column prop="project_name" label="小区名称" min-width="140" show-overflow-tooltip />
+        <el-table-column prop="wechat_public" label="公众号" width="110" show-overflow-tooltip />
         <el-table-column prop="contract_type" label="类型" width="90" align="center">
           <template #default="{ row }">
             <el-tag size="small">{{ row.contract_type }}</el-tag>
@@ -248,11 +249,6 @@
               <el-col :span="12">
                 <el-form-item label="业务员">
                   <el-input v-model="formData.salesman" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="所属公众号">
-                  <el-input v-model="formData.wechat_public" />
                 </el-form-item>
               </el-col>
             </el-row>
@@ -732,7 +728,6 @@ const activeTab = ref('basic')
 const defaultFormData = () => ({
   project_id: '',
   device_count: 0,
-  wechat_public: '',
   party_a: '',
   party_b: '',
   party_c: '',

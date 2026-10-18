@@ -51,6 +51,8 @@ PROJECT_FIELDS = [
     ('project_name', '小区名称', True),
     ('platform_tag', '标识', False),
     ('cooperation_mode', '合作模式', False),
+    ('wechat_public', '公众号', False),
+    ('operating_company', '运营公司', False),
     ('province', '省份', False),
     ('city', '城市', False),
     ('district', '区县', False),
@@ -64,7 +66,6 @@ PROJECT_FIELDS = [
 CONTRACT_FIELDS = [
     ('project_id', '小区ID', True),
     ('device_count', '设备数量', False),
-    ('wechat_public', '所属公众号', False),
     ('party_a', '甲方', False),
     ('party_b', '乙方', False),
     ('party_c', '丙方', False),
@@ -185,10 +186,13 @@ def _export_fields(data_type):
     整张表只看得到一串ID，故只在导出路径补一列。
     """
     fields = list(_get_fields_by_type(data_type))
-    if data_type in (
-        'car-contracts', 'bike-contracts',
-        'car-settlements', 'bike-settlements',
-    ):
+    if data_type in ('car-contracts', 'bike-contracts'):
+        # 公众号已不落合同表，导出时从项目表带出
+        return [
+            ('project_name', '小区名称', False),
+            ('wechat_public', '公众号', False),
+        ] + fields
+    if data_type in ('car-settlements', 'bike-settlements'):
         return [('project_name', '小区名称', False)] + fields
     return fields
 
@@ -318,13 +322,13 @@ class TemplateDownloadView(APIView):
         # 示例行（第3行）
         if data_type in ('car-projects', 'bike-projects'):
             sample = [
-                '10001', '示例小区', '未设置', '未设置',
+                '10001', '示例小区', '未设置', '未设置', '66物联', '示例运营公司',
                 '云南省', '昆明市', '五华区', '示例路1号',
                 '运营中', '2023-12-09 09:38:47', '', '备注内容',
             ]
         elif data_type in ('car-contracts', 'bike-contracts'):
             sample = [
-                '10001', 10, '示例公众号',
+                '10001', 10,
                 '我方公司', '对方公司', '',
                 'HT-2026-001', '示例合同', '项目合同', '运营中',
                 '2026-01-01', '2026-01-01', '2028-12-31',
@@ -429,7 +433,25 @@ class ImportView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        field_names = [f[0] for f in fields]
+        # 按表头名匹配字段，而不是按列位置：模板增列、用户调换列序都不会错位
+        header_row = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
+        label_to_field = {label: name for name, label, _ in fields}
+        col_map = {}
+        for idx, label in enumerate(header_row):
+            field = label_to_field.get(str(label).strip() if label is not None else '')
+            if field and field not in col_map.values():
+                col_map[idx] = field
+
+        missing_required = [
+            label for name, label, required in fields
+            if required and name not in col_map.values()
+        ]
+        if missing_required:
+            return Response(
+                {'error': f'表头缺少必填列：{"、".join(missing_required)}，请下载最新模板'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         created_count = 0
         errors = []
         log_items = []  # (record_id, record_desc, changes)，用于批量补写操作日志
@@ -441,7 +463,7 @@ class ImportView(APIView):
 
             try:
                 data = {}
-                for i, field_name in enumerate(field_names):
+                for i, field_name in col_map.items():
                     if i < len(row):
                         data[field_name] = _parse_value(row[i], field_name)
 

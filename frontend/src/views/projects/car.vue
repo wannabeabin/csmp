@@ -47,6 +47,8 @@
         <el-table-column prop="project_name" label="小区名称" min-width="180" show-overflow-tooltip />
         <el-table-column prop="platform_tag" label="标识" width="120" show-overflow-tooltip />
         <el-table-column prop="cooperation_mode" label="合作模式" width="130" show-overflow-tooltip />
+        <el-table-column prop="wechat_public" label="公众号" width="120" show-overflow-tooltip />
+        <el-table-column prop="operating_company" label="运营公司" min-width="180" show-overflow-tooltip />
         <el-table-column label="地区" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
             {{ [row.province, row.city, row.district].filter(Boolean).join(' ') || '—' }}
@@ -119,6 +121,18 @@
           <el-col :span="12">
             <el-form-item label="合作模式">
               <el-input v-model="formData.cooperation_mode" placeholder="未设置" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="公众号">
+              <el-input v-model="formData.wechat_public" placeholder="如 66物联" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="运营公司">
+              <el-input v-model="formData.operating_company" placeholder="平台上的运营主体" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -284,6 +298,8 @@ const defaultFormData = () => ({
   project_name: '',
   platform_tag: '',
   cooperation_mode: '',
+  wechat_public: '',
+  operating_company: '',
   province: '',
   city: '',
   district: '',

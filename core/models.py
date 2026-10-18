@@ -80,6 +80,14 @@ class BaseProject(models.Model):
         '合作模式', max_length=30, blank=True, null=True,
         help_text='自行标记的合作方式；未填写表示未设置',
     )
+    wechat_public = models.CharField(
+        '公众号', max_length=50, blank=True, null=True,
+        help_text='平台公众号，如 66物联',
+    )
+    operating_company = models.CharField(
+        '运营公司', max_length=100, blank=True, null=True,
+        help_text='平台上的运营公司主体',
+    )
 
     # 地址
     province = models.CharField('省份', max_length=30, blank=True, null=True)
@@ -112,6 +120,8 @@ class BaseProject(models.Model):
             models.Index(fields=['status']),
             models.Index(fields=['city']),
             models.Index(fields=['is_active']),
+            models.Index(fields=['wechat_public']),
+            models.Index(fields=['operating_company']),
         ]
 
     def __str__(self):
@@ -180,7 +190,6 @@ class BaseContract(models.Model):
     device_count = models.IntegerField(
         '设备数量', default=0, validators=[MinValueValidator(0)]
     )
-    wechat_public = models.CharField('所属公众号', max_length=50, blank=True, null=True)
 
     # 签约主体
     party_a = models.CharField('甲方（付款方）', max_length=100, blank=True, null=True)
@@ -266,6 +275,11 @@ class BaseContract(models.Model):
     def project_name(self):
         """项目名称（只读，来源于项目表，供日志描述与导出复用）"""
         return self.project.project_name if self.project_id else ''
+
+    @property
+    def wechat_public(self):
+        """公众号（只读，统一取自项目表）"""
+        return self.project.wechat_public if self.project_id else None
 
     def __str__(self):
         return f'{self.contract_code} - {self.project_name}'

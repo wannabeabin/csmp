@@ -9,12 +9,12 @@ from rest_framework.test import APITestCase
 from core.models import CarProject, CarContract, UserProfile
 
 PROJECT_HEADERS = [
-    '小区ID', '小区名称', '标识', '合作模式', '省份', '城市', '区县',
-    '详细地址', '状态', '建站时间', '撤场时间', '备注',
+    '小区ID', '小区名称', '标识', '合作模式', '公众号', '运营公司',
+    '省份', '城市', '区县', '详细地址', '状态', '建站时间', '撤场时间', '备注',
 ]
 
 CONTRACT_HEADERS = [
-    '小区ID', '设备数量', '所属公众号', '甲方', '乙方', '丙方',
+    '小区ID', '设备数量', '甲方', '乙方', '丙方',
     '合同编号', '合同名称', '合同类型', '状态', '签订日期', '开始日期', '结束日期',
     '电费结算标准', '场地费结算标准', '服务费结算标准', '结算规则说明',
     '分成模式', '分成形式', '分成比例', '押金金额', '押金状态',
@@ -56,8 +56,8 @@ class ProjectImportTests(APITestCase):
     def test_import_project_with_platform_time(self):
         content = build_xlsx(
             PROJECT_HEADERS,
-            [['P700', '导入小区', '未设置', '未设置', '云南省', '昆明市', '五华区',
-              '某路1号', '运营中', '2023-12-09 09:38:47', '', '']],
+            [['P700', '导入小区', '未设置', '未设置', '66物联', '广州帝兴科技有限公司',
+              '云南省', '昆明市', '五华区', '某路1号', '运营中', '2023-12-09 09:38:47', '', '']],
         )
         r = self._upload(content)
         self.assertEqual(r.status_code, 200)
@@ -66,6 +66,8 @@ class ProjectImportTests(APITestCase):
         project = CarProject.objects.get(project_id='P700')
         self.assertEqual(str(project.built_at.astimezone().strftime('%Y-%m-%d %H:%M:%S')),
                          '2023-12-09 09:38:47')
+        self.assertEqual(project.wechat_public, '66物联')
+        self.assertEqual(project.operating_company, '广州帝兴科技有限公司')
         # 「未设置」入库为 NULL
         self.assertIsNone(project.platform_tag)
         self.assertIsNone(project.cooperation_mode)
@@ -73,13 +75,15 @@ class ProjectImportTests(APITestCase):
     def test_reimport_updates_instead_of_duplicating(self):
         content = build_xlsx(
             PROJECT_HEADERS,
-            [['P701', '第一次', '未设置', '未设置', '', '', '', '', '运营中', '', '', '']],
+            [['P701', '第一次', '未设置', '未设置', '66物联', '广州帝兴科技有限公司',
+              '', '', '', '', '运营中', '', '', '']],
         )
         self._upload(content)
 
         content = build_xlsx(
             PROJECT_HEADERS,
-            [['P701', '第二次改名', '未设置', '未设置', '', '', '', '', '已撤场', '', '', '']],
+            [['P701', '第二次改名', '未设置', '未设置', '66好运', '广州帝能云科技股份有限公司',
+              '', '', '', '', '已撤场', '', '', '']],
         )
         self._upload(content)
 
@@ -87,6 +91,27 @@ class ProjectImportTests(APITestCase):
         project = CarProject.objects.get(project_id='P701')
         self.assertEqual(project.project_name, '第二次改名')
         self.assertEqual(project.status, '已撤场')
+        self.assertEqual(project.wechat_public, '66好运')
+        self.assertEqual(project.operating_company, '广州帝能云科技股份有限公司')
+
+    def test_old_template_without_new_columns_still_works(self):
+        """旧模板少两列时按表头匹配，省份不会被错写进公众号"""
+        old_headers = [
+            '小区ID', '小区名称', '标识', '合作模式', '省份', '城市', '区县',
+            '详细地址', '状态', '建站时间', '撤场时间', '备注',
+        ]
+        content = build_xlsx(
+            old_headers,
+            [['P703', '旧模板小区', '未设置', '未设置', '云南省', '昆明市', '五华区',
+              '某路1号', '运营中', '', '', '']],
+        )
+        r = self._upload(content)
+        self.assertEqual(r.status_code, 200)
+
+        project = CarProject.objects.get(project_id='P703')
+        self.assertEqual(project.province, '云南省')
+        self.assertIsNone(project.wechat_public)
+        self.assertIsNone(project.operating_company)
 
     def test_import_row_limit(self):
         rows = [[''] * len(PROJECT_HEADERS) for _ in range(5001)]
@@ -97,7 +122,7 @@ class ProjectImportTests(APITestCase):
     def test_import_missing_name_rejected(self):
         content = build_xlsx(
             PROJECT_HEADERS,
-            [['P702', '', '未设置', '未设置', '', '', '', '', '运营中', '', '', '']],
+            [['P702', '', '未设置', '未设置', '', '', '', '', '', '', '运营中', '', '', '']],
         )
         r = self._upload(content)
         self.assertEqual(r.data['success_count'], 0)
@@ -117,7 +142,7 @@ class ContractImportExportTests(APITestCase):
 
     def test_import_rejects_deprecated_status(self):
         r = self._upload([[
-            'P800', '', '', '', '', '', 'HT-IMP1', '', '项目合同', '进行中',
+            'P800', '', '', '', '', 'HT-IMP1', '', '项目合同', '进行中',
             '', '', '', '', '', '', '', '', '', 0, 0, '未支付', '', '', '', '', '',
         ]])
         self.assertEqual(r.data['success_count'], 0)
@@ -125,7 +150,7 @@ class ContractImportExportTests(APITestCase):
 
     def test_import_rejects_unknown_project(self):
         r = self._upload([[
-            'P999', '', '', '', '', '', 'HT-IMP2', '', '项目合同', '运营中',
+            'P999', '', '', '', '', 'HT-IMP2', '', '项目合同', '运营中',
             '', '', '', '', '', '', '', '', '', 0, 0, '未支付', '', '', '', '', '',
         ]])
         self.assertEqual(r.data['success_count'], 0)

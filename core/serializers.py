@@ -103,6 +103,7 @@ class BaseContractSerializer(serializers.ModelSerializer):
     city = serializers.CharField(source='project.city', read_only=True)
     district = serializers.CharField(source='project.district', read_only=True)
     address = serializers.CharField(source='project.address', read_only=True)
+    wechat_public = serializers.CharField(source='project.wechat_public', read_only=True)
 
     class Meta:
         abstract = True
@@ -141,9 +142,8 @@ class ContractBatchCreateSerializer(serializers.Serializer):
         help_text='平台小区ID列表，必须在对应项目表中已存在',
     )
 
-    # 合同字段（小区名称与省市区地址由项目表带出，不在此录入）
+    # 合同字段（小区名称、省市区地址、公众号均由项目表带出，不在此录入）
     device_count = serializers.IntegerField(required=False, default=0)
-    wechat_public = serializers.CharField(max_length=50, required=False, allow_null=True)
 
     party_a = serializers.CharField(max_length=100, required=False, allow_null=True)
     party_b = serializers.CharField(max_length=100, required=False, allow_null=True)

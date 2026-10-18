@@ -26,6 +26,16 @@ class ProjectApiTests(APITestCase):
         self.assertEqual(r.data['cooperation_mode'], '未设置')
         self.assertEqual(r.data['status'], '运营中')
 
+    def test_create_project_with_platform_attributes(self):
+        r = self._create(
+            project_id='P010',
+            wechat_public='66物联',
+            operating_company='广州帝兴科技有限公司',
+        )
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data['wechat_public'], '66物联')
+        self.assertEqual(r.data['operating_company'], '广州帝兴科技有限公司')
+
     def test_duplicate_project_id_rejected(self):
         CarProject.objects.create(project_id='P001', project_name='A')
         r = self._create(project_id='P001', project_name='B')

@@ -35,6 +35,16 @@ class ContractApiTests(APITestCase):
         self.assertEqual(r.data['city'], '杭州')
         self.assertEqual(r.data['status'], '运营中')
 
+    def test_contract_reads_wechat_public_from_project(self):
+        CarProject.objects.filter(project_id='P100').update(wechat_public='66物联')
+        r = self.client.post(
+            '/api/car-contracts/',
+            {'project_id': 'P100', 'contract_code': 'HT-WX'},
+            format='json',
+        )
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.data['wechat_public'], '66物联')
+
     def test_deprecated_status_rejected(self):
         r = self.client.post(
             '/api/car-contracts/',
