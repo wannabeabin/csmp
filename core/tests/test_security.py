@@ -1,4 +1,5 @@
 """认证、权限与文件上传的安全行为测试"""
+import json
 import os
 import shutil
 import tempfile
@@ -131,6 +132,33 @@ class UploadTests(APITestCase):
         self.assertEqual(r.status_code, 204)
         self.assertFalse(os.path.exists(abs_path))
 
+    def test_shared_file_survives_until_last_contract_deleted(self):
+        """批量新增的多条合同共用一份文件，删单条不能把文件删掉"""
+        CarProject.objects.create(project_id='P302', project_name='第二个小区')
+        upload = SimpleUploadedFile('batch.pdf', b'%PDF-1.4', content_type='application/pdf')
+        r = self.client.post(
+            '/api/car-contracts/batch-create/',
+            {
+                'contract_code': 'HT-SHARE',
+                'project_ids': json.dumps(['P300', 'P302']),
+                'file': upload,
+            },
+            format='multipart',
+        )
+        self.assertEqual(r.status_code, 201)
+
+        contracts = list(CarContract.objects.filter(contract_code='HT-SHARE'))
+        self.assertEqual(len(contracts), 2)
+        self.assertEqual(contracts[0].contract_file_path, contracts[1].contract_file_path)
+        abs_path = os.path.join(TEST_MEDIA_ROOT, contracts[0].contract_file_path)
+        self.assertTrue(os.path.exists(abs_path))
+
+        self.client.delete(f'/api/car-contracts/{contracts[0].id}/')
+        self.assertTrue(os.path.exists(abs_path))
+
+        self.client.delete(f'/api/car-contracts/{contracts[1].id}/')
+        self.assertFalse(os.path.exists(abs_path))
+
     def test_delete_document_removes_file(self):
         doc = ProjectDocumentMain.objects.create(document_name='资料')
         good = SimpleUploadedFile('b.pdf', b'%PDF-1.4', content_type='application/pdf')
@@ -184,6 +212,24 @@ class DocumentLinkTests(APITestCase):
         self.assertEqual(len(r.data['project_links']), 1)
         self.assertEqual(r.data['project_links'][0]['project_name'], '汽车小区')
         self.assertEqual(r.data['project_links'][0]['business_line'], 'car')
+
+    def test_query_documents_by_project(self):
+        created = self.client.post(
+            '/api/project-documents/',
+            {
+                'document_name': '按项目查',
+                'project_links_input': [{'business_line': 'car', 'project_id': 'P400'}],
+            },
+            format='json',
+        )
+        doc_id = created.data['id']
+
+        r = self.client.get('/api/project-documents/by-project/?business_line=car&project_id=P400')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([d['id'] for d in r.data], [doc_id])
+
+        r = self.client.get('/api/project-documents/by-project/')
+        self.assertEqual(r.status_code, 400)
 
     def test_invalid_business_line_rejected(self):
         r = self.client.post(

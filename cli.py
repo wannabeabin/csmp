@@ -161,7 +161,10 @@ def _is_running():
             try:
                 cmdline = proc.cmdline()
                 cmdline_str = ' '.join(cmdline).lower()
-                if 'manage.py' in cmdline_str and 'runserver' in cmdline_str:
+                # 兼容两种启动方式：runserver（Windows/未装 gunicorn）与 gunicorn
+                is_runserver = 'manage.py' in cmdline_str and 'runserver' in cmdline_str
+                is_gunicorn = 'gunicorn' in cmdline_str and 'config.wsgi' in cmdline_str
+                if is_runserver or is_gunicorn:
                     return True, pid
             except (psutil.AccessDenied, psutil.NoSuchProcess):
                 # 拿不到命令行就降级用进程名判断

@@ -90,7 +90,14 @@ class BaseContractSerializer(serializers.ModelSerializer):
     小区名称与省市区地址不再落库，由关联项目表只读带出。
     """
 
-    project_id = serializers.CharField(max_length=50, allow_blank=False, allow_null=False)
+    project_id = serializers.CharField(
+        max_length=50, allow_blank=False, allow_null=False,
+        error_messages={
+            'required': '请选择项目',
+            'blank': '请选择项目',
+            'null': '请选择项目',
+        },
+    )
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     province = serializers.CharField(source='project.province', read_only=True)
     city = serializers.CharField(source='project.city', read_only=True)
@@ -230,7 +237,14 @@ class PartnerInfoMixin:
 # ============================================================
 
 class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
-    project_id = serializers.CharField(max_length=50, allow_blank=False, allow_null=False)
+    project_id = serializers.CharField(
+        max_length=50, allow_blank=False, allow_null=False,
+        error_messages={
+            'required': '请选择项目',
+            'blank': '请选择项目',
+            'null': '请选择项目',
+        },
+    )
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     created_by_name = serializers.SerializerMethodField()
     payee_partner_name = serializers.SerializerMethodField()
@@ -274,7 +288,14 @@ class BikeSettlementSerializer(BaseSettlementSerializer):
 # ============================================================
 
 class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSerializer):
-    project_id = serializers.CharField(max_length=50, allow_blank=False, allow_null=False)
+    project_id = serializers.CharField(
+        max_length=50, allow_blank=False, allow_null=False,
+        error_messages={
+            'required': '请选择项目',
+            'blank': '请选择项目',
+            'null': '请选择项目',
+        },
+    )
     project_name = serializers.CharField(source='project.project_name', read_only=True)
     payee_partner_name = serializers.SerializerMethodField()
     payee_bank_name = serializers.SerializerMethodField()

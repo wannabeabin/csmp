@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from openpyxl import Workbook, load_workbook
+from openpyxl.comments import Comment
 from urllib.parse import quote
 
 from .models import (
@@ -25,6 +26,9 @@ from .models import (
     OperationLog,
 )
 from .permissions import user_has_perm
+
+# 单次导入行数上限：超过后请求会长时间占用 worker，且错误信息难以阅读
+MAX_IMPORT_ROWS = 5000
 
 
 # 数据类型 → 操作日志的表名（与 OperationLog.TABLE_CHOICES 保持一致）
@@ -337,7 +341,12 @@ class TemplateDownloadView(APIView):
                 '否', '',
                 '备注',
             ]
-        ws.append(sample)
+        # 示例写在表头批注里，不再单独占一行：
+        # 早前示例固定在第 3 行，用户不删除就会连同真实数据一起被导入
+        ws.cell(row=1, column=1).comment = Comment(
+            '示例：' + '，'.join('' if v is None else str(v) for v in sample),
+            '系统', width=420, height=180,
+        )
 
         # 调整列宽
         for i in range(1, len(fields) + 1):
@@ -414,6 +423,11 @@ class ImportView(APIView):
         rows = list(ws.iter_rows(min_row=3, values_only=True))  # 跳过表头和必填行
         if not rows:
             return Response({'error': '文件中没有数据'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(rows) > MAX_IMPORT_ROWS:
+            return Response(
+                {'error': f'单次最多导入 {MAX_IMPORT_ROWS} 行（当前 {len(rows)} 行），请分批导入'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         field_names = [f[0] for f in fields]
         created_count = 0

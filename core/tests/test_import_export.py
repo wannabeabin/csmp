@@ -49,6 +49,9 @@ class ProjectImportTests(APITestCase):
         self.assertEqual(r.status_code, 200)
         ws = load_workbook(io.BytesIO(r.content)).active
         self.assertEqual(ws.cell(row=1, column=2).value, '小区名称')
+        # 只有表头与必填标记两行，示例写在批注里，避免被当成数据导入
+        self.assertEqual(ws.max_row, 2)
+        self.assertIsNotNone(ws.cell(row=1, column=1).comment)
 
     def test_import_project_with_platform_time(self):
         content = build_xlsx(
@@ -84,6 +87,12 @@ class ProjectImportTests(APITestCase):
         project = CarProject.objects.get(project_id='P701')
         self.assertEqual(project.project_name, '第二次改名')
         self.assertEqual(project.status, '已撤场')
+
+    def test_import_row_limit(self):
+        rows = [[''] * len(PROJECT_HEADERS) for _ in range(5001)]
+        r = self._upload(build_xlsx(PROJECT_HEADERS, rows))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('5000', r.data['error'])
 
     def test_import_missing_name_rejected(self):
         content = build_xlsx(

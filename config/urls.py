@@ -24,12 +24,21 @@ from pathlib import Path
 import os
 
 
+# 前端首页缓存：每次请求都读盘没有必要，按文件修改时间失效
+_frontend_cache = {'mtime': None, 'html': None}
+
+
 def serve_frontend(request):
     """返回前端 index.html，支持 Vue Router 前端路由"""
     index_path = settings.FRONTEND_DIST / 'index.html'
-    if index_path.exists():
-        return HttpResponse(index_path.read_text(encoding='utf-8'), content_type='text/html')
-    return HttpResponse('前端未构建，请先运行构建命令。', content_type='text/plain', status=503)
+    if not index_path.exists():
+        return HttpResponse('前端未构建，请先运行构建命令。', content_type='text/plain', status=503)
+
+    mtime = index_path.stat().st_mtime
+    if _frontend_cache['mtime'] != mtime:
+        _frontend_cache['html'] = index_path.read_text(encoding='utf-8')
+        _frontend_cache['mtime'] = mtime
+    return HttpResponse(_frontend_cache['html'], content_type='text/html')
 
 
 urlpatterns = [

@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
-from .models import BaseSettlement, UserProfile
+from .models import BaseSettlement, UserProfile, OperationLog
 
 # 权限分组：前端据此渲染配置表单，新增权限位只需改模型
 PERMISSION_GROUP_TITLES = [
@@ -54,3 +54,17 @@ class PermissionMetaView(APIView):
 
     def get(self, request):
         return Response(permission_groups())
+
+
+class OperationLogTableMetaView(APIView):
+    """操作日志的表名选项 —— 数据源为 OperationLog.TABLE_CHOICES
+
+    前端不再硬编码，新增业务表只需在模型 choices 里登记。
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response([
+            {'value': value, 'label': label}
+            for value, label in OperationLog.TABLE_CHOICES
+        ])

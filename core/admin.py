@@ -1,5 +1,7 @@
 from django.contrib import admin
 from .models import (
+    CarProject,
+    BikeProject,
     CarContract,
     BikeContract,
     CarSettlement,
@@ -12,6 +14,46 @@ from .models import (
     BusinessPartner,
     OperationLog,
 )
+
+
+# ============================================================
+# 项目管理 Admin
+# ============================================================
+
+class BaseProjectAdmin(admin.ModelAdmin):
+    """项目主数据通用 Admin"""
+    list_display = [
+        'project_id', 'project_name', 'platform_tag', 'cooperation_mode',
+        'city', 'status', 'built_at', 'is_active',
+    ]
+    list_filter = ['status', 'is_active', 'city']
+    search_fields = ['project_id', 'project_name', 'platform_tag', 'address']
+    readonly_fields = ['created_at', 'updated_at']
+    fieldsets = [
+        ('平台信息', {
+            'fields': ['project_id', 'project_name', 'platform_tag', 'cooperation_mode']
+        }),
+        ('地址', {
+            'fields': [('province', 'city', 'district'), 'address']
+        }),
+        ('生命周期', {
+            'fields': [('status', 'is_active'), ('built_at', 'end_at')]
+        }),
+        ('其他', {
+            'fields': ['remark', ('created_at', 'updated_at')],
+            'classes': ['collapse'],
+        }),
+    ]
+
+
+@admin.register(CarProject)
+class CarProjectAdmin(BaseProjectAdmin):
+    """汽车项目 Admin"""
+
+
+@admin.register(BikeProject)
+class BikeProjectAdmin(BaseProjectAdmin):
+    """单车项目 Admin"""
 
 
 # ============================================================

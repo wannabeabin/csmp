@@ -65,88 +65,12 @@ def _check_upload_ext(filename):
     return ext, ext in ALLOWED_UPLOAD_EXTENSIONS
 
 
-class OperationLogMixin:
-    """自动记录操作日志的 Mixin，覆盖 create/update/destroy/upload_file/download_file"""
+class ExcelExportMixin:
+    """把当前查询结果导出为 Excel
 
-    LOG_TABLE_NAME = ''  # 子类覆盖
-    LOG_DESC_FIELDS = []  # 用于生成 record_desc 的字段
-
-    def _get_desc(self, instance):
-        """从实例生成可读描述"""
-        parts = []
-        for field in self.LOG_DESC_FIELDS:
-            val = getattr(instance, field, None)
-            if val:
-                parts.append(str(val))
-        return ' - '.join(parts) if parts else str(instance)
-
-    def _snapshot(self, instance):
-        """生成实例的 JSON 快照"""
-        from django.forms.models import model_to_dict
-        d = model_to_dict(instance)
-        # 过滤不可序列化的字段
-        clean = {}
-        for k, v in d.items():
-            if isinstance(v, (list, dict)):
-                clean[k] = str(v)
-            elif hasattr(v, '__str__') and not isinstance(v, (int, float, bool, type(None))):
-                clean[k] = str(v)
-            else:
-                clean[k] = v
-        return clean
-
-    # ---- 日志写入辅助（子类复用，避免各处重复实现）----
-    def _log_create(self, instance):
-        try:
-            OperationLog.log(
-                self.request, 'create', self.LOG_TABLE_NAME,
-                instance.id, self._get_desc(instance),
-            )
-        except Exception:
-            pass
-
-    def _log_update(self, instance, old_snapshot):
-        new_snapshot = self._snapshot(instance)
-        changes = None
-        if old_snapshot:
-            diffs = {}
-            for k, v in new_snapshot.items():
-                if old_snapshot.get(k) != v:
-                    diffs[k] = {'old': old_snapshot.get(k), 'new': v}
-            if diffs:
-                changes = diffs
-        try:
-            OperationLog.log(
-                self.request, 'update', self.LOG_TABLE_NAME,
-                instance.id, self._get_desc(instance), changes,
-            )
-        except Exception:
-            pass
-
-    def _log_delete(self, record_id, desc, old_snapshot):
-        try:
-            OperationLog.log(
-                self.request, 'delete', self.LOG_TABLE_NAME,
-                record_id, desc, {'before': old_snapshot},
-            )
-        except Exception:
-            pass
-
-    def perform_create(self, serializer):
-        instance = serializer.save()
-        self._log_create(instance)
-
-    def perform_update(self, serializer):
-        old_snapshot = self._snapshot(serializer.instance) if serializer.instance else None
-        instance = serializer.save()
-        self._log_update(instance, old_snapshot)
-
-    def perform_destroy(self, instance):
-        record_id = instance.id
-        desc = self._get_desc(instance)
-        old_snapshot = self._snapshot(instance)
-        self._log_delete(record_id, desc, old_snapshot)
-        instance.delete()
+    依赖子类的 EXPORT_COLUMNS（字段名, 表头）与 EXPORT_FILENAME。
+    只读视图也可复用，避免每个类各写一份导出实现。
+    """
 
     @action(detail=False, methods=['get'], url_path='export-excel')
     def export_excel(self, request):
@@ -215,6 +139,93 @@ class OperationLogMixin:
 # ============================================================
 # 项目（小区）ViewSet 基类
 # ============================================================
+
+
+class OperationLogMixin(ExcelExportMixin):
+    """自动记录操作日志的 Mixin，覆盖 create/update/destroy/upload_file/download_file"""
+
+    LOG_TABLE_NAME = ''  # 子类覆盖
+    LOG_DESC_FIELDS = []  # 用于生成 record_desc 的字段
+
+    def _get_desc(self, instance):
+        """从实例生成可读描述"""
+        parts = []
+        for field in self.LOG_DESC_FIELDS:
+            val = getattr(instance, field, None)
+            if val:
+                parts.append(str(val))
+        return ' - '.join(parts) if parts else str(instance)
+
+    def _snapshot(self, instance):
+        """生成实例快照
+
+        外键取业务值（如 project_id）而不是本地自增 id，日志里才能看出
+        「从哪个小区改到了哪个小区」。自动维护的时间戳不参与比对。
+        """
+        clean = {}
+        for field in instance._meta.concrete_fields:
+            if getattr(field, 'auto_now', False) or getattr(field, 'auto_now_add', False):
+                continue
+            attr = field.attname if field.is_relation else field.name
+            value = getattr(instance, attr, None)
+            if isinstance(value, (list, dict)):
+                clean[field.attname] = str(value)
+            else:
+                clean[field.attname] = value
+        return clean
+
+    # ---- 日志写入辅助（子类复用，避免各处重复实现）----
+    def _log_create(self, instance):
+        try:
+            OperationLog.log(
+                self.request, 'create', self.LOG_TABLE_NAME,
+                instance.id, self._get_desc(instance),
+            )
+        except Exception:
+            pass
+
+    def _log_update(self, instance, old_snapshot):
+        new_snapshot = self._snapshot(instance)
+        changes = None
+        if old_snapshot:
+            diffs = {}
+            for k, v in new_snapshot.items():
+                if old_snapshot.get(k) != v:
+                    diffs[k] = {'old': old_snapshot.get(k), 'new': v}
+            if diffs:
+                changes = diffs
+        try:
+            OperationLog.log(
+                self.request, 'update', self.LOG_TABLE_NAME,
+                instance.id, self._get_desc(instance), changes,
+            )
+        except Exception:
+            pass
+
+    def _log_delete(self, record_id, desc, old_snapshot):
+        try:
+            OperationLog.log(
+                self.request, 'delete', self.LOG_TABLE_NAME,
+                record_id, desc, {'before': old_snapshot},
+            )
+        except Exception:
+            pass
+
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        self._log_create(instance)
+
+    def perform_update(self, serializer):
+        old_snapshot = self._snapshot(serializer.instance) if serializer.instance else None
+        instance = serializer.save()
+        self._log_update(instance, old_snapshot)
+
+    def perform_destroy(self, instance):
+        record_id = instance.id
+        desc = self._get_desc(instance)
+        old_snapshot = self._snapshot(instance)
+        self._log_delete(record_id, desc, old_snapshot)
+        instance.delete()
 
 class BaseProjectViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """项目主数据通用 ViewSet
@@ -697,16 +708,24 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
 
 
     def perform_destroy(self, instance):
-        """删除合同时一并清理磁盘上的合同文件"""
+        """删除合同时清理磁盘文件
+
+        批量新增的多条合同共用同一份文件，必须确认没有其他记录仍引用
+        该路径才能删除，否则会把别人还在用的附件一并删掉。
+        """
         file_path = instance.contract_file_path
+        model_class = type(instance)
         super().perform_destroy(instance)
-        if file_path:
-            abs_path = os.path.join(settings.MEDIA_ROOT, file_path)
-            try:
-                if os.path.exists(abs_path):
-                    os.remove(abs_path)
-            except OSError:
-                pass
+        if not file_path:
+            return
+        if model_class.objects.filter(contract_file_path=file_path).exists():
+            return
+        abs_path = os.path.join(settings.MEDIA_ROOT, file_path)
+        try:
+            if os.path.exists(abs_path):
+                os.remove(abs_path)
+        except OSError:
+            pass
 
 
 class CarContractViewSet(BaseContractViewSet):
@@ -1041,7 +1060,7 @@ class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewset
     search_fields = ['document_name', 'document_no', 'quick_code', 'issuing_authority']
     ordering_fields = ['sign_date', 'created_at']
     FILE_SUB_DIR = 'project_docs'
-    LOG_TABLE_NAME = 'project_documents'
+    LOG_TABLE_NAME = 'project_documents_main'
     LOG_DESC_FIELDS = ['document_name']
 
     EXPORT_COLUMNS = [
@@ -1116,16 +1135,26 @@ class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewset
 
     @action(detail=False, methods=['get'], url_path='by-project')
     def by_project(self, request):
-        """查询某个小区关联的所有文件"""
-        project_name = request.query_params.get('project_name')
-        if not project_name:
+        """查询某个项目关联的所有文件
+
+        主参数为 business_line + project_id；为兼容旧调用仍接受 project_name。
+        """
+        business_line = (request.query_params.get('business_line') or '').strip()
+        project_id = (request.query_params.get('project_id') or '').strip()
+        project_name = (request.query_params.get('project_name') or '').strip()
+
+        links = ProjectDocumentLink.objects.all()
+        if business_line and project_id:
+            links = links.filter(business_line=business_line, project_id=project_id)
+        elif project_name:
+            links = links.filter(project_name=project_name)
+        else:
             return Response(
-                {'error': '请提供 project_name 参数'},
+                {'error': '请提供 business_line + project_id，或兼容参数 project_name'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        document_ids = ProjectDocumentLink.objects.filter(
-            project_name=project_name
-        ).values_list('document_id', flat=True)
+
+        document_ids = links.values_list('document_id', flat=True)
         queryset = self.get_queryset().filter(id__in=document_ids)
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
@@ -1223,7 +1252,7 @@ class BusinessPartnerViewSet(OperationLogMixin, viewsets.ModelViewSet):
 # 操作日志 API
 # ============================================================
 
-class OperationLogViewSet(viewsets.ReadOnlyModelViewSet):
+class OperationLogViewSet(ExcelExportMixin, viewsets.ReadOnlyModelViewSet):
     """操作日志 API（只读）"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     VIEW_PERM = 'can_view_logs'
@@ -1245,60 +1274,6 @@ class OperationLogViewSet(viewsets.ReadOnlyModelViewSet):
         ('created_at', '操作时间'),
     ]
     EXPORT_FILENAME = '操作日志导出'
-
-    @action(detail=False, methods=['get'], url_path='export-excel')
-    def export_excel(self, request):
-        """导出当前查询结果为 Excel"""
-        import io
-        from openpyxl import Workbook
-        from openpyxl.styles import Font, PatternFill
-        from urllib.parse import quote
-
-        if not user_has_perm(request.user, 'can_export'):
-            return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
-
-        queryset = self.filter_queryset(self.get_queryset())
-        serializer = self.get_serializer(queryset, many=True)
-        data = serializer.data
-
-        wb = Workbook()
-        ws = wb.active
-        ws.title = '操作日志'
-
-        headers = [col[1] for col in self.EXPORT_COLUMNS]
-        ws.append(headers)
-
-        for row_data in data:
-            row = []
-            for field_name, _ in self.EXPORT_COLUMNS:
-                val = row_data.get(field_name, '')
-                if val is None:
-                    val = ''
-                row.append(str(val))
-            ws.append(row)
-
-        header_font = Font(bold=True, color='FFFFFF')
-        header_fill = PatternFill(start_color='4472C4', end_color='4472C4', fill_type='solid')
-        for col in range(1, len(self.EXPORT_COLUMNS) + 1):
-            cell = ws.cell(row=1, column=col)
-            cell.font = header_font
-            cell.fill = header_fill
-            ws.column_dimensions[cell.column_letter].width = 18
-
-        buffer = io.BytesIO()
-        wb.save(buffer)
-        buffer.seek(0)
-
-        today = timezone.now().strftime('%Y%m%d')
-        filename = f'{self.EXPORT_FILENAME}_{today}.xlsx'
-        encoded = quote(filename)
-
-        response = HttpResponse(
-            buffer.getvalue(),
-            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        )
-        response['Content-Disposition'] = f"attachment; filename*=UTF-8''{encoded}"
-        return response
 
     @action(detail=False, methods=['get'], url_path='by-table')
     def by_table(self, request):

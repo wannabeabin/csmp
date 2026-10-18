@@ -930,7 +930,7 @@ class OperationLog(models.Model):
         ('bike_settlements', '单车结算'),
         ('car_project_investments', '汽车项目投入'),
         ('bike_project_investments', '单车项目投入'),
-        ('project_documents', '项目文件'),
+        ('project_documents_main', '项目文件'),
         ('miscellaneous_records', '杂项备查'),
         ('business_partners', '往来单位'),
     ]

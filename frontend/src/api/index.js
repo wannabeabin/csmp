@@ -70,7 +70,6 @@ export const deleteUser = (id) => request.delete(`/users/${id}/`)
 // 项目管理
 // ============================================================
 export const getProjectList = (type, params) => request.get(`/${type}-projects/`, { params })
-export const getProjectDetail = (type, id) => request.get(`/${type}-projects/${id}/`)
 export const createProject = (type, data) => request.post(`/${type}-projects/`, data)
 export const updateProject = (type, id, data) => request.put(`/${type}-projects/${id}/`, data)
 export const deleteProject = (type, id) => request.delete(`/${type}-projects/${id}/`)
@@ -86,9 +85,6 @@ export const createContract = (type, data) => request.post(`/${type}-contracts/`
 export const updateContract = (type, id, data) => request.put(`/${type}-contracts/${id}/`, data)
 export const deleteContract = (type, id) => request.delete(`/${type}-contracts/${id}/`)
 export const batchCreateContract = (type, data) => request.post(`/${type}-contracts/batch-create/`, data)
-export const getContractsByCode = (type, contractCode) =>
-  request.get(`/${type}-contracts/by-code/`, { params: { contract_code: contractCode } })
-
 // 合同文件上传/下载
 export const uploadContractFile = (type, id, file) => {
   const formData = new FormData()
@@ -127,9 +123,6 @@ export const getDocumentDetail = (id) => request.get(`/project-documents/${id}/`
 export const createDocument = (data) => request.post('/project-documents/', data)
 export const updateDocument = (id, data) => request.put(`/project-documents/${id}/`, data)
 export const deleteDocument = (id) => request.delete(`/project-documents/${id}/`)
-export const getDocumentsByProject = (projectName) =>
-  request.get('/project-documents/by-project/', { params: { project_name: projectName } })
-
 // 项目文件上传/下载
 export const uploadDocumentFile = (id, file) => {
   const formData = new FormData()
@@ -195,6 +188,9 @@ export const getSettlementFeeTypes = () => request.get('/meta/settlement-fee-typ
 
 // 权限位元数据（用户权限配置表单按此动态渲染）
 export const getPermissionMeta = () => request.get('/meta/permissions/')
+
+// 操作日志的表名选项（由后端 TABLE_CHOICES 下发）
+export const getLogTableOptions = () => request.get('/meta/log-tables/')
 
 // ============================================================
 // 导入导出

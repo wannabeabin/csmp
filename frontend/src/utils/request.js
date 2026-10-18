@@ -23,6 +23,9 @@ const request = axios.create({
   timeout: 30000,
 })
 
+// 401 并发去重：多个请求同时失效时只提示一次、只跳转一次
+let redirectingToLogin = false
+
 // 请求拦截器
 request.interceptors.request.use(
   (config) => {
@@ -57,8 +60,16 @@ request.interceptors.response.use(
       localStorage.removeItem('token')
       localStorage.removeItem('userInfo')
       localStorage.removeItem('permissions')
-      ElMessage.error('登录已过期，请重新登录')
-      router.push('/login')
+      if (!redirectingToLogin) {
+        redirectingToLogin = true
+        ElMessage.error('登录已过期，请重新登录')
+        const redirect = router.currentRoute.value.fullPath
+        router
+          .replace({ path: '/login', query: redirect && redirect !== '/login' ? { redirect } : {} })
+          .finally(() => {
+            redirectingToLogin = false
+          })
+      }
     } else if (status === 403) {
       ElMessage.error(bizError || '没有操作权限')
     } else if (status === 400) {

@@ -90,7 +90,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { getLogList, exportQueryExcel } from '@/api'
+import { getLogList, exportQueryExcel, getLogTableOptions } from '@/api'
 import { ElMessage } from 'element-plus'
 import { Search, RefreshLeft, Download } from '@element-plus/icons-vue'
 
@@ -109,15 +109,16 @@ const actionOptions = [
   { value: 'remove_file', label: '文件移除' },
 ]
 
-const tableOptions = [
-  { value: 'car_contracts', label: '汽车合同' },
-  { value: 'bike_contracts', label: '单车合同' },
-  { value: 'car_settlements', label: '汽车结算' },
-  { value: 'bike_settlements', label: '单车结算' },
-  { value: 'project_documents', label: '项目文件' },
-  { value: 'miscellaneous_records', label: '杂项备查' },
-  { value: 'business_partners', label: '往来单位' },
-]
+// 表名选项由后端 TABLE_CHOICES 下发，新增业务表无需改前端
+const tableOptions = ref([])
+
+const loadTableOptions = async () => {
+  try {
+    tableOptions.value = await getLogTableOptions()
+  } catch (e) {
+    tableOptions.value = []
+  }
+}
 
 const filterForm = reactive({
   action: '',
@@ -209,6 +210,7 @@ const handleExport = async () => {
 }
 
 onMounted(() => {
+  loadTableOptions()
   loadList()
 })
 </script>

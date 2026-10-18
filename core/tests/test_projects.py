@@ -1,8 +1,10 @@
 """项目主数据的接口行为测试"""
+import json
+
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
-from core.models import CarProject, CarContract
+from core.models import CarProject, CarContract, OperationLog
 
 
 class ProjectApiTests(APITestCase):
@@ -75,3 +77,35 @@ class ProjectApiTests(APITestCase):
         self.assertEqual(r.status_code, 200)
         ids = [item['project_id'] for item in r.data]
         self.assertEqual(ids, ['P1'])
+
+
+class LogMetaTests(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_superuser('log_admin', 'a@a.com', 'Passw0rd!x')
+        self.client.force_authenticate(self.user)
+
+    def test_log_table_options_include_projects(self):
+        r = self.client.get('/api/meta/log-tables/')
+        self.assertEqual(r.status_code, 200)
+        values = [item['value'] for item in r.data]
+        self.assertIn('car_projects', values)
+        self.assertIn('bike_projects', values)
+        self.assertIn('car_project_investments', values)
+        self.assertEqual(len(values), len(OperationLog.TABLE_CHOICES))
+
+    def test_update_log_records_project_id(self):
+        CarProject.objects.create(project_id='L001', project_name='日志小区A')
+        CarProject.objects.create(project_id='L002', project_name='日志小区B')
+        contract = CarContract.objects.create(project_id='L001', contract_code='HT-LOG')
+
+        r = self.client.patch(
+            f'/api/car-contracts/{contract.id}/', {'project_id': 'L002'}, format='json',
+        )
+        self.assertEqual(r.status_code, 200)
+
+        log = OperationLog.objects.filter(
+            table_name='car_contracts', record_id=contract.id, action='update',
+        ).first()
+        self.assertIsNotNone(log)
+        changes = json.loads(log.changes)
+        self.assertEqual(changes['project_id']['new'], 'L002')
