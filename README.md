@@ -43,7 +43,7 @@
 │   ├── wsgi.py
 │   └── asgi.py
 ├── core/                        # 核心业务 App
-│   ├── models.py                # 数据模型（13 张表 + 3 个抽象基类）
+│   ├── models.py                # 数据模型（15 张表 + 4 个抽象基类）
 │   ├── serializers.py           # DRF 序列化器
 │   ├── api_views.py             # 核心 API（含通用 Excel 导出）
 │   ├── auth_api.py              # 认证 API
@@ -189,16 +189,17 @@ npm run dev
 
 ## 数据库表
 
-共 13 张物理表 + 3 个抽象基类：
+共 15 张物理表 + 4 个抽象基类：
 
 | 表名 | 说明 |
 |------|------|
+| `car_projects` / `bike_projects` | 汽车/单车项目（小区）主数据 |
 | `business_partners` | 往来单位（公司账户信息） |
 | `car_contracts` / `bike_contracts` | 汽车/单车合同 |
 | `car_settlements` / `bike_settlements` | 汽车/单车结算 |
 | `car_project_investments` / `bike_project_investments` | 汽车/单车项目投入 |
 | `project_documents_main` | 项目文件主表 |
-| `project_document_links` | 文件-小区关联表 |
+| `project_document_links` | 文件-项目关联表（业务线 + 小区ID） |
 | `miscellaneous_records` | 杂项备查 |
 | `user_profiles` | 用户扩展（权限配置） |
 | `password_reset_requests` | 密码重置申请 |
@@ -208,11 +209,13 @@ npm run dev
 
 ## 权限说明
 
-共 22 项细粒度权限，超级管理员自动拥有全部权限：
+共 26 项细粒度权限，超级管理员自动拥有全部权限：
 
-- 页面查看类：`can_view_dashboard`、`can_view_car_contracts`、`can_view_bike_contracts`、`can_view_car_settlements`、`can_view_bike_settlements`、`can_view_investments`、`can_view_documents`、`can_view_misc`、`can_view_business_partners`、`can_view_payback`、`can_view_logs`
-- 编辑类：`can_edit_car_contracts`、`can_edit_bike_contracts`、`can_edit_car_settlements`、`can_edit_bike_settlements`、`can_edit_investments`、`can_edit_documents`、`can_edit_misc`、`can_edit_business_partners`
-- 其他：`can_import`、`can_export`、`can_manage_users`
+- 页面查看类（13 项）：`can_view_dashboard`、`can_view_car_projects`、`can_view_bike_projects`、`can_view_car_contracts`、`can_view_bike_contracts`、`can_view_car_settlements`、`can_view_bike_settlements`、`can_view_investments`、`can_view_documents`、`can_view_misc`、`can_view_business_partners`、`can_view_payback`、`can_view_logs`
+- 编辑类（10 项）：`can_edit_car_projects`、`can_edit_bike_projects`、`can_edit_car_contracts`、`can_edit_bike_contracts`、`can_edit_car_settlements`、`can_edit_bike_settlements`、`can_edit_investments`、`can_edit_documents`、`can_edit_misc`、`can_edit_business_partners`
+- 其他（3 项）：`can_import`、`can_export`、`can_manage_users`
+
+权限位由 `UserProfile` 模型字段定义，前端配置表单通过 `GET /api/meta/permissions/` 动态渲染，新增权限只需改模型。
 
 ## 部署到生产
 
