@@ -1,6 +1,7 @@
 """
 合同到期预警 API
 """
+from drf_spectacular.utils import extend_schema, OpenApiTypes
 from datetime import timedelta
 from django.utils import timezone
 from django.conf import settings
@@ -20,6 +21,7 @@ class ContractExpiryWarningView(APIView):
     """
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         try:
             days = int(request.query_params.get('days', settings.CONTRACT_EXPIRE_WARNING_DAYS))

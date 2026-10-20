@@ -1,6 +1,7 @@
 """
 认证相关 API：登录、登出、获取当前用户信息
 """
+from drf_spectacular.utils import extend_schema, OpenApiTypes
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
@@ -47,6 +48,7 @@ class LoginView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'login'
 
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def post(self, request):
         username = request.data.get('username')
         password = request.data.get('password')
@@ -99,6 +101,7 @@ class LogoutView(APIView):
     """登出 — 销毁 Token"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def post(self, request):
         try:
             request.user.auth_token.delete()
@@ -111,6 +114,7 @@ class UserInfoView(APIView):
     """获取当前用户信息和权限"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         user = request.user
         profile, _ = UserProfile.objects.get_or_create(user=user)
@@ -129,6 +133,7 @@ class UserInfoView(APIView):
             'roles': get_roles(user),
         })
 
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def put(self, request):
         """修改当前用户基本信息（姓名、密码等）"""
         user = request.user

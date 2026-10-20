@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema, OpenApiTypes
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Sum, Count, Q
@@ -299,6 +300,7 @@ class BaseProjectViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelV
         return Response(list(queryset[:500]))
 
 
+@extend_schema(tags=['项目'])
 class CarProjectViewSet(BaseProjectViewSet):
     """汽车项目 API"""
     queryset = CarProject.objects.select_related('owner', 'owner__profile')
@@ -307,6 +309,7 @@ class CarProjectViewSet(BaseProjectViewSet):
     PERM_MODULE = 'car_projects'
 
 
+@extend_schema(tags=['项目'])
 class BikeProjectViewSet(BaseProjectViewSet):
     """单车项目 API"""
     queryset = BikeProject.objects.select_related('owner', 'owner__profile')
@@ -760,6 +763,7 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
             pass
 
 
+@extend_schema(tags=['合同'])
 class CarContractViewSet(BaseContractViewSet):
     """汽车合同 API"""
     queryset = CarContract.objects.select_related('project')
@@ -768,6 +772,7 @@ class CarContractViewSet(BaseContractViewSet):
     PERM_MODULE = 'car_contracts'
 
 
+@extend_schema(tags=['合同'])
 class BikeContractViewSet(BaseContractViewSet):
     """单车合同 API"""
     queryset = BikeContract.objects.select_related('project')
@@ -992,6 +997,7 @@ class BaseSettlementViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mod
         self._log_update(instance, old_snapshot)
 
 
+@extend_schema(tags=['结算'])
 class CarSettlementViewSet(BaseSettlementViewSet):
     """汽车结算 API"""
     queryset = CarSettlement.objects.select_related(
@@ -1002,6 +1008,7 @@ class CarSettlementViewSet(BaseSettlementViewSet):
     PERM_MODULE = 'car_settlements'
 
 
+@extend_schema(tags=['结算'])
 class BikeSettlementViewSet(BaseSettlementViewSet):
     """单车结算 API"""
     queryset = BikeSettlement.objects.select_related(
@@ -1050,6 +1057,7 @@ class BaseProjectInvestmentViewSet(OperationLogMixin, ScopedQuerysetMixin, views
         self._log_create(instance)
 
 
+@extend_schema(tags=['投入'])
 class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     """汽车项目投入 API"""
     queryset = CarProjectInvestment.objects.select_related(
@@ -1060,6 +1068,7 @@ class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     PERM_MODULE = 'car_investments'
 
 
+@extend_schema(tags=['投入'])
 class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     """单车项目投入 API"""
     queryset = BikeProjectInvestment.objects.select_related(
@@ -1074,6 +1083,7 @@ class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
 # 项目文件 ViewSet
 # ============================================================
 
+@extend_schema(tags=['文件'])
 class ProjectDocumentViewSet(OperationLogMixin, ScopedQuerysetMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """项目关联文件 API"""
     permission_classes = [IsAuthenticated, HasModelPermission]
@@ -1189,6 +1199,7 @@ class ProjectDocumentViewSet(OperationLogMixin, ScopedQuerysetMixin, FileUploadD
 # 杂项备查 ViewSet
 # ============================================================
 
+@extend_schema(tags=['文件'])
 class MiscellaneousRecordViewSet(OperationLogMixin, ScopedQuerysetMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """杂项备查 API"""
     permission_classes = [IsAuthenticated, HasModelPermission]
@@ -1223,6 +1234,7 @@ class MiscellaneousRecordViewSet(OperationLogMixin, ScopedQuerysetMixin, FileUpl
 # 往来单位
 # ============================================================
 
+@extend_schema(tags=['往来单位'])
 class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
     """往来单位管理"""
     permission_classes = [IsAuthenticated, HasModelPermission]
@@ -1275,6 +1287,7 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
 # 操作日志 API
 # ============================================================
 
+@extend_schema(tags=['系统'])
 class OperationLogViewSet(ExcelExportMixin, ScopedQuerysetMixin, viewsets.ReadOnlyModelViewSet):
     """操作日志 API（只读）"""
     permission_classes = [IsAuthenticated, HasModelPermission]
@@ -1320,11 +1333,13 @@ class OperationLogViewSet(ExcelExportMixin, ScopedQuerysetMixin, viewsets.ReadOn
 # 首页看板 API
 # ============================================================
 
+@extend_schema(tags=['看板'])
 class DashboardViewSet(viewsets.ViewSet):
     """首页看板统计数据"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     PERM_MODULE = 'dashboard'
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def list(self, request):
         """看板数据：聚合查询较重，缓存 60 秒；带 refresh=1 可强制刷新
 

@@ -2,6 +2,7 @@
 导入导出 API — 基于 openpyxl
 支持：合同/结算的 Excel 模板下载、批量导入、按筛选条件导出
 """
+from drf_spectacular.utils import extend_schema, OpenApiTypes
 import io
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -306,6 +307,7 @@ class TemplateDownloadView(APIView):
     """下载导入模板"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request, data_type):
         fields = _get_fields_by_type(data_type)
         if not fields:
@@ -406,6 +408,7 @@ class ImportView(APIView):
     """批量导入 Excel"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def post(self, request, data_type):
         model_class = _get_model_by_type(data_type)
         fields = _get_fields_by_type(data_type)
@@ -550,6 +553,7 @@ class ExportView(APIView):
     """按筛选条件导出 Excel"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request, data_type):
         model_class = _get_model_by_type(data_type)
         base_fields = _get_fields_by_type(data_type)

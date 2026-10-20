@@ -161,7 +161,8 @@ npm run dev
 | `python cli.py stop` | 停止服务 |
 | `python cli.py restart` | 重启服务 |
 | `python cli.py status` | 查看运行状态、数据库信息、备份信息 |
-| `python cli.py backup` | 备份数据库（自动停止->备份->恢复运行，保留最近30份） |
+| `python cli.py backup` | 在线备份数据库（不停服，保留最近 30 份） |
+| `python cli.py restore [文件]` | 从备份恢复数据库（危险操作，需输入 RESTORE 确认，恢复前自动备份当前库） |
 
 ## API 概览
 
@@ -186,6 +187,21 @@ npm run dev
 | 用户管理 | `/api/users/` | 用户 CRUD、权限配置 |
 | 密码重置 | `/api/password-reset/` | 申请、列表、处理 |
 | 操作日志 | `/api/operation-logs/` | 审计日志查询 |
+| 角色管理 | `/api/roles/` | 角色 CRUD、权限矩阵 |
+| 权限元数据 | `/api/meta/permission-matrix/` | 模块、动作、范围定义 |
+| 健康检查 | `/api/health/` | 探活，无需认证 |
+
+### 在线文档
+
+服务启动后可直接访问：
+
+| 地址 | 说明 |
+|------|------|
+| `/api/docs/` | Swagger UI，可在线调试（点 Authorize 填 `Token <你的令牌>`） |
+| `/api/redoc/` | ReDoc，适合阅读 |
+| `/api/schema/` | OpenAPI 3 原始 schema（YAML） |
+
+文档按「项目 / 合同 / 结算 / 投入 / 文件 / 往来单位 / 看板 / 用户与角色 / 系统」分组。内网默认开启，公网部署建议设 `API_DOCS_ENABLED=false`。
 
 ## 数据库表
 
@@ -270,6 +286,8 @@ cp .env.example .env
 | `TOKEN_TTL_DAYS` | 登录令牌有效期（天，默认 30；0 表示不过期） |
 | `HTTPS_ENABLED` | 设为 `true` 时启用 HSTS、Secure Cookie、SSL 重定向 |
 | `LOG_LEVEL` | 日志级别（默认 `INFO`） |
+| `API_DOCS_ENABLED` | 是否开启 `/api/docs/` 等文档端点（默认 `true`） |
+| `SQLITE_PATH` | SQLite 库文件路径，容器部署时指向挂载卷 |
 | `CSMP_ADMIN_USERNAME` / `CSMP_ADMIN_PASSWORD` | 首次部署自动创建的超管账号，密码留空则随机生成 |
 | `CONTRACT_EXPIRE_WARNING_DAYS` | 合同到期预警天数（默认 60） |
 | `FILE_UPLOAD_MAX_MEMORY_SIZE` | 上传内存阈值，字节（默认 2.5MB） |
@@ -301,15 +319,7 @@ gunicorn config.wsgi:application -b 0.0.0.0:8000 -w 2 --timeout 120
 python cli.py backup
 ```
 
-按 `DB_ENGINE` 自动选择方式：
-
-| 数据库 | 方式 | 是否需要停机 |
-|--------|------|--------------|
-| SQLite | `sqlite3` 在线 backup API | 否 |
-| PostgreSQL | `pg_dump -Fc`（需安装客户端） | 否 |
-| MySQL / MariaDB | `mysqldump --single-transaction`（需安装客户端） | 否 |
-
-备份文件存放在 `backups/`，默认保留最近 30 份。
+备份与恢复的完整说明（多数据库支持、恢复演练、注意事项）见 [运维手册 - 备份与恢复](#备份与恢复)。
 
 ### 数据库切换
 
@@ -336,6 +346,66 @@ DB_PORT=3306
 ```
 
 改完 `.env` 后执行 `python manage.py migrate` 即可建表。SQLite 已有数据迁移到其他数据库需另行导出导入（`python manage.py dumpdata` / `loaddata`），`migrate` 只建表结构不搬运数据。
+
+## 运维手册
+
+### 健康检查
+
+```bash
+curl -s http://127.0.0.1:8000/api/health/
+# {"status":"ok","database":"ok","version":"2.0.0","time":"2026-..."}
+```
+
+数据库不可用时返回 `503` 且 `status=degraded`。接口不校验令牌，适合容器 `HEALTHCHECK`、Nginx upstream 检查或外部监控轮询。
+
+### 备份与恢复
+
+```bash
+python cli.py backup                      # 生成 backups/db_YYYYmmdd_HHMMSS.sqlite3
+python cli.py restore                     # 交互式选择备份
+python cli.py restore backups/db_xxx.sqlite3   # 指定文件
+```
+
+恢复流程：确认 → **自动备份当前库** → 停止服务 → 覆盖 → 提示启动。恢复前那份 `db_pre_restore_*.sqlite3` 是回退用的，确认无误后再删除。
+
+支持的数据库与工具：
+
+| 数据库 | 备份 | 恢复 | 依赖 |
+|--------|------|------|------|
+| SQLite | backup API（在线） | backup API | 无 |
+| PostgreSQL | `pg_dump -Fc` | `pg_restore --clean` | `pg_dump` / `pg_restore` |
+| MySQL / MariaDB | `mysqldump` | `mysql < file` | `mysqldump` / `mysql` |
+
+> **建议每季度做一次恢复演练**：把生产备份恢复到测试库，确认能正常启动、数据完整。只备份不验证，等于没有备份。
+
+### 日志
+
+| 位置 | 说明 |
+|------|------|
+| 控制台 | 前台运行或 `docker compose logs -f` |
+| `logs/app.log` | 文件日志，5MB 轮转，保留 5 份 |
+
+级别由 `LOG_LEVEL` 控制（`DEBUG` / `INFO` / `WARNING` / `ERROR`）。`django.request` 单独收敛到 `WARNING`，避免调试信息刷屏。
+
+### 容器部署
+
+```bash
+cp .env.example .env          # 至少修改 DJANGO_SECRET_KEY、DJANGO_DEBUG=false
+docker compose up -d --build
+docker compose logs -f
+```
+
+- 镜像多阶段构建，前端在 Node 阶段产出 `dist`，运行镜像只带 Python 与静态产物
+- 容器启动时自动执行 `migrate`，无需手工介入
+- 数据持久化在宿主目录：`data/`（SQLite）、`media/`、`logs/`、`backups/`
+- 内置 `HEALTHCHECK`，每 30 秒请求一次 `/api/health/`
+
+升级流程：
+
+```bash
+git pull
+docker compose up -d --build
+```
 
 ## 质量检查
 

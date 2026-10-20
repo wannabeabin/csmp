@@ -4,12 +4,16 @@
 把后端模型里定义的选项（如结算费用类型）暴露给前端，
 使前端下拉框的数据来源唯一，避免前后端各写一份导致不一致。
 """
+from drf_spectacular.utils import extend_schema, OpenApiTypes
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
 from .models import BaseSettlement, UserProfile, OperationLog
 from . import rbac
+from django.db import connection
+from django.utils import timezone
+from rest_framework.permissions import AllowAny
 
 # 权限分组：前端据此渲染配置表单，新增权限位只需改模型
 PERMISSION_GROUP_TITLES = [
@@ -44,6 +48,7 @@ class SettlementFeeTypeOptionsView(APIView):
     """结算费用类型选项 —— 数据源为 BaseSettlement.FEE_TYPE_CHOICES"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         return Response({
             'fee_types': [value for value, _label in BaseSettlement.FEE_TYPE_CHOICES],
@@ -53,6 +58,7 @@ class PermissionMetaView(APIView):
     """权限位元数据 —— 前端按此动态渲染用户权限配置表单"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         return Response(permission_groups())
 
@@ -64,6 +70,7 @@ class OperationLogTableMetaView(APIView):
     """
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         return Response([
             {'value': value, 'label': label}
@@ -78,5 +85,36 @@ class PermissionMatrixMetaView(APIView):
     """
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         return Response(rbac.matrix_metadata())
+
+
+class HealthView(APIView):
+    """健康检查 — 供容器探活与监控轮询
+
+    不做认证：探活请求不应该因为令牌过期而失败，也不应能读到业务数据。
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    def get(self, request):
+        db_ok = True
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT 1')
+                cursor.fetchone()
+        except Exception:
+            db_ok = False
+
+        return Response(
+            {
+                'status': 'ok' if db_ok else 'degraded',
+                'database': 'ok' if db_ok else 'error',
+                'version': '2.0.0',
+                'time': timezone.now().isoformat(),
+            },
+            status=200 if db_ok else 503,
+        )

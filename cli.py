@@ -14,6 +14,7 @@ CSMP 充电桩合同与结算管理系统 - 服务管理脚本
 """
 
 import os
+import pathlib
 import sys
 import time
 import shutil
@@ -26,7 +27,7 @@ from pathlib import Path
 # ---------- 基础配置 ----------
 BASE_DIR = Path(__file__).resolve().parent
 PID_FILE = BASE_DIR / '.service.pid'
-DB_FILE = BASE_DIR / 'db.sqlite3'
+DB_FILE = pathlib.Path(os.environ.get('SQLITE_PATH') or (BASE_DIR / 'db.sqlite3'))
 BACKUP_DIR = BASE_DIR / 'backups'
 LOG_FILE = BASE_DIR / 'service.log'
 try:
@@ -762,6 +763,174 @@ def cmd_backup():
     return _backup_sqlite(timestamp)
 
 
+def _restore_sqlite(source):
+    """用 sqlite backup API 反向覆盖当前库，无需删除文件"""
+    import sqlite3
+
+    try:
+        src = sqlite3.connect(str(source))
+        dst = sqlite3.connect(str(DB_FILE))
+        try:
+            with dst:
+                src.backup(dst)
+        finally:
+            src.close()
+            dst.close()
+    except Exception as e:
+        _err(f'恢复失败: {e}')
+        return False
+    return True
+
+
+def _restore_postgres(source):
+    if not shutil.which('pg_restore'):
+        _err('未找到 pg_restore，请先安装 PostgreSQL 客户端工具')
+        return False
+
+    env = os.environ.copy()
+    env.setdefault('PGPASSWORD', os.environ.get('DB_PASSWORD', ''))
+    cmd = [
+        'pg_restore',
+        '-h', os.environ.get('DB_HOST', 'localhost'),
+        '-p', os.environ.get('DB_PORT', '5432'),
+        '-U', os.environ.get('DB_USER', 'csmp'),
+        '-d', os.environ.get('DB_NAME', 'csmp'),
+        '--clean', '--if-exists', '--no-owner',
+        str(source),
+    ]
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    if result.returncode != 0:
+        _err(f'pg_restore 失败: {(result.stderr or "").strip()[:300]}')
+        return False
+    return True
+
+
+def _restore_mysql(source):
+    if not shutil.which('mysql'):
+        _err('未找到 mysql 客户端，请先安装 MySQL 客户端工具')
+        return False
+
+    env = os.environ.copy()
+    env['MYSQL_PWD'] = os.environ.get('DB_PASSWORD', '')
+    cmd = [
+        'mysql',
+        '-h', os.environ.get('DB_HOST', 'localhost'),
+        '-P', os.environ.get('DB_PORT', '3306'),
+        '-u', os.environ.get('DB_USER', 'csmp'),
+        os.environ.get('DB_NAME', 'csmp'),
+    ]
+    with open(source, 'rb') as handle:
+        result = subprocess.run(cmd, env=env, stdin=handle, capture_output=True)
+    if result.returncode != 0:
+        _err(f'mysql 恢复失败: {result.stderr.decode("utf-8", "replace").strip()[:300]}')
+        return False
+    return True
+
+
+def _pick_backup():
+    """交互式选择要恢复的备份文件"""
+    backups = sorted(
+        BACKUP_DIR.glob('db_*'), key=lambda p: p.stat().st_mtime, reverse=True,
+    )
+    if not backups:
+        _err(f'没有找到备份文件（目录: {BACKUP_DIR}）')
+        return None
+
+    print()
+    print('可用备份：')
+    for i, path in enumerate(backups[:15], 1):
+        size = path.stat().st_size
+        print(f'  {i}. {path.name}  ({size:,} bytes)')
+
+    try:
+        choice = input('\n请输入序号（直接回车取消）: ').strip()
+    except (EOFError, KeyboardInterrupt):
+        return None
+    if not choice.isdigit() or not (1 <= int(choice) <= min(15, len(backups))):
+        _warn('已取消')
+        return None
+    return backups[int(choice) - 1]
+
+
+def cmd_restore(source=None):
+    """从备份恢复数据库 —— 危险操作，会覆盖当前全部数据"""
+    if source is None and len(sys.argv) > 2:
+        source = sys.argv[2]
+
+    BACKUP_DIR.mkdir(exist_ok=True)
+    if source is None:
+        source = _pick_backup()
+        if source is None:
+            return False
+
+    source = pathlib.Path(source)
+    if not source.exists():
+        _err(f'备份文件不存在: {source}')
+        return False
+
+    print()
+    _warn('即将用该备份覆盖当前数据库，现有数据将全部丢失！')
+    print(f'  备份文件: {source}')
+    print(f'  数据库:   {os.environ.get("DB_ENGINE", "sqlite")}')
+    try:
+        confirm = input('\n确认请输入 RESTORE（其他任意输入取消）: ').strip()
+    except (EOFError, KeyboardInterrupt):
+        confirm = ''
+    if confirm != 'RESTORE':
+        _warn('已取消，未做任何修改')
+        return False
+
+    # 恢复前先把当前库另存一份，操作失误还能回退
+    engine = os.environ.get('DB_ENGINE', 'sqlite').lower()
+    timestamp = time.strftime('%Y%m%d_%H%M%S')
+    _info('先备份当前数据库...')
+    if engine in ('postgres', 'postgresql', 'psql'):
+        _backup_postgres(f'pre_restore_{timestamp}')
+    elif engine in ('mysql', 'mariadb'):
+        _backup_mysql(f'pre_restore_{timestamp}')
+    else:
+        if DB_FILE.exists():
+            import sqlite3
+            snapshot = BACKUP_DIR / f'db_pre_restore_{timestamp}.sqlite3'
+            src = sqlite3.connect(str(DB_FILE))
+            dst = sqlite3.connect(str(snapshot))
+            try:
+                with dst:
+                    src.backup(dst)
+            finally:
+                src.close()
+                dst.close()
+            _ok(f'当前库已备份: {snapshot.name}')
+        else:
+            _warn(f'当前库不存在，跳过备份: {DB_FILE}')
+
+    # 服务运行中恢复会因文件占用失败，先停服务
+    running, _ = _is_running()
+    if running:
+        _info('停止服务...')
+        cmd_stop()
+        time.sleep(1)
+
+    _info('开始恢复...')
+    if engine in ('postgres', 'postgresql', 'psql'):
+        ok = _restore_postgres(source)
+    elif engine in ('mysql', 'mariadb'):
+        ok = _restore_mysql(source)
+    else:
+        ok = _restore_sqlite(source)
+
+    if not ok:
+        _err('恢复失败，请检查备份文件与服务状态')
+        return False
+
+    print()
+    print('=' * 44)
+    _ok('数据库恢复完成')
+    print('  请执行启动命令验证：python cli.py start')
+    print('=' * 44)
+    return True
+
+
 # ---------- 交互式菜单 ----------
 MENU_ITEMS = [
     ('启动服务', cmd_start),
@@ -769,6 +938,7 @@ MENU_ITEMS = [
     ('重启服务', cmd_restart),
     ('查看状态', cmd_status),
     ('备份数据库', cmd_backup),
+    ('恢复数据库', cmd_restore),
     ('退出', None),
 ]
 
@@ -850,6 +1020,7 @@ COMMANDS = {
     'restart': cmd_restart,
     'status': cmd_status,
     'backup': cmd_backup,
+    'restore': cmd_restore,
 }
 
 
@@ -872,6 +1043,7 @@ def main():
         print('  python cli.py restart   重启服务')
         print('  python cli.py status    查看状态')
         print('  python cli.py backup    备份数据库')
+        print('  python cli.py restore [备份文件]  从备份恢复（危险操作）')
         print()
         _pause_before_exit()
         sys.exit(1)

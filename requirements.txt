@@ -9,3 +9,5 @@ PyJWT>=2.8
 python-dotenv>=1.0
 # 生产 WSGI 服务器（Windows 不支持，cli.py 会自动回退 runserver）
 gunicorn>=21.2; sys_platform != "win32"
+# OpenAPI 3 文档（/api/docs/）
+drf-spectacular>=0.30

@@ -75,6 +75,7 @@ INSTALLED_APPS = [
     'rest_framework.authtoken',
     'corsheaders',
     'django_filters',
+    'drf_spectacular',
     'core',
 ]
 
@@ -155,7 +156,8 @@ else:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
-            'NAME': BASE_DIR / 'db.sqlite3',
+            # 容器部署时用 SQLITE_PATH 指向挂载卷，避免把库文件留在镜像层
+            'NAME': os.environ.get('SQLITE_PATH') or BASE_DIR / 'db.sqlite3',
         }
     }
 
@@ -217,6 +219,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # REST Framework
 REST_FRAMEWORK = {
+    # OpenAPI 3 schema 由 drf-spectacular 生成
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DEFAULT_AUTHENTICATION_CLASSES': [
         # 在 DRF Token 基础上增加有效期校验，避免令牌永久有效
         'core.authentication.ExpiringTokenAuthentication',
@@ -352,3 +356,41 @@ if HTTPS_ENABLED:
     CSRF_COOKIE_SECURE = True
     # 反向代理终止 TLS 时，让 Django 识别原始协议
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+
+# ============================================================
+# API 文档（OpenAPI 3）
+# ============================================================
+
+# 文档端点默认开启，内网自用足够；公网部署建议设为 false，
+# 避免暴露全部接口路径与参数结构。
+API_DOCS_ENABLED = os.environ.get('API_DOCS_ENABLED', 'true').lower() in ('true', '1', 'yes')
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': '充电桩合同与结算管理系统 API',
+    'DESCRIPTION': (
+        '汽车与电单车两条业务线的项目、合同、结算、投入与文件管理接口。\n\n'
+        '**认证方式**：先调用 `POST /api/auth/login/` 获取 Token，'
+        '再在请求头携带 `Authorization: Token <token>`。\n\n'
+        '**权限模型**：接口按「模块 × 动作」鉴权，动作分为 view / create / update / '
+        'delete / import / export；数据范围分为 none / own / dept / line / all。\n\n'
+        '**分页**：列表接口默认每页 20 条，响应结构为 `{count, next, previous, results}`。'
+    ),
+    'VERSION': '2.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
+    'SORT_OPERATIONS': False,
+    'SCHEMA_PATH_PREFIX': '/api',
+    'TAGS': [
+        {'name': '认证', 'description': '登录、登出、当前用户信息'},
+        {'name': '项目', 'description': '汽车/单车项目（小区）主数据'},
+        {'name': '合同', 'description': '汽车/单车合同'},
+        {'name': '结算', 'description': '汽车/单车结算流水与结算单'},
+        {'name': '投入', 'description': '汽车/单车项目投入'},
+        {'name': '文件', 'description': '项目关联文件与杂项备查'},
+        {'name': '往来单位', 'description': '收付双方的公司账户信息'},
+        {'name': '看板', 'description': '首页统计与合同到期预警'},
+        {'name': '用户与角色', 'description': '用户管理、角色与权限矩阵'},
+        {'name': '系统', 'description': '健康检查、元数据、操作日志'},
+    ],
+}

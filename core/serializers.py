@@ -65,7 +65,7 @@ class BaseProjectSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['created_at', 'updated_at']
 
-    def get_owner_name(self, obj):
+    def get_owner_name(self, obj) -> str:
         if not obj.owner:
             return ''
         profile = getattr(obj.owner, 'profile', None)
@@ -254,7 +254,7 @@ class PartnerInfoMixin:
     这里收敛到一处，改字段时只需改一次。
     """
 
-    def get_created_by_name(self, obj):
+    def get_created_by_name(self, obj) -> str:
         if obj.created_by:
             profile = getattr(obj.created_by, 'profile', None)
             if profile and profile.real_name:
@@ -262,22 +262,22 @@ class PartnerInfoMixin:
             return obj.created_by.username
         return None
 
-    def get_payee_partner_name(self, obj):
+    def get_payee_partner_name(self, obj) -> str:
         return str(obj.payee_partner) if obj.payee_partner else None
 
-    def get_payee_bank_name(self, obj):
+    def get_payee_bank_name(self, obj) -> str:
         return obj.payee_partner.bank_name if obj.payee_partner else None
 
-    def get_payee_bank_account(self, obj):
+    def get_payee_bank_account(self, obj) -> str:
         return obj.payee_partner.bank_account if obj.payee_partner else None
 
-    def get_payer_partner_name(self, obj):
+    def get_payer_partner_name(self, obj) -> str:
         return str(obj.payer_partner) if obj.payer_partner else None
 
-    def get_payer_bank_name(self, obj):
+    def get_payer_bank_name(self, obj) -> str:
         return obj.payer_partner.bank_name if obj.payer_partner else None
 
-    def get_payer_bank_account(self, obj):
+    def get_payer_bank_account(self, obj) -> str:
         return obj.payer_partner.bank_account if obj.payer_partner else None
 
 
@@ -462,8 +462,8 @@ class OperationLogSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['created_at']
 
-    def get_action_display(self, obj):
+    def get_action_display(self, obj) -> str:
         return obj.get_action_display()
 
-    def get_table_name_display(self, obj):
+    def get_table_name_display(self, obj) -> str:
         return obj.get_table_name_display()

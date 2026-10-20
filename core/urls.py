@@ -1,4 +1,5 @@
 from django.urls import path, include
+from rest_framework.permissions import AllowAny
 from rest_framework.routers import DefaultRouter
 from .api_views import (
     CarProjectViewSet,
@@ -21,7 +22,11 @@ from .import_export_api import TemplateDownloadView, ImportView, ExportView
 from .settlement_sheet_api import SettlementSheetView, SettlementTemplateListView
 from .meta_api import (
     SettlementFeeTypeOptionsView, PermissionMetaView,
-    OperationLogTableMetaView, PermissionMatrixMetaView,
+    OperationLogTableMetaView, PermissionMatrixMetaView, HealthView,
+)
+from django.conf import settings
+from drf_spectacular.views import (
+    SpectacularAPIView, SpectacularSwaggerView, SpectacularRedocView,
 )
 from .user_api import UserViewSet
 from .role_api import RoleViewSet
@@ -71,6 +76,9 @@ router.register(r'users', UserViewSet, basename='user')
 router.register(r'roles', RoleViewSet, basename='role')
 
 urlpatterns = [
+    # 健康检查（无需认证，供探活）
+    path('health/', HealthView.as_view(), name='health'),
+
     # 认证
     path('auth/login/', LoginView.as_view(), name='auth-login'),
     path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
@@ -100,3 +108,17 @@ urlpatterns = [
     # DRF Router 兜底路由必须放在最后，避免自定义 <str:data_type> 路径被 detail 路由抢先匹配
     path('', include(router.urls)),
 ]
+
+# API 文档：内网默认开启；公网部署可设 API_DOCS_ENABLED=false 关闭
+if getattr(settings, 'API_DOCS_ENABLED', True):
+    urlpatterns += [
+        path('schema/', SpectacularAPIView.as_view(
+            permission_classes=[AllowAny], authentication_classes=[],
+        ), name='schema'),
+        path('docs/', SpectacularSwaggerView.as_view(
+            url_name='schema', permission_classes=[AllowAny], authentication_classes=[],
+        ), name='swagger-ui'),
+        path('redoc/', SpectacularRedocView.as_view(
+            url_name='schema', permission_classes=[AllowAny], authentication_classes=[],
+        ), name='redoc'),
+    ]

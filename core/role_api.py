@@ -24,7 +24,7 @@ class RoleSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['is_system', 'created_at', 'updated_at', 'user_count']
 
-    def get_user_count(self, obj):
+    def get_user_count(self, obj) -> str:
         return obj.users.count()
 
     def validate_permissions(self, value):

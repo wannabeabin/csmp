@@ -2,6 +2,7 @@
 结算单 Excel 生成 — 基于模板引擎
 按选定的模板填充数据生成结算单 Excel
 """
+from drf_spectacular.utils import extend_schema, OpenApiTypes
 import os
 from decimal import Decimal
 from datetime import date, datetime
@@ -197,6 +198,7 @@ class SettlementTemplateListView(APIView):
     """获取可用模板列表"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         templates = list_templates(META_PATH)
         return Response(templates)
@@ -206,6 +208,7 @@ class SettlementSheetView(APIView):
     """基于模板生成项目结算单 Excel"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request, data_type):
         """
         data_type: car-settlements 或 bike-settlements

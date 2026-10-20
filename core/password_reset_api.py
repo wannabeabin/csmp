@@ -3,6 +3,7 @@
 - 用户提交重置申请（无需登录）
 - 管理员查看申请列表、处理申请（重置密码/拒绝）
 """
+from drf_spectacular.utils import extend_schema, OpenApiTypes
 import secrets
 import string
 from datetime import timedelta
@@ -39,6 +40,7 @@ class PasswordResetRequestView(APIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = 'password-reset'
 
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def post(self, request):
         username = request.data.get('username')
         reason = request.data.get('reason', '')
@@ -81,6 +83,7 @@ class PasswordResetListView(APIView):
     """管理员查看重置申请列表"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
         if not _is_admin(request.user):
             raise PermissionDenied('没有权限')
@@ -148,6 +151,7 @@ class PasswordResetHandleView(APIView):
     """管理员处理重置申请：重置密码或拒绝"""
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def post(self, request, pk):
         if not _is_admin(request.user):
             raise PermissionDenied('没有权限')

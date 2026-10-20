@@ -1,6 +1,9 @@
 """
 用户管理 API — 管理员创建/编辑/删除用户，配置权限
 """
+from drf_spectacular.utils import (
+    extend_schema, extend_schema_view, OpenApiTypes, OpenApiParameter,
+)
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -107,10 +110,35 @@ def _filter_grantable(operator, perms):
     return {k: v for k, v in perms.items() if k != 'can_manage_users'}
 
 
+@extend_schema_view(
+    list=extend_schema(operation_id='users_list', responses=OpenApiTypes.OBJECT),
+    create=extend_schema(
+        operation_id='users_create',
+        request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+    ),
+    retrieve=extend_schema(
+        operation_id='users_retrieve',
+        parameters=[OpenApiParameter('pk', str, OpenApiParameter.PATH)],
+        responses=OpenApiTypes.OBJECT,
+    ),
+    update=extend_schema(
+        operation_id='users_update',
+        parameters=[OpenApiParameter('pk', str, OpenApiParameter.PATH)],
+        request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+    ),
+    destroy=extend_schema(
+        operation_id='users_destroy',
+        parameters=[OpenApiParameter('pk', str, OpenApiParameter.PATH)],
+        responses=OpenApiTypes.OBJECT,
+    ),
+    options=extend_schema(operation_id='users_options', responses=OpenApiTypes.OBJECT),
+)
 class UserViewSet(viewsets.ViewSet):
     """用户管理"""
     permission_classes = [IsAuthenticated, HasActionPermission]
     PERM_MODULE = 'users'
+    # 供 schema 生成推断路径参数类型，运行时不使用
+    queryset = User.objects.all()
 
     def _check_admin(self, request):
         """二次防护：任何用户管理动作都要求具备 users.view 或对应写权限
@@ -147,7 +175,6 @@ class UserViewSet(viewsets.ViewSet):
                 'name': (profile.real_name or user.username) if profile else user.username,
             })
         return Response(result)
-
     def list(self, request):
         """用户列表（分页）"""
         self._check_admin(request)
@@ -194,7 +221,6 @@ class UserViewSet(viewsets.ViewSet):
                 **_role_payload(profile),
             })
         return Response({'count': total, 'results': result})
-
     def create(self, request):
         """创建用户"""
         self._check_admin(request)
@@ -246,7 +272,6 @@ class UserViewSet(viewsets.ViewSet):
             'id': user.id,
             'username': user.username,
         }, status=status.HTTP_201_CREATED)
-
     def retrieve(self, request, pk=None):
         """获取单个用户详情"""
         self._check_admin(request)
@@ -269,7 +294,6 @@ class UserViewSet(viewsets.ViewSet):
             'permissions': rbac.legacy_permissions(user),
             **_role_payload(profile),
         })
-
     def update(self, request, pk=None):
         """更新用户信息和权限"""
         self._check_admin(request)
@@ -343,7 +367,6 @@ class UserViewSet(viewsets.ViewSet):
             Token.objects.filter(user=user).delete()
 
         return Response({'message': '更新成功'})
-
     def destroy(self, request, pk=None):
         """删除用户"""
         self._check_admin(request)
