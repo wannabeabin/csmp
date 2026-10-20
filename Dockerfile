@@ -23,11 +23,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# curl 用于容器健康检查
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY requirements.txt ./
 RUN pip install -r requirements.txt
 
@@ -38,8 +33,9 @@ RUN mkdir -p /app/data /app/media /app/logs /app/backups
 
 EXPOSE 8000
 
+# 用 Python 内置库探活，避免为 curl 引入 apt 层
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8000/api/health/ || exit 1
+    CMD python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3).status == 200 else 1)"
 
 # 启动前自动迁移，避免容器起来了但表不存在
 CMD ["sh", "-c", "python manage.py migrate --noinput && exec python -m gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers ${GUNICORN_WORKERS:-2} --timeout 120 --access-logfile - --error-logfile -"]
