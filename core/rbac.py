@@ -57,6 +57,21 @@ MODULES = [
 MODULE_LABELS = {code: label for code, label, _ in MODULES}
 MODULE_ACTIONS = {code: actions for code, _, actions in MODULES}
 
+# 各模块实际支持的数据范围。没有项目归属的模块只能 all / none，
+# 配成 own/dept 会被当成空集（安全侧），不会退化成全部可见。
+MODULE_SCOPES = {
+    'dashboard': ['none', 'own', 'dept', 'all'],
+    'misc': ['none', 'all'],
+    'partners': ['none', 'all'],
+    'logs': ['none', 'all'],
+    'users': ['none', 'all'],
+}
+DEFAULT_MODULE_SCOPES = ['none', 'own', 'dept', 'all']
+
+
+def supported_scopes(module):
+    return MODULE_SCOPES.get(module, DEFAULT_MODULE_SCOPES)
+
 # 旧布尔位 → 新权限键，用于兼容期回退
 LEGACY_VIEW_MAP = {
     'can_view_dashboard': ['dashboard.view'],
@@ -239,7 +254,12 @@ def matrix_metadata():
     """前端矩阵编辑器所需的元数据"""
     return {
         'modules': [
-            {'code': code, 'label': label, 'actions': actions}
+            {
+                'code': code,
+                'label': label,
+                'actions': actions,
+                'scopes': supported_scopes(code),
+            }
             for code, label, actions in MODULES
         ],
         'actions': [{'code': code, 'label': label} for code, label in ACTIONS],

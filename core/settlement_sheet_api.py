@@ -231,6 +231,14 @@ class SettlementSheetView(APIView):
         if not project_id:
             return Response({'error': '请指定项目'}, status=status.HTTP_400_BAD_REQUEST)
 
+        # 数据范围：结算单含金额明细，必须与列表口径一致
+        from .scoping import project_in_scope
+        if not project_in_scope(request.user, data_type.replace('-', '_'), project_id, 'view'):
+            return Response(
+                {'error': '该项目不在你的数据范围内'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         template_id = request.query_params.get('template_id', '').strip()
         if not template_id:
             return Response({'error': '请选择模板'}, status=status.HTTP_400_BAD_REQUEST)

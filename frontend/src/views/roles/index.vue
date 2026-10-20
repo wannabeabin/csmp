@@ -79,7 +79,7 @@
         :closable="false"
         show-icon
         style="margin-bottom: 12px"
-        title="每格选择可操作的范围内：无 = 禁止；本人 / 本部门 / 本业务线 / 全部 为数据范围，范围过滤在二期生效，当前按「非无即可操作」判断。"
+        title="无 = 禁止；本人 = 只看自己负责的项目；本部门 = 同部门负责人；全部 = 不过滤。没有项目归属的模块只支持「无 / 全部」。"
       />
 
       <el-table
@@ -106,7 +106,7 @@
               style="width: 100%"
             >
               <el-option
-                v-for="scope in meta.scopes"
+                v-for="scope in scopesFor(row)"
                 :key="scope.code"
                 :label="scope.label"
                 :value="scope.code"
@@ -149,6 +149,12 @@ const meta = reactive({ modules: [], actions: [], scopes: [] })
 const matrixRows = computed(() =>
   meta.modules.map((m) => ({ ...m }))
 )
+
+// 只展示该模块真正支持的范围：往来单位、日志等没有项目归属，只有 无/全部
+const scopesFor = (row) => {
+  const allowed = row.scopes || meta.scopes.map((s) => s.code)
+  return meta.scopes.filter((s) => allowed.includes(s.code))
+}
 
 const dialogVisible = ref(false)
 const dialogMode = ref('add')

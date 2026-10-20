@@ -105,6 +105,13 @@ class BaseProject(models.Model):
     )
     end_at = models.DateTimeField('撤场时间', blank=True, null=True)
 
+    # 责任人：数据范围取「本人 / 本部门」时按此字段过滤
+    owner = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+', db_constraint=False, verbose_name='项目负责人',
+        help_text='用于数据范围控制：本人只看自己负责的项目，本部门看同部门负责的项目',
+    )
+
     # 系统
     is_active = models.BooleanField('启用', default=True)
     remark = models.TextField('备注', blank=True, null=True)
@@ -122,6 +129,7 @@ class BaseProject(models.Model):
             models.Index(fields=['is_active']),
             models.Index(fields=['wechat_public']),
             models.Index(fields=['operating_company']),
+            models.Index(fields=['owner']),
         ]
 
     def __str__(self):

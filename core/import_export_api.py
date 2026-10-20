@@ -484,10 +484,28 @@ class ImportView(APIView):
                         project_id=data['project_id']
                     ).first()
 
+                    # 已存在的项目必须在自己的数据范围内，否则拒绝覆盖
+                    from .scoping import project_in_scope
+                    module = TYPE_MODULES.get(data_type)
+                    if module and not project_in_scope(
+                        user, module, data['project_id'], 'update',
+                    ):
+                        errors.append(
+                            f"第{row_idx}行：项目「{data['project_id']}」不在你的数据范围内"
+                        )
+                        continue
+
+                # 新建项目默认由导入人负责，避免「本人」范围的人导完看不到
+                if data_type in ('car-projects', 'bike-projects') and instance is None:
+                    data.setdefault('owner', user.id)
+
                 # 统一走序列化器：枚举值、类型、必填、项目存在性全部由此保证。
                 # 早前直接 create(**data) 会绕过 choices，把「进行中」这类
                 # 已废弃状态重新写进库里，后续筛选与统计都会错乱。
-                serializer = serializer_class(instance=instance, data=data)
+                # context 必须传 request：范围校验依赖当前用户。
+                serializer = serializer_class(
+                    instance=instance, data=data, context={'request': request},
+                )
                 if not serializer.is_valid():
                     errors.append(
                         f'第{row_idx}行：{_format_serializer_errors(serializer.errors)}'
@@ -549,6 +567,12 @@ class ExportView(APIView):
         queryset = model_class.objects.all()
         if data_type not in ('car-projects', 'bike-projects'):
             queryset = queryset.select_related('project')
+
+        # 数据范围：导出口径必须与列表一致，否则会出现「列表看不到、导出全都有」
+        from .scoping import scope_queryset
+        module = TYPE_MODULES.get(data_type)
+        if module:
+            queryset = scope_queryset(queryset, request.user, module, 'view')
 
         # 支持按项目名称筛选
         project_name = request.query_params.get('project_name')

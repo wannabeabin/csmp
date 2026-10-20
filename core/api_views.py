@@ -65,6 +65,26 @@ def _check_upload_ext(filename):
     return ext, ext in ALLOWED_UPLOAD_EXTENSIONS
 
 
+class ScopedQuerysetMixin:
+    """按角色的数据范围裁剪查询集
+
+    读操作按 view 范围，写操作按 create/update/delete 各自的范围，
+    这样「能看全部、但只能改自己的」也能准确表达。
+    """
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        module = getattr(self, 'PERM_MODULE', None)
+        if not module:
+            return queryset
+
+        from .permissions import resolve_action
+        from .scoping import scope_queryset
+
+        action = resolve_action(self.request, self)
+        return scope_queryset(queryset, self.request.user, module, action)
+
+
 class ExcelExportMixin:
     """把当前查询结果导出为 Excel
 
@@ -227,7 +247,7 @@ class OperationLogMixin(ExcelExportMixin):
         self._log_delete(record_id, desc, old_snapshot)
         instance.delete()
 
-class BaseProjectViewSet(OperationLogMixin, viewsets.ModelViewSet):
+class BaseProjectViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
     """项目主数据通用 ViewSet
 
     合同、结算、投入均以 project_id 关联本表，删除前需确认无业务引用。
@@ -243,6 +263,7 @@ class BaseProjectViewSet(OperationLogMixin, viewsets.ModelViewSet):
     EXPORT_COLUMNS = [
         ('project_id', '小区ID'),
         ('project_name', '小区名称'),
+        ('owner_name', '项目负责人'),
         ('platform_tag', '标识'),
         ('cooperation_mode', '合作模式'),
         ('province', '省份'),
@@ -280,7 +301,7 @@ class BaseProjectViewSet(OperationLogMixin, viewsets.ModelViewSet):
 
 class CarProjectViewSet(BaseProjectViewSet):
     """汽车项目 API"""
-    queryset = CarProject.objects.all()
+    queryset = CarProject.objects.select_related('owner', 'owner__profile')
     serializer_class = CarProjectSerializer
     LOG_TABLE_NAME = 'car_projects'
     PERM_MODULE = 'car_projects'
@@ -288,7 +309,7 @@ class CarProjectViewSet(BaseProjectViewSet):
 
 class BikeProjectViewSet(BaseProjectViewSet):
     """单车项目 API"""
-    queryset = BikeProject.objects.all()
+    queryset = BikeProject.objects.select_related('owner', 'owner__profile')
     serializer_class = BikeProjectSerializer
     LOG_TABLE_NAME = 'bike_projects'
     PERM_MODULE = 'bike_projects'
@@ -300,7 +321,7 @@ class BikeProjectViewSet(BaseProjectViewSet):
 
 
 
-class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
+class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
     """合同管理通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -530,6 +551,19 @@ class BaseContractViewSet(OperationLogMixin, viewsets.ModelViewSet):
             return Response(
                 {'error': f'以下项目不存在，请先在项目表中创建：{"、".join(missing)}'},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # 数据范围：不能借批量接口写入自己看不到的项目
+        from .scoping import project_in_scope
+        module = getattr(self, 'PERM_MODULE', None)
+        denied = [
+            pid for pid in project_ids
+            if not project_in_scope(request.user, module, pid, 'create')
+        ]
+        if denied:
+            return Response(
+                {'error': f'以下项目不在你的数据范围内：{"、".join(denied)}'},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         # 处理文件上传（先落盘，事务失败时回收，避免留下孤儿文件）
@@ -916,7 +950,7 @@ class FileUploadDownloadMixin:
 # 结算 ViewSet 基类
 # ============================================================
 
-class BaseSettlementViewSet(OperationLogMixin, viewsets.ModelViewSet):
+class BaseSettlementViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
     """结算管理通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -982,7 +1016,7 @@ class BikeSettlementViewSet(BaseSettlementViewSet):
 # 项目投入 ViewSet 基类
 # ============================================================
 
-class BaseProjectInvestmentViewSet(OperationLogMixin, viewsets.ModelViewSet):
+class BaseProjectInvestmentViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
     """项目投入通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -1040,7 +1074,7 @@ class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
 # 项目文件 ViewSet
 # ============================================================
 
-class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
+class ProjectDocumentViewSet(OperationLogMixin, ScopedQuerysetMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """项目关联文件 API"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     PERM_MODULE = 'documents'
@@ -1155,7 +1189,7 @@ class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewset
 # 杂项备查 ViewSet
 # ============================================================
 
-class MiscellaneousRecordViewSet(OperationLogMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
+class MiscellaneousRecordViewSet(OperationLogMixin, ScopedQuerysetMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """杂项备查 API"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     PERM_MODULE = 'misc'
@@ -1189,7 +1223,7 @@ class MiscellaneousRecordViewSet(OperationLogMixin, FileUploadDownloadMixin, vie
 # 往来单位
 # ============================================================
 
-class BusinessPartnerViewSet(OperationLogMixin, viewsets.ModelViewSet):
+class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
     """往来单位管理"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     PERM_MODULE = 'partners'
@@ -1241,7 +1275,7 @@ class BusinessPartnerViewSet(OperationLogMixin, viewsets.ModelViewSet):
 # 操作日志 API
 # ============================================================
 
-class OperationLogViewSet(ExcelExportMixin, viewsets.ReadOnlyModelViewSet):
+class OperationLogViewSet(ExcelExportMixin, ScopedQuerysetMixin, viewsets.ReadOnlyModelViewSet):
     """操作日志 API（只读）"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     PERM_MODULE = 'logs'
@@ -1292,8 +1326,12 @@ class DashboardViewSet(viewsets.ViewSet):
     PERM_MODULE = 'dashboard'
 
     def list(self, request):
-        """看板数据：聚合查询较重，缓存 60 秒；带 refresh=1 可强制刷新"""
-        cache_key = 'dashboard:v1'
+        """看板数据：聚合查询较重，缓存 60 秒；带 refresh=1 可强制刷新
+
+        缓存键带上用户 ID：不同数据范围的用户看到的是不同的数字，
+        共用同一个键会把 A 的统计结果返回给 B。
+        """
+        cache_key = f'dashboard:v2:u{request.user.id}'
         if request.query_params.get('refresh') == '1':
             cache.delete(cache_key)
 
@@ -1304,41 +1342,52 @@ class DashboardViewSet(viewsets.ViewSet):
         return Response(payload)
 
     def _build_payload(self):
+        from .scoping import visible_ids_by_module
+
         today = timezone.now().date()
         first_day_of_month = today.replace(day=1)
 
+        # 看板按自己的范围取可见项目；None 表示该业务线不限制
+        car_ids, bike_ids = visible_ids_by_module(self.request.user, 'dashboard')
+
+        def car(queryset):
+            return queryset if car_ids is None else queryset.filter(project_id__in=car_ids)
+
+        def bike(queryset):
+            return queryset if bike_ids is None else queryset.filter(project_id__in=bike_ids)
+
         # 本月已付（按付款日期）
-        car_paid_this_month = CarSettlement.objects.filter(
+        car_paid_this_month = car(CarSettlement.objects).filter(
             paid_date__gte=first_day_of_month,
             paid_date__lte=today,
             is_paid=True,
         ).aggregate(total=Sum('amount'))['total'] or 0
-        bike_paid_this_month = BikeSettlement.objects.filter(
+        bike_paid_this_month = bike(BikeSettlement.objects).filter(
             paid_date__gte=first_day_of_month,
             paid_date__lte=today,
             is_paid=True,
         ).aggregate(total=Sum('amount'))['total'] or 0
 
         # —— 汽车合同统计 ——
-        car_total = CarContract.objects.values('contract_code').distinct().count()
-        car_active = CarContract.objects.filter(
+        car_total = car(CarContract.objects).values('contract_code').distinct().count()
+        car_active = car(CarContract.objects).filter(
             status='运营中'
         ).values('contract_code').distinct().count()
-        car_devices = CarContract.objects.filter(
+        car_devices = car(CarContract.objects).filter(
             status='运营中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
 
         # —— 单车合同统计 ——
-        bike_total = BikeContract.objects.values('contract_code').distinct().count()
-        bike_active = BikeContract.objects.filter(
+        bike_total = bike(BikeContract.objects).values('contract_code').distinct().count()
+        bike_active = bike(BikeContract.objects).filter(
             status='运营中'
         ).values('contract_code').distinct().count()
-        bike_devices = BikeContract.objects.filter(
+        bike_devices = bike(BikeContract.objects).filter(
             status='运营中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
 
         # —— 汽车结算统计 ——
-        car_agg = CarSettlement.objects.aggregate(
+        car_agg = car(CarSettlement.objects).aggregate(
             total_amount=Sum('amount'),
             unpaid_amount=Sum('amount', filter=Q(is_paid=False)),
             paid_amount=Sum('amount', filter=Q(is_paid=True)),
@@ -1346,7 +1395,7 @@ class DashboardViewSet(viewsets.ViewSet):
         car_settlements = {k: (v or 0) for k, v in car_agg.items()}
 
         # —— 单车结算统计 ——
-        bike_agg = BikeSettlement.objects.aggregate(
+        bike_agg = bike(BikeSettlement.objects).aggregate(
             total_amount=Sum('amount'),
             unpaid_amount=Sum('amount', filter=Q(is_paid=False)),
             paid_amount=Sum('amount', filter=Q(is_paid=True)),
@@ -1355,28 +1404,28 @@ class DashboardViewSet(viewsets.ViewSet):
 
         # —— 汽车费用类型分布 ——
         car_fee_breakdown = list(
-            CarSettlement.objects.values('fee_type')
+            car(CarSettlement.objects).values('fee_type')
             .annotate(amount=Sum('amount'))
             .order_by('-amount')
         )
 
         # —— 单车费用类型分布 ——
         bike_fee_breakdown = list(
-            BikeSettlement.objects.values('fee_type')
+            bike(BikeSettlement.objects).values('fee_type')
             .annotate(amount=Sum('amount'))
             .order_by('-amount')
         )
 
         # —— 汽车合同状态分布 ——
         car_status_breakdown = list(
-            CarContract.objects.values('status')
+            car(CarContract.objects).values('status')
             .annotate(count=Count('id'))
             .order_by('-count')
         )
 
         # —— 单车合同状态分布 ——
         bike_status_breakdown = list(
-            BikeContract.objects.values('status')
+            bike(BikeContract.objects).values('status')
             .annotate(count=Count('id'))
             .order_by('-count')
         )

@@ -125,6 +125,29 @@ class UserViewSet(viewsets.ViewSet):
             return True
         raise PermissionDenied('没有用户管理权限')
 
+    @action(detail=False, methods=['get'], url_path='options',
+            permission_classes=[IsAuthenticated])
+    def options(self, request):
+        """轻量用户下拉：只要 id 与显示名，供项目负责人选择
+
+        项目表单的负责人字段需要读用户列表，但业务员没有用户管理权限，
+        因此单独开一个只读接口，不暴露账号状态与权限信息。
+        """
+        users = (
+            User.objects.filter(is_active=True)
+            .select_related('profile')
+            .order_by('username')[:500]
+        )
+        result = []
+        for user in users:
+            profile = getattr(user, 'profile', None)
+            result.append({
+                'id': user.id,
+                'username': user.username,
+                'name': (profile.real_name or user.username) if profile else user.username,
+            })
+        return Response(result)
+
     def list(self, request):
         """用户列表（分页）"""
         self._check_admin(request)

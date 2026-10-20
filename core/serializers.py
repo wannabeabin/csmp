@@ -16,6 +16,34 @@ from .models import (
 )
 
 
+def _scope_action(serializer):
+    """序列化器当前所处的动作，用于取对应范围"""
+    view = serializer.context.get('view')
+    action = getattr(view, 'action', None)
+    if action in ('update', 'partial_update', 'batch_update', 'upload_file', 'remove_file'):
+        return 'update'
+    if action == 'destroy':
+        return 'delete'
+    return 'create'
+
+
+def _check_project_scope(serializer, project_id):
+    """写入前校验项目是否在当前用户的数据范围内
+
+    只校验「项目是否存在」是不够的：范围是 own 的用户可以拿别人的
+    project_id 直接调接口写入。这里与列表查询用同一份范围定义。
+    """
+    module = getattr(serializer, 'MODULE', None)
+    request = serializer.context.get('request')
+    if not module or not request:
+        return
+
+    from .scoping import project_in_scope
+
+    if not project_in_scope(request.user, module, project_id, _scope_action(serializer)):
+        raise serializers.ValidationError('该项目不在你的数据范围内')
+
+
 # ============================================================
 # 项目（小区）Serializers
 # ============================================================
@@ -30,10 +58,20 @@ class BaseProjectSerializer(serializers.ModelSerializer):
     UNSET_FIELDS = ('platform_tag', 'cooperation_mode')
     UNSET_LABEL = '未设置'
 
+    owner_name = serializers.SerializerMethodField()
+
     class Meta:
         abstract = True
         fields = '__all__'
         read_only_fields = ['created_at', 'updated_at']
+
+    def get_owner_name(self, obj):
+        if not obj.owner:
+            return ''
+        profile = getattr(obj.owner, 'profile', None)
+        if profile and profile.real_name:
+            return profile.real_name
+        return obj.owner.username
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -54,6 +92,12 @@ class BaseProjectSerializer(serializers.ModelSerializer):
         end = attrs.get('end_at', getattr(self.instance, 'end_at', None))
         if built and end and end < built:
             raise serializers.ValidationError({'end_at': '撤场时间不能早于建站时间'})
+
+        # 新建项目默认由创建人负责：否则范围是「本人」的用户建完自己都看不到
+        if self.instance is None and not attrs.get('owner'):
+            request = self.context.get('request')
+            if request and request.user.is_authenticated:
+                attrs['owner'] = request.user
         return attrs
 
     def validate_project_id(self, value):
@@ -118,19 +162,24 @@ class BaseContractSerializer(serializers.ModelSerializer):
         return attrs
 
     def validate_project_id(self, value):
-        """强制从项目表选择：未登记的小区ID一律拒绝"""
+        """强制从项目表选择：未登记或不在数据范围内的小区ID一律拒绝"""
         related_model = self.Meta.model._meta.get_field('project').related_model
         if not related_model.objects.filter(project_id=value).exists():
             raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
+        _check_project_scope(self, value)
         return value
 
 
 class CarContractSerializer(BaseContractSerializer):
+    MODULE = 'car_contracts'
+
     class Meta(BaseContractSerializer.Meta):
         model = CarContract
 
 
 class BikeContractSerializer(BaseContractSerializer):
+    MODULE = 'bike_contracts'
+
     class Meta(BaseContractSerializer.Meta):
         model = BikeContract
 
@@ -270,15 +319,20 @@ class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
         related_model = self.Meta.model._meta.get_field('project').related_model
         if not related_model.objects.filter(project_id=value).exists():
             raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
+        _check_project_scope(self, value)
         return value
 
 
 class CarSettlementSerializer(BaseSettlementSerializer):
+    MODULE = 'car_settlements'
+
     class Meta(BaseSettlementSerializer.Meta):
         model = CarSettlement
 
 
 class BikeSettlementSerializer(BaseSettlementSerializer):
+    MODULE = 'bike_settlements'
+
     class Meta(BaseSettlementSerializer.Meta):
         model = BikeSettlement
 
@@ -314,15 +368,20 @@ class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSeriali
         related_model = self.Meta.model._meta.get_field('project').related_model
         if not related_model.objects.filter(project_id=value).exists():
             raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
+        _check_project_scope(self, value)
         return value
 
 
 class CarProjectInvestmentSerializer(BaseProjectInvestmentSerializer):
+    MODULE = 'car_investments'
+
     class Meta(BaseProjectInvestmentSerializer.Meta):
         model = CarProjectInvestment
 
 
 class BikeProjectInvestmentSerializer(BaseProjectInvestmentSerializer):
+    MODULE = 'bike_investments'
+
     class Meta(BaseProjectInvestmentSerializer.Meta):
         model = BikeProjectInvestment
 

@@ -46,6 +46,12 @@
         <el-table-column prop="project_id" label="小区ID" width="120" show-overflow-tooltip />
         <el-table-column prop="project_name" label="小区名称" min-width="180" show-overflow-tooltip />
         <el-table-column prop="platform_tag" label="标识" width="120" show-overflow-tooltip />
+        <el-table-column prop="owner_name" label="负责人" width="110" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span v-if="row.owner_name">{{ row.owner_name }}</span>
+            <span v-else class="text-disabled">未指定</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="cooperation_mode" label="合作模式" width="130" show-overflow-tooltip />
         <el-table-column prop="wechat_public" label="公众号" width="120" show-overflow-tooltip />
         <el-table-column prop="operating_company" label="运营公司" min-width="180" show-overflow-tooltip />
@@ -121,6 +127,26 @@
           <el-col :span="12">
             <el-form-item label="合作模式">
               <el-input v-model="formData.cooperation_mode" placeholder="未设置" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="24">
+            <el-form-item label="项目负责人">
+              <el-select
+                v-model="formData.owner"
+                filterable
+                clearable
+                placeholder="用于数据范围：本人只看自己负责的项目"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="u in ownerOptions"
+                  :key="u.id"
+                  :label="u.name"
+                  :value="u.id"
+                />
+              </el-select>
             </el-form-item>
           </el-col>
         </el-row>
@@ -212,6 +238,7 @@ import {
   updateProject,
   deleteProject,
   exportQueryExcel,
+  getUserOptions,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -300,6 +327,7 @@ const defaultFormData = () => ({
   cooperation_mode: '',
   wechat_public: '',
   operating_company: '',
+  owner: null,
   province: '',
   city: '',
   district: '',
@@ -312,6 +340,17 @@ const defaultFormData = () => ({
 })
 
 const formData = reactive(defaultFormData())
+
+// 项目负责人下拉：任何登录用户都可读取轻量用户列表
+const ownerOptions = ref([])
+
+const loadOwnerOptions = async () => {
+  try {
+    ownerOptions.value = await getUserOptions()
+  } catch (e) {
+    ownerOptions.value = []
+  }
+}
 
 const formRules = {
   project_name: [{ required: true, message: '请输入小区名称', trigger: 'blur' }],
@@ -398,5 +437,8 @@ const handleExport = async () => {
   }
 }
 
-onMounted(loadList)
+onMounted(() => {
+  loadList()
+  loadOwnerOptions()
+})
 </script>
