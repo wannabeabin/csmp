@@ -369,128 +369,17 @@
       </template>
     </el-dialog>
 
-    <!-- 导入弹窗 -->
-    <el-dialog v-model="importDialogVisible" title="导入结算数据" width="500px">
-      <el-alert
-        title="请下载模板，按模板格式填写后上传"
-        type="info"
-        show-icon
-        :closable="false"
-        style="margin-bottom: 16px"
-      />
-      <el-button type="primary" plain @click="downloadTemplate(`${props.settlementType}-settlements`)">
-        <el-icon><Download /></el-icon>下载导入模板
-      </el-button>
-      <el-upload
-        class="upload-area"
-        drag
-        :auto-upload="false"
-        :limit="1"
-        accept=".xlsx,.xls"
-        :on-change="handleFileChange"
-      >
-        <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-        <div class="el-upload__text">
-          将 Excel 文件拖到此处，或 <em>点击上传</em>
-        </div>
-        <template #tip>
-          <div class="el-upload__tip">仅支持 .xlsx 格式文件</div>
-        </template>
-      </el-upload>
-      <div v-if="importResult" class="import-result">
-        <el-alert
-          :title="importResult.message"
-          :type="importResult.error_count > 0 ? 'warning' : 'success'"
-          show-icon
-        />
-        <div v-if="importResult.errors?.length" class="error-list">
-          <div v-for="(err, i) in importResult.errors.slice(0, 10)" :key="i" class="error-item">
-            {{ err }}
-          </div>
-          <div v-if="importResult.errors.length > 10" class="error-more">
-            ...还有 {{ importResult.errors.length - 10 }} 条错误
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="importDialogVisible = false">关闭</el-button>
-        <el-button
-          type="primary"
-          :disabled="!uploadFile"
-          :loading="submitLoading"
-          @click="handleImportSubmit"
-        >开始导入</el-button>
-      </template>
-    </el-dialog>
+    <ImportDialog
+      v-model:visible="importDialogVisible"
+      :data-type="`${props.settlementType}-settlements`"
+      title="导入结算数据"
+      @success="loadList"
+    />
 
-    <!-- 生成结算单弹窗 -->
-    <el-dialog v-model="sheetDialogVisible" title="生成项目结算单" width="480px">
-      <el-alert
-        title="选择项目和日期范围，系统将自动生成结算单 Excel（每个费用类型一个 Sheet）"
-        type="info"
-        show-icon
-        :closable="false"
-        style="margin-bottom: 16px"
-      />
-      <el-form :model="sheetForm" label-width="100px">
-        <el-form-item label="所属项目" required>
-          <el-select
-            v-model="sheetForm.project_id"
-            filterable
-            remote
-            :remote-method="searchProjects"
-            :loading="projectLoading"
-            placeholder="搜索并选择项目"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="p in projectOptions"
-              :key="p.project_id"
-              :label="`${p.project_name}（${p.project_id}）`"
-              :value="p.project_id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="结算周期">
-          <el-date-picker
-            v-model="sheetForm.period_range"
-            type="daterange"
-            range-separator="至"
-            start-placeholder="开始日期"
-            end-placeholder="结束日期"
-            value-format="YYYY-MM-DD"
-            style="width: 100%"
-          />
-          <div class="form-hint">不选则包含该项目全部结算记录</div>
-        </el-form-item>
-        <el-form-item label="费用类型">
-          <el-select v-model="sheetForm.fee_type" placeholder="全部" clearable style="width: 100%">
-            <el-option v-for="t in feeTypeOptions" :key="t" :label="t" :value="t" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="导出模板" required>
-          <el-select v-model="sheetForm.template_id" placeholder="选择模板" style="width: 100%">
-            <el-option
-              v-for="t in templateOptions"
-              :key="t.id"
-              :label="t.name"
-              :value="t.id"
-            >
-              <div style="display: flex; justify-content: space-between">
-                <span>{{ t.name }}</span>
-                <span class="form-hint">{{ t.description }}</span>
-              </div>
-            </el-option>
-          </el-select>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="sheetDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="sheetLoading" @click="handleGenerateSheet">
-          生成并下载
-        </el-button>
-      </template>
-    </el-dialog>
+    <SettlementSheetDialog
+      v-model:visible="sheetDialogVisible"
+      :settlement-type="props.settlementType"
+    />
   </div>
 </template>
 
@@ -503,16 +392,14 @@ import {
   createSettlement,
   updateSettlement,
   deleteSettlement,
-  downloadTemplate,
-  importData,
   exportData,
   exportQueryExcel,
-  generateSettlementSheet,
-  getSettlementTemplates,
   getActiveBusinessPartners,
   getSettlementFeeTypes,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import ImportDialog from '@/components/ImportDialog.vue'
+import SettlementSheetDialog from './components/SettlementSheetDialog.vue'
 
 const props = defineProps({
   settlementType: {
@@ -797,35 +684,11 @@ const handleDelete = (row) => {
     .catch(() => {})
 }
 
-// 导入
+// 导入：上传与结果展示在通用 ImportDialog 内
 const importDialogVisible = ref(false)
-const uploadFile = ref(null)
-const importResult = ref(null)
 
 const handleImport = () => {
-  uploadFile.value = null
-  importResult.value = null
   importDialogVisible.value = true
-}
-
-const handleFileChange = (file) => {
-  uploadFile.value = file.raw
-  importResult.value = null
-}
-
-const handleImportSubmit = async () => {
-  if (!uploadFile.value) return
-  submitLoading.value = true
-  try {
-    const dataType = `${props.settlementType}-settlements`
-    const res = await importData(dataType, uploadFile.value)
-    importResult.value = res
-    if (res.success_count > 0) {
-      loadList()
-    }
-  } finally {
-    submitLoading.value = false
-  }
 }
 
 // 导出
@@ -860,64 +723,13 @@ const handleExportExcel = async () => {
   }
 }
 
-// 生成结算单
+// 生成结算单：表单与提交在 SettlementSheetDialog 内
 const sheetDialogVisible = ref(false)
-const sheetLoading = ref(false)
-const templateOptions = ref([])
-const sheetForm = reactive({
-  project_id: '',
-  period_range: [],
-  fee_type: '',
-  template_id: '',
-})
-
-const loadTemplates = async () => {
-  try {
-    const res = await getSettlementTemplates()
-    templateOptions.value = res || []
-  } catch (e) {
-    // 加载失败不影响主功能
-  }
-}
-
-const handleGenerateSheet = async () => {
-  if (!sheetForm.project_id) {
-    ElMessage.warning('请选择项目')
-    return
-  }
-  if (!sheetForm.template_id) {
-    ElMessage.warning('请选择导出模板')
-    return
-  }
-  sheetLoading.value = true
-  try {
-    const dataType = `${props.settlementType}-settlements`
-    const params = {
-      project_id: sheetForm.project_id,
-      template_id: sheetForm.template_id,
-    }
-    if (sheetForm.period_range && sheetForm.period_range.length === 2) {
-      params.period_start = sheetForm.period_range[0]
-      params.period_end = sheetForm.period_range[1]
-    }
-    if (sheetForm.fee_type) {
-      params.fee_type = sheetForm.fee_type
-    }
-    await generateSettlementSheet(dataType, params)
-    ElMessage.success('结算单生成成功')
-    sheetDialogVisible.value = false
-  } catch (e) {
-    ElMessage.error(e.message || '生成失败')
-  } finally {
-    sheetLoading.value = false
-  }
-}
 
 onMounted(() => {
   loadList()
   loadProjectOptions()
   loadPartners()
-  loadTemplates()
   loadFeeTypes()
 })
 </script>

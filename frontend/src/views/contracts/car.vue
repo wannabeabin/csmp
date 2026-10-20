@@ -425,174 +425,17 @@
       </template>
     </el-dialog>
 
-    <!-- 批量新增弹窗 -->
-    <el-dialog
-      v-model="batchDialogVisible"
-      title="批量新增合同（一份合同 + 多个项目）"
-      width="800px"
-      :close-on-click-modal="false"
-    >
-      <el-alert
-        title="填写合同基本信息并选择多个项目，系统会为每个项目生成一条合同记录"
-        type="info"
-        show-icon
-        :closable="false"
-        style="margin-bottom: 16px"
-      />
-      <el-form :model="batchForm" label-width="100px">
-        <el-form-item label="合同编号" required>
-          <el-input v-model="batchForm.contract_code" />
-        </el-form-item>
-        <el-form-item label="合同名称">
-          <el-input v-model="batchForm.contract_name" />
-        </el-form-item>
-        <el-form-item label="项目列表" required>
-          <el-select
-            v-model="batchForm.project_ids"
-            multiple
-            filterable
-            remote
-            :remote-method="searchProjects"
-            :loading="projectLoading"
-            placeholder="搜索并选择项目"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="p in projectOptions"
-              :key="p.project_id"
-              :label="`${p.project_name}（${p.project_id}）`"
-              :value="p.project_id"
-            />
-          </el-select>
-          <div class="form-hint">
-            仅可选择项目表中已登记的项目；未登记的项目请先在「项目」页面创建
-          </div>
-        </el-form-item>
-        <el-row :gutter="16">
-          <el-col :span="8">
-            <el-form-item label="合同类型">
-              <el-select v-model="batchForm.contract_type" style="width: 100%">
-                <el-option v-for="t in typeOptions" :key="t" :label="t" :value="t" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="8">
-            <el-form-item label="状态">
-              <el-select v-model="batchForm.status" style="width: 100%">
-                <el-option v-for="s in statusOptions" :key="s" :label="s" :value="s" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="8">
-            <el-form-item label="签订日期">
-              <el-date-picker v-model="batchForm.sign_date" type="date" style="width: 100%" value-format="YYYY-MM-DD" />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="甲方">
-              <el-input v-model="batchForm.party_a" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="乙方">
-              <el-input v-model="batchForm.party_b" />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item label="合同文件" required>
-          <el-alert
-            title="合同记录创建后不可删除，请确认上传的文件正确。"
-            type="warning"
-            show-icon
-            :closable="false"
-            style="margin-bottom: 8px"
-          />
-          <el-upload
-            drag
-            :auto-upload="false"
-            :show-file-list="false"
-            :on-change="handleBatchFileSelect"
-            style="width: 100%"
-          >
-            <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-            <div class="el-upload__text">
-              将文件拖到此处，或 <em>点击上传</em>
-            </div>
-            <template #tip>
-              <div class="el-upload__tip">格式不限，大小不超过 66MB。所有小区共享同一份文件</div>
-            </template>
-          </el-upload>
-          <div v-if="batchFile" class="selected-file-info">
-            <el-icon color="var(--el-color-success)"><Document /></el-icon>
-            <span>{{ batchFile.name }}</span>
-            <span class="file-size-text">（{{ formatFileSize(batchFile.size) }}）</span>
-            <el-button link type="danger" size="small" @click="batchFile = null">移除</el-button>
-          </div>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="batchDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitLoading" @click="handleBatchSubmit">
-          批量创建
-        </el-button>
-      </template>
-    </el-dialog>
+    <BatchCreateDialog
+      v-model:visible="batchDialogVisible"
+      :contract-type="props.contractType"
+      @success="loadList"
+    />
 
-    <!-- 导入弹窗 -->
-    <el-dialog v-model="importDialogVisible" title="导入数据" width="500px">
-      <el-alert
-        title="请下载模板，按模板格式填写后上传"
-        type="info"
-        show-icon
-        :closable="false"
-        style="margin-bottom: 16px"
-      />
-      <el-button type="primary" plain @click="downloadTemplate(`${props.contractType}-contracts`)">
-        <el-icon><Download /></el-icon>下载导入模板
-      </el-button>
-      <el-upload
-        class="upload-area"
-        drag
-        :auto-upload="false"
-        :limit="1"
-        accept=".xlsx,.xls"
-        :on-change="handleFileChange"
-      >
-        <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-        <div class="el-upload__text">
-          将 Excel 文件拖到此处，或 <em>点击上传</em>
-        </div>
-        <template #tip>
-          <div class="el-upload__tip">仅支持 .xlsx 格式文件</div>
-        </template>
-      </el-upload>
-      <div v-if="importResult" class="import-result">
-        <el-alert
-          :title="importResult.message"
-          :type="importResult.error_count > 0 ? 'warning' : 'success'"
-          show-icon
-        />
-        <div v-if="importResult.errors?.length" class="error-list">
-          <div v-for="(err, i) in importResult.errors.slice(0, 10)" :key="i" class="error-item">
-            {{ err }}
-          </div>
-          <div v-if="importResult.errors.length > 10" class="error-more">
-            ...还有 {{ importResult.errors.length - 10 }} 条错误
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="importDialogVisible = false">关闭</el-button>
-        <el-button
-          type="primary"
-          :disabled="!uploadFile"
-          :loading="submitLoading"
-          @click="handleImportSubmit"
-        >开始导入</el-button>
-      </template>
-    </el-dialog>
+    <ImportDialog
+      v-model:visible="importDialogVisible"
+      :data-type="`${props.contractType}-contracts`"
+      @success="loadList"
+    />
   </div>
 </template>
 
@@ -605,15 +448,14 @@ import {
   createContract,
   updateContract,
   deleteContract,
-  batchCreateContract,
   uploadContractFile,
   downloadContractFile,
-  downloadTemplate,
-  importData,
   exportData,
   exportQueryExcel,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import BatchCreateDialog from './components/BatchCreateDialog.vue'
+import ImportDialog from '@/components/ImportDialog.vue'
 
 const props = defineProps({
   contractType: {
@@ -769,7 +611,6 @@ const formRules = {
 
 // 合同文件
 const selectedFile = ref(null)
-const batchFile = ref(null)
 const replaceMode = ref(false)
 
 const formatFileSize = (bytes) => {
@@ -785,14 +626,6 @@ const handleFileSelect = (file) => {
     return
   }
   selectedFile.value = file.raw
-}
-
-const handleBatchFileSelect = (file) => {
-  if (file.size > 66 * 1024 * 1024) {
-    ElMessage.error('文件大小不能超过 66MB')
-    return
-  }
-  batchFile.value = file.raw
 }
 
 const handleDownloadFile = async (row) => {
@@ -911,98 +744,18 @@ const handleDelete = (row) => {
     .catch(() => {})
 }
 
-// 批量新增
+// 批量新增：表单与提交逻辑在 BatchCreateDialog 内
 const batchDialogVisible = ref(false)
-const batchForm = reactive({
-  contract_code: '',
-  contract_name: '',
-  project_ids: [],
-  contract_type: '项目合同',
-  status: '运营中',
-  sign_date: '',
-  party_a: '',
-  party_b: '',
-})
 
 const handleBatchAdd = () => {
-  Object.assign(batchForm, {
-    contract_code: '',
-    contract_name: '',
-    project_ids: [],
-    contract_type: '项目合同',
-    status: '运营中',
-    sign_date: '',
-    party_a: '',
-    party_b: '',
-  })
   batchDialogVisible.value = true
 }
 
-const handleBatchSubmit = async () => {
-  if (!batchForm.contract_code) {
-    ElMessage.warning('请输入合同编号')
-    return
-  }
-  if (!batchForm.project_ids || batchForm.project_ids.length === 0) {
-    ElMessage.warning('请至少选择一个项目')
-    return
-  }
-  if (!batchFile.value) {
-    ElMessage.warning('请上传合同文件')
-    return
-  }
-  submitLoading.value = true
-  try {
-    const formData = new FormData()
-    // project_ids 转 JSON
-    formData.append('project_ids', JSON.stringify(batchForm.project_ids))
-    // 其他字段
-    for (const [key, value] of Object.entries(batchForm)) {
-      if (key === 'project_ids') continue
-      if (value !== '' && value !== null && value !== undefined) {
-        formData.append(key, value)
-      }
-    }
-    formData.append('file', batchFile.value)
-    const res = await batchCreateContract(props.contractType, formData)
-    ElMessage.success(res.message || '批量创建成功')
-    batchDialogVisible.value = false
-    batchFile.value = null
-    loadList()
-  } finally {
-    submitLoading.value = false
-  }
-}
-
-// 导入
+// 导入：上传与结果展示在 ImportDialog 内
 const importDialogVisible = ref(false)
-const uploadFile = ref(null)
-const importResult = ref(null)
 
 const handleImport = () => {
-  uploadFile.value = null
-  importResult.value = null
   importDialogVisible.value = true
-}
-
-const handleFileChange = (file) => {
-  uploadFile.value = file.raw
-  importResult.value = null
-}
-
-const handleImportSubmit = async () => {
-  if (!uploadFile.value) return
-  submitLoading.value = true
-  try {
-    const dataType = `${props.contractType}-contracts`
-    const res = await importData(dataType, uploadFile.value)
-    importResult.value = res
-    if (res.success_count > 0) {
-      loadList()
-    }
-  } finally {
-    submitLoading.value = false
-  }
 }
 
 // 导出

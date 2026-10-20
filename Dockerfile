@@ -3,12 +3,12 @@ FROM node:20-alpine AS frontend-builder
 
 # 与开发环境保持一致，用 pnpm 解析依赖；
 # npm 10 在解析这套依赖（xlsx / element-plus 等）时会报 edgesOut 异常。
-RUN npm install -g pnpm@9
+RUN npm install -g pnpm@10
 
 WORKDIR /build
 
-COPY frontend/package.json ./
-RUN pnpm install --no-frozen-lockfile
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY frontend/ ./
 RUN pnpm build
