@@ -1,0 +1,417 @@
+"""视图层公共组件：数据范围 mixin、操作日志、Excel 导出、文件上传下载"""
+
+from drf_spectacular.utils import extend_schema, OpenApiTypes
+from django.core.cache import cache
+from django.db import transaction
+from django.db.models import Sum, Count, Q
+from django.utils import timezone
+from rest_framework import viewsets, status
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.parsers import MultiPartParser, FormParser
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.filters import SearchFilter, OrderingFilter
+from django.http import HttpResponse, FileResponse, Http404
+from django.conf import settings
+from urllib.parse import quote
+import json
+import os
+import uuid
+
+from ..models import (
+    CarProject,
+    BikeProject,
+    CarContract,
+    BikeContract,
+    CarSettlement,
+    BikeSettlement,
+    CarProjectInvestment,
+    BikeProjectInvestment,
+    ProjectDocumentMain,
+    ProjectDocumentLink,
+    MiscellaneousRecord,
+    BusinessPartner,
+    OperationLog,
+)
+from ..serializers import (
+    CarProjectSerializer,
+    BikeProjectSerializer,
+    CarContractSerializer,
+    BikeContractSerializer,
+    CarSettlementSerializer,
+    BikeSettlementSerializer,
+    CarProjectInvestmentSerializer,
+    BikeProjectInvestmentSerializer,
+    ProjectDocumentMainSerializer,
+    MiscellaneousRecordSerializer,
+    ContractBatchCreateSerializer,
+    ContractBatchUpdateSerializer,
+    BusinessPartnerSerializer,
+    OperationLogSerializer,
+)
+from ..permissions import HasModelPermission, user_has_perm
+
+
+# 允许上传的附件类型。刻意排除 html/svg/js 等可被浏览器执行的类型：
+# 若生产环境用 Nginx 托管 /media/，上传 .html 会形成同源 XSS，进而窃取 Token。
+ALLOWED_UPLOAD_EXTENSIONS = {
+    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+    '.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tif', '.tiff',
+    '.txt', '.csv', '.zip', '.rar', '.7z', '.dwg', '.dxf',
+}
+
+
+def _check_upload_ext(filename):
+    """返回 (扩展名, 是否允许)"""
+    ext = os.path.splitext(filename or '')[1].lower()
+    return ext, ext in ALLOWED_UPLOAD_EXTENSIONS
+
+
+class ScopedQuerysetMixin:
+    """按角色的数据范围裁剪查询集
+
+    读操作按 view 范围，写操作按 create/update/delete 各自的范围，
+    这样「能看全部、但只能改自己的」也能准确表达。
+    """
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        module = getattr(self, 'PERM_MODULE', None)
+        if not module:
+            return queryset
+
+        from ..permissions import resolve_action
+        from ..scoping import scope_queryset
+
+        action = resolve_action(self.request, self)
+        return scope_queryset(queryset, self.request.user, module, action)
+
+
+class ExcelExportMixin:
+    """把当前查询结果导出为 Excel
+
+    依赖子类的 EXPORT_COLUMNS（字段名, 表头）与 EXPORT_FILENAME。
+    只读视图也可复用，避免每个类各写一份导出实现。
+    """
+
+    @action(detail=False, methods=['get'], url_path='export-excel')
+    def export_excel(self, request):
+        """导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑"""
+        import io
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+        from urllib.parse import quote
+
+        # 检查导出权限
+        if not user_has_perm(request.user, 'can_export'):
+            return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
+
+        # 获取过滤后的查询集（与 list 使用相同的过滤逻辑）
+        queryset = self.filter_queryset(self.get_queryset())
+
+        # 序列化数据
+        serializer = self.get_serializer(queryset, many=True)
+        data = serializer.data
+
+        # 生成 Excel
+        wb = Workbook()
+        ws = wb.active
+        ws.title = '数据导出'
+
+        # 写表头
+        headers = [col[1] for col in self.EXPORT_COLUMNS]
+        ws.append(headers)
+
+        # 写数据
+        for row_data in data:
+            row = []
+            for field_name, _ in self.EXPORT_COLUMNS:
+                val = row_data.get(field_name, '')
+                if val is None:
+                    val = ''
+                elif isinstance(val, bool):
+                    val = '是' if val else '否'
+                row.append(str(val))
+            ws.append(row)
+
+        # 表头样式
+        header_font = Font(bold=True, color='FFFFFF')
+        header_fill = PatternFill(start_color='4472C4', end_color='4472C4', fill_type='solid')
+        for col in range(1, len(self.EXPORT_COLUMNS) + 1):
+            cell = ws.cell(row=1, column=col)
+            cell.font = header_font
+            cell.fill = header_fill
+            ws.column_dimensions[cell.column_letter].width = 18
+
+        # 写入响应
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+
+        today = timezone.now().strftime('%Y%m%d')
+        filename = f'{self.EXPORT_FILENAME}_{today}.xlsx'
+        encoded = quote(filename)
+
+        response = HttpResponse(
+            buffer.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = f"attachment; filename*=UTF-8''{encoded}"
+        return response
+# ============================================================
+# 项目（小区）ViewSet 基类
+# ============================================================
+
+
+class OperationLogMixin(ExcelExportMixin):
+    """自动记录操作日志的 Mixin，覆盖 create/update/destroy/upload_file/download_file"""
+
+    LOG_TABLE_NAME = ''  # 子类覆盖
+    LOG_DESC_FIELDS = []  # 用于生成 record_desc 的字段
+
+    def _get_desc(self, instance):
+        """从实例生成可读描述"""
+        parts = []
+        for field in self.LOG_DESC_FIELDS:
+            val = getattr(instance, field, None)
+            if val:
+                parts.append(str(val))
+        return ' - '.join(parts) if parts else str(instance)
+
+    def _snapshot(self, instance):
+        """生成实例快照
+
+        外键取业务值（如 project_id）而不是本地自增 id，日志里才能看出
+        「从哪个小区改到了哪个小区」。自动维护的时间戳不参与比对。
+        """
+        clean = {}
+        for field in instance._meta.concrete_fields:
+            if getattr(field, 'auto_now', False) or getattr(field, 'auto_now_add', False):
+                continue
+            attr = field.attname if field.is_relation else field.name
+            value = getattr(instance, attr, None)
+            if isinstance(value, (list, dict)):
+                clean[field.attname] = str(value)
+            else:
+                clean[field.attname] = value
+        return clean
+
+    # ---- 日志写入辅助（子类复用，避免各处重复实现）----
+    def _log_create(self, instance):
+        try:
+            OperationLog.log(
+                self.request, 'create', self.LOG_TABLE_NAME,
+                instance.id, self._get_desc(instance),
+            )
+        except Exception:
+            pass
+
+    def _log_update(self, instance, old_snapshot):
+        new_snapshot = self._snapshot(instance)
+        changes = None
+        if old_snapshot:
+            diffs = {}
+            for k, v in new_snapshot.items():
+                if old_snapshot.get(k) != v:
+                    diffs[k] = {'old': old_snapshot.get(k), 'new': v}
+            if diffs:
+                changes = diffs
+        try:
+            OperationLog.log(
+                self.request, 'update', self.LOG_TABLE_NAME,
+                instance.id, self._get_desc(instance), changes,
+            )
+        except Exception:
+            pass
+
+    def _log_delete(self, record_id, desc, old_snapshot):
+        try:
+            OperationLog.log(
+                self.request, 'delete', self.LOG_TABLE_NAME,
+                record_id, desc, {'before': old_snapshot},
+            )
+        except Exception:
+            pass
+
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        self._log_create(instance)
+
+    def perform_update(self, serializer):
+        old_snapshot = self._snapshot(serializer.instance) if serializer.instance else None
+        instance = serializer.save()
+        self._log_update(instance, old_snapshot)
+
+    def perform_destroy(self, instance):
+        record_id = instance.id
+        desc = self._get_desc(instance)
+        old_snapshot = self._snapshot(instance)
+        self._log_delete(record_id, desc, old_snapshot)
+        instance.delete()
+
+
+class FileUploadDownloadMixin:
+    """文件上传/下载通用 Mixin，供项目文件、杂项备查等 ViewSet 复用"""
+
+    MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
+    FILE_SUB_DIR = ''  # 子类覆盖，如 'project_docs' / 'misc'
+
+    def _delete_stored_file(self, obj):
+        """删除记录时同步清理磁盘文件，避免 media 目录堆积孤儿文件"""
+        path = getattr(obj, 'file_path', None)
+        if not path:
+            return
+        abs_path = os.path.join(settings.MEDIA_ROOT, path)
+        try:
+            if os.path.exists(abs_path):
+                os.remove(abs_path)
+        except OSError:
+            pass
+
+    @action(detail=True, methods=['post'], url_path='upload-file',
+            parser_classes=[MultiPartParser, FormParser])
+    def upload_file(self, request, pk=None):
+        """上传/替换文件"""
+        obj = self.get_object()
+        file = request.FILES.get('file')
+        if not file:
+            return Response({'error': '请选择文件'}, status=status.HTTP_400_BAD_REQUEST)
+
+        if file.size > self.MAX_FILE_SIZE:
+            return Response(
+                {'error': f'文件大小不能超过 66MB（当前 {file.size / 1024 / 1024:.1f}MB）'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        ext, allowed = _check_upload_ext(file.name)
+        if not allowed:
+            return Response(
+                {'error': f'不支持的文件类型 {ext or "（无扩展名）"}，请上传文档、图片或压缩包'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # 生成 UUID 存储文件名，保留原始扩展名
+        stored_name = f'{uuid.uuid4().hex}{ext}'
+
+        # 目录: project_docs/ 或 misc/
+        rel_dir = self.FILE_SUB_DIR
+        abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
+        os.makedirs(abs_dir, exist_ok=True)
+
+        rel_path = os.path.join(rel_dir, stored_name)
+        abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
+
+        # 替换文件时删除旧文件
+        if obj.file_path:
+            old_abs = os.path.join(settings.MEDIA_ROOT, obj.file_path)
+            if os.path.exists(old_abs):
+                try:
+                    os.remove(old_abs)
+                except OSError:
+                    pass
+
+        # 保存新文件
+        with open(abs_path, 'wb') as f:
+            for chunk in file.chunks():
+                f.write(chunk)
+
+        # 更新记录
+        obj.file_name = file.name
+        obj.file_path = rel_path
+        obj.file_size = file.size
+        obj.file_uploaded_at = timezone.now()
+        obj.save(update_fields=[
+            'file_name', 'file_path', 'file_size', 'file_uploaded_at', 'updated_at',
+        ])
+
+        # 记录文件上传日志
+        try:
+            table = getattr(self, 'LOG_TABLE_NAME', '')
+            desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
+            OperationLog.log(
+                self.request, 'upload', table,
+                obj.id, desc,
+                {'file_name': file.name, 'file_size': file.size},
+            )
+        except Exception:
+            pass
+
+        return Response({
+            'message': '文件上传成功',
+            'file_name': obj.file_name,
+            'file_size': obj.file_size,
+            'file_uploaded_at': obj.file_uploaded_at,
+        })
+
+    @action(detail=True, methods=['get'], url_path='download-file')
+    def download_file(self, request, pk=None):
+        """下载文件"""
+        obj = self.get_object()
+        if not obj.file_path:
+            return Response({'error': '该记录未上传文件'},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        abs_path = os.path.join(settings.MEDIA_ROOT, obj.file_path)
+        if not os.path.exists(abs_path):
+            raise Http404('文件不存在')
+
+        # 记录文件下载日志
+        try:
+            table = getattr(self, 'LOG_TABLE_NAME', '')
+            desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
+            OperationLog.log(
+                self.request, 'download', table,
+                obj.id, desc, {'file_name': obj.file_name},
+            )
+        except Exception:
+            pass
+
+        filename = obj.file_name or '文件'
+        encoded = quote(filename)
+        content_disposition = f"attachment; filename*=UTF-8''{encoded}"
+
+        response = FileResponse(
+            open(abs_path, 'rb'),
+            content_type='application/octet-stream',
+        )
+        response['Content-Disposition'] = content_disposition
+        response['Content-Length'] = str(obj.file_size or os.path.getsize(abs_path))
+        return response
+
+    @action(detail=True, methods=['post'], url_path='remove-file')
+    def remove_file(self, request, pk=None):
+        """移除已上传的文件（删除磁盘文件并清空字段）"""
+        obj = self.get_object()
+        old_name = obj.file_name
+
+        # 删除磁盘文件
+        if obj.file_path:
+            abs_path = os.path.join(settings.MEDIA_ROOT, obj.file_path)
+            if os.path.exists(abs_path):
+                try:
+                    os.remove(abs_path)
+                except OSError:
+                    pass
+
+        # 清空文件字段
+        obj.file_name = ''
+        obj.file_path = ''
+        obj.file_size = None
+        obj.file_uploaded_at = None
+        obj.save(update_fields=[
+            'file_name', 'file_path', 'file_size', 'file_uploaded_at', 'updated_at',
+        ])
+
+        # 记录操作日志
+        try:
+            table = getattr(self, 'LOG_TABLE_NAME', '')
+            desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
+            OperationLog.log(
+                self.request, 'remove_file', table,
+                obj.id, desc, {'file_name': old_name},
+            )
+        except Exception:
+            pass
+
+        return Response({'message': '文件已移除'})

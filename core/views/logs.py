@@ -1,0 +1,49 @@
+"""操作日志视图"""
+
+from .common import *  # noqa: F401,F403
+
+
+# ============================================================
+# 操作日志 API
+# ============================================================
+
+@extend_schema(tags=['系统'])
+class OperationLogViewSet(ExcelExportMixin, ScopedQuerysetMixin, viewsets.ReadOnlyModelViewSet):
+    """操作日志 API（只读）"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
+    PERM_MODULE = 'logs'
+    queryset = OperationLog.objects.all()
+    serializer_class = OperationLogSerializer
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    filterset_fields = ['action', 'table_name', 'user']
+    search_fields = ['username', 'record_desc', 'ip_address']
+    ordering_fields = ['created_at']
+    ordering = ['-created_at']
+
+    EXPORT_COLUMNS = [
+        ('username', '操作人'),
+        ('action_display', '操作类型'),
+        ('table_name_display', '表名'),
+        ('record_id', '记录ID'),
+        ('record_desc', '记录描述'),
+        ('ip_address', 'IP地址'),
+        ('created_at', '操作时间'),
+    ]
+    EXPORT_FILENAME = '操作日志导出'
+
+    @action(detail=False, methods=['get'], url_path='by-table')
+    def by_table(self, request):
+        """查询某张表某条记录的操作历史"""
+        table_name = request.query_params.get('table_name')
+        record_id = request.query_params.get('record_id')
+        if not table_name or not record_id:
+            return Response(
+                {'error': '请提供 table_name 和 record_id 参数'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        queryset = self.get_queryset().filter(
+            table_name=table_name,
+            record_id=record_id,
+        )
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)

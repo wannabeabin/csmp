@@ -1,7 +1,7 @@
 from django.urls import path, include
 from rest_framework.permissions import AllowAny
 from rest_framework.routers import DefaultRouter
-from .api_views import (
+from .views import (
     CarProjectViewSet,
     BikeProjectViewSet,
     CarContractViewSet,

@@ -1,0 +1,168 @@
+"""首页看板视图"""
+
+from .common import *  # noqa: F401,F403
+
+
+# ============================================================
+# 首页看板 API
+# ============================================================
+
+@extend_schema(tags=['看板'])
+class DashboardViewSet(viewsets.ViewSet):
+    """首页看板统计数据"""
+    permission_classes = [IsAuthenticated, HasModelPermission]
+    PERM_MODULE = 'dashboard'
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    def list(self, request):
+        """看板数据：聚合查询较重，缓存 60 秒；带 refresh=1 可强制刷新
+
+        缓存键带上用户 ID：不同数据范围的用户看到的是不同的数字，
+        共用同一个键会把 A 的统计结果返回给 B。
+        """
+        cache_key = f'dashboard:v2:u{request.user.id}'
+        if request.query_params.get('refresh') == '1':
+            cache.delete(cache_key)
+
+        payload = cache.get(cache_key)
+        if payload is None:
+            payload = self._build_payload()
+            cache.set(cache_key, payload, 60)
+        return Response(payload)
+
+    def _build_payload(self):
+        from ..scoping import visible_ids_by_module
+
+        today = timezone.now().date()
+        first_day_of_month = today.replace(day=1)
+
+        # 看板按自己的范围取可见项目；None 表示该业务线不限制
+        car_ids, bike_ids = visible_ids_by_module(self.request.user, 'dashboard')
+
+        def car(queryset):
+            return queryset if car_ids is None else queryset.filter(project_id__in=car_ids)
+
+        def bike(queryset):
+            return queryset if bike_ids is None else queryset.filter(project_id__in=bike_ids)
+
+        # 本月已付（按付款日期）
+        car_paid_this_month = car(CarSettlement.objects).filter(
+            paid_date__gte=first_day_of_month,
+            paid_date__lte=today,
+            is_paid=True,
+        ).aggregate(total=Sum('amount'))['total'] or 0
+        bike_paid_this_month = bike(BikeSettlement.objects).filter(
+            paid_date__gte=first_day_of_month,
+            paid_date__lte=today,
+            is_paid=True,
+        ).aggregate(total=Sum('amount'))['total'] or 0
+
+        # —— 汽车合同统计 ——
+        car_total = car(CarContract.objects).values('contract_code').distinct().count()
+        car_active = car(CarContract.objects).filter(
+            status='运营中'
+        ).values('contract_code').distinct().count()
+        car_devices = car(CarContract.objects).filter(
+            status='运营中'
+        ).aggregate(total=Sum('device_count'))['total'] or 0
+
+        # —— 单车合同统计 ——
+        bike_total = bike(BikeContract.objects).values('contract_code').distinct().count()
+        bike_active = bike(BikeContract.objects).filter(
+            status='运营中'
+        ).values('contract_code').distinct().count()
+        bike_devices = bike(BikeContract.objects).filter(
+            status='运营中'
+        ).aggregate(total=Sum('device_count'))['total'] or 0
+
+        # —— 汽车结算统计 ——
+        car_agg = car(CarSettlement.objects).aggregate(
+            total_amount=Sum('amount'),
+            unpaid_amount=Sum('amount', filter=Q(is_paid=False)),
+            paid_amount=Sum('amount', filter=Q(is_paid=True)),
+        )
+        car_settlements = {k: (v or 0) for k, v in car_agg.items()}
+
+        # —— 单车结算统计 ——
+        bike_agg = bike(BikeSettlement.objects).aggregate(
+            total_amount=Sum('amount'),
+            unpaid_amount=Sum('amount', filter=Q(is_paid=False)),
+            paid_amount=Sum('amount', filter=Q(is_paid=True)),
+        )
+        bike_settlements = {k: (v or 0) for k, v in bike_agg.items()}
+
+        # —— 汽车费用类型分布 ——
+        car_fee_breakdown = list(
+            car(CarSettlement.objects).values('fee_type')
+            .annotate(amount=Sum('amount'))
+            .order_by('-amount')
+        )
+
+        # —— 单车费用类型分布 ——
+        bike_fee_breakdown = list(
+            bike(BikeSettlement.objects).values('fee_type')
+            .annotate(amount=Sum('amount'))
+            .order_by('-amount')
+        )
+
+        # —— 汽车合同状态分布 ——
+        car_status_breakdown = list(
+            car(CarContract.objects).values('status')
+            .annotate(count=Count('id'))
+            .order_by('-count')
+        )
+
+        # —— 单车合同状态分布 ——
+        bike_status_breakdown = list(
+            bike(BikeContract.objects).values('status')
+            .annotate(count=Count('id'))
+            .order_by('-count')
+        )
+
+        return {
+            'overview': {
+                'car': {
+                    'total_contracts': car_total,
+                    'active_contracts': car_active,
+                    'total_devices': car_devices,
+                },
+                'bike': {
+                    'total_contracts': bike_total,
+                    'active_contracts': bike_active,
+                    'total_devices': bike_devices,
+                },
+                'combined': {
+                    'total_contracts': car_total + bike_total,
+                    'active_contracts': car_active + bike_active,
+                    'total_devices': car_devices + bike_devices,
+                },
+            },
+            'settlements': {
+                'car': {
+                    'total_amount': car_settlements['total_amount'] or 0,
+                    'paid_amount': car_settlements['paid_amount'] or 0,
+                    'unpaid_amount': car_settlements['unpaid_amount'] or 0,
+                    'paid_this_month': car_paid_this_month,
+                },
+                'bike': {
+                    'total_amount': bike_settlements['total_amount'] or 0,
+                    'paid_amount': bike_settlements['paid_amount'] or 0,
+                    'unpaid_amount': bike_settlements['unpaid_amount'] or 0,
+                    'paid_this_month': bike_paid_this_month,
+                },
+                'combined': {
+                    'total_amount': (car_settlements['total_amount'] or 0) + (bike_settlements['total_amount'] or 0),
+                    'paid_amount': (car_settlements['paid_amount'] or 0) + (bike_settlements['paid_amount'] or 0),
+                    'unpaid_amount': (car_settlements['unpaid_amount'] or 0) + (bike_settlements['unpaid_amount'] or 0),
+                    'paid_this_month': car_paid_this_month + bike_paid_this_month,
+                },
+            },
+            'fee_breakdown': {
+                'car': car_fee_breakdown,
+                'bike': bike_fee_breakdown,
+            },
+            'status_breakdown': {
+                'car': car_status_breakdown,
+                'bike': bike_status_breakdown,
+            },
+        }

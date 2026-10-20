@@ -45,7 +45,16 @@
 ├── core/                        # 核心业务 App
 │   ├── models.py                # 数据模型（16 张表 + 4 个抽象基类）
 │   ├── serializers.py           # DRF 序列化器
-│   ├── api_views.py             # 核心 API（含通用 Excel 导出）
+│   ├── views/                   # 视图层（按业务域拆分）
+│   │   ├── common.py            # 范围过滤、审计、导出、上传下载 mixin
+│   │   ├── projects.py          # 项目
+│   │   ├── contracts.py         # 合同（含批量新增、文件上传）
+│   │   ├── settlements.py       # 结算
+│   │   ├── investments.py       # 投入
+│   │   ├── documents.py         # 项目文件与杂项
+│   │   ├── partners.py          # 往来单位
+│   │   ├── logs.py              # 操作日志
+│   │   └── dashboard.py         # 首页看板
 │   ├── auth_api.py              # 认证 API
 │   ├── warning_api.py           # 合同到期预警
 │   ├── import_export_api.py     # Excel 导入导出
