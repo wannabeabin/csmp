@@ -67,6 +67,14 @@ export const updateUser = (id, data) => request.put(`/users/${id}/`, data)
 export const deleteUser = (id) => request.delete(`/users/${id}/`)
 
 // ============================================================
+// 角色管理
+// ============================================================
+export const getRoleList = (params) => request.get('/roles/', { params })
+export const createRole = (data) => request.post('/roles/', data)
+export const updateRole = (id, data) => request.put(`/roles/${id}/`, data)
+export const deleteRole = (id) => request.delete(`/roles/${id}/`)
+
+// ============================================================
 // 项目管理
 // ============================================================
 export const getProjectList = (type, params) => request.get(`/${type}-projects/`, { params })
@@ -186,8 +194,11 @@ export const getExpiryWarning = (days) =>
 // ============================================================
 export const getSettlementFeeTypes = () => request.get('/meta/settlement-fee-types/')
 
-// 权限位元数据（用户权限配置表单按此动态渲染）
+// 权限位元数据（旧版布尔开关，保留兼容）
 export const getPermissionMeta = () => request.get('/meta/permissions/')
+
+// 权限矩阵元数据（角色编辑器：模块 × 动作 × 范围）
+export const getPermissionMatrixMeta = () => request.get('/meta/permission-matrix/')
 
 // 操作日志的表名选项（由后端 TABLE_CHOICES 下发）
 export const getLogTableOptions = () => request.get('/meta/log-tables/')

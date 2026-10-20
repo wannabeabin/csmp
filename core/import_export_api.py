@@ -105,22 +105,28 @@ SETTLEMENT_FIELDS = [
 ]
 
 
-# 数据类型 → 业务线权限位，避免只有「导入/导出」权限的人越权操作其他业务线
-TYPE_PERMISSIONS = {
-    'car-projects': ('can_view_car_projects', 'can_edit_car_projects'),
-    'bike-projects': ('can_view_bike_projects', 'can_edit_bike_projects'),
-    'car-contracts': ('can_view_car_contracts', 'can_edit_car_contracts'),
-    'bike-contracts': ('can_view_bike_contracts', 'can_edit_bike_contracts'),
-    'car-settlements': ('can_view_car_settlements', 'can_edit_car_settlements'),
-    'bike-settlements': ('can_view_bike_settlements', 'can_edit_bike_settlements'),
+# 数据类型 → 权限模块，避免只有「导入/导出」权限的人越权操作其他业务线
+TYPE_MODULES = {
+    'car-projects': 'car_projects',
+    'bike-projects': 'bike_projects',
+    'car-contracts': 'car_contracts',
+    'bike-contracts': 'bike_contracts',
+    'car-settlements': 'car_settlements',
+    'bike-settlements': 'bike_settlements',
 }
 
 
-def _check_type_perm(user, data_type, edit=False):
-    """校验用户是否具备该业务线的查看/编辑权限"""
-    view_perm, edit_perm = TYPE_PERMISSIONS.get(data_type, (None, None))
-    required = edit_perm if edit else view_perm
-    return user_has_perm(user, required) if required else True
+def _check_type_perm(user, data_type, action='view'):
+    """校验用户对该模块是否具备指定动作权限
+
+    导入是独立动作（``<模块>.import``），查看类接口（模板/导出）
+    要求 ``<模块>.view``。这样「只能导项目、不能导合同」可以单独授权。
+    """
+    module = TYPE_MODULES.get(data_type)
+    if not module:
+        return True
+    from .rbac import has_action
+    return has_action(user, module, action)
 
 
 def _get_serializer_class(data_type):
@@ -304,7 +310,7 @@ class TemplateDownloadView(APIView):
         fields = _get_fields_by_type(data_type)
         if not fields:
             return Response({'error': '类型错误'}, status=status.HTTP_400_BAD_REQUEST)
-        if not _check_type_perm(request.user, data_type):
+        if not _check_type_perm(request.user, data_type, 'view'):
             return Response({'error': '没有该业务线的查看权限'}, status=status.HTTP_403_FORBIDDEN)
 
         wb = Workbook()
@@ -411,7 +417,7 @@ class ImportView(APIView):
         user = request.user
         if not user_has_perm(user, 'can_import'):
             return Response({'error': '没有导入权限'}, status=status.HTTP_403_FORBIDDEN)
-        if not _check_type_perm(user, data_type, edit=True):
+        if not _check_type_perm(user, data_type, 'import'):
             return Response({'error': '没有该业务线的编辑权限'}, status=status.HTTP_403_FORBIDDEN)
 
         file_obj = request.FILES.get('file')
@@ -536,7 +542,7 @@ class ExportView(APIView):
         # 检查权限：导出需要导出权限 + 该业务线查看权限
         if not user_has_perm(request.user, 'can_export'):
             return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
-        if not _check_type_perm(request.user, data_type):
+        if not _check_type_perm(request.user, data_type, 'view'):
             return Response({'error': '没有该业务线的查看权限'}, status=status.HTTP_403_FORBIDDEN)
 
         # 构造查询（支持简单筛选）

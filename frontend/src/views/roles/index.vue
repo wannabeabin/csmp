@@ -1,0 +1,284 @@
+<template>
+  <div class="page-container">
+    <el-card shadow="never">
+      <div class="table-toolbar">
+        <div class="toolbar-left">
+          <el-button v-if="canEdit" type="primary" @click="handleAdd">
+            <el-icon><Plus /></el-icon>新增角色
+          </el-button>
+          <span class="toolbar-count">共 {{ roles.length }} 个角色</span>
+        </div>
+        <div class="toolbar-right">
+          <el-button :loading="loading" @click="loadRoles">
+            <el-icon><Refresh /></el-icon>刷新
+          </el-button>
+        </div>
+      </div>
+
+      <el-table v-loading="loading" :data="roles" stripe>
+        <el-table-column prop="name" label="角色名称" width="140" />
+        <el-table-column prop="code" label="编码" width="130">
+          <template #default="{ row }">
+            <code>{{ row.code }}</code>
+          </template>
+        </el-table-column>
+        <el-table-column prop="description" label="说明" min-width="240" show-overflow-tooltip />
+        <el-table-column prop="user_count" label="用户数" width="90" align="center" />
+        <el-table-column label="类型" width="100" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.is_system ? 'info' : 'success'" size="small">
+              {{ row.is_system ? '内置' : '自定义' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="150" fixed="right" align="center">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
+            <el-button
+              v-if="!row.is_system"
+              link
+              type="danger"
+              size="small"
+              @click="handleDelete(row)"
+            >删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
+    <el-dialog
+      v-model="dialogVisible"
+      :title="dialogMode === 'edit' ? '编辑角色' : '新增角色'"
+      width="1000px"
+      :close-on-click-modal="false"
+    >
+      <el-form :model="form" label-width="90px">
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="角色名称" required>
+              <el-input v-model="form.name" placeholder="如：项目经理" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="角色编码" required>
+              <el-input
+                v-model="form.code"
+                :disabled="form.is_system"
+                placeholder="唯一标识，如 pm"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="说明">
+          <el-input v-model="form.description" placeholder="这个角色负责什么" />
+        </el-form-item>
+      </el-form>
+
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        title="每格选择可操作的范围内：无 = 禁止；本人 / 本部门 / 本业务线 / 全部 为数据范围，范围过滤在二期生效，当前按「非无即可操作」判断。"
+      />
+
+      <el-table
+        :data="matrixRows"
+        border
+        size="small"
+        max-height="440"
+        v-loading="metaLoading"
+        class="matrix-table"
+      >
+        <el-table-column prop="label" label="模块" width="120" fixed />
+        <el-table-column
+          v-for="action in meta.actions"
+          :key="action.code"
+          :label="action.label"
+          width="112"
+          align="center"
+        >
+          <template #default="{ row }">
+            <el-select
+              v-if="row.actions.includes(action.code)"
+              v-model="form.permissions[`${row.code}.${action.code}`]"
+              size="small"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="scope in meta.scopes"
+                :key="scope.code"
+                :label="scope.label"
+                :value="scope.code"
+              />
+            </el-select>
+            <span v-else class="text-disabled">—</span>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitLoading" @click="handleSubmit">保存</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, computed, onMounted } from 'vue'
+import { useUserStore } from '@/stores/user'
+import {
+  getRoleList,
+  createRole,
+  updateRole,
+  deleteRole,
+  getPermissionMatrixMeta,
+} from '@/api'
+import { ElMessage, ElMessageBox } from 'element-plus'
+
+const userStore = useUserStore()
+const canEdit = computed(() => userStore.hasPerm('can_manage_users'))
+
+const loading = ref(false)
+const metaLoading = ref(false)
+const submitLoading = ref(false)
+const roles = ref([])
+
+const meta = reactive({ modules: [], actions: [], scopes: [] })
+const matrixRows = computed(() =>
+  meta.modules.map((m) => ({ ...m }))
+)
+
+const dialogVisible = ref(false)
+const dialogMode = ref('add')
+const form = reactive({
+  id: null,
+  name: '',
+  code: '',
+  description: '',
+  is_system: false,
+  permissions: {},
+})
+
+const loadMeta = async () => {
+  metaLoading.value = true
+  try {
+    const res = await getPermissionMatrixMeta()
+    meta.modules = res.modules || []
+    meta.actions = res.actions || []
+    meta.scopes = res.scopes || []
+  } finally {
+    metaLoading.value = false
+  }
+}
+
+const loadRoles = async () => {
+  loading.value = true
+  try {
+    const res = await getRoleList()
+    roles.value = res.results || res || []
+  } finally {
+    loading.value = false
+  }
+}
+
+/** 把已保存的矩阵补齐成完整表格：未设置的键一律 'none' */
+const buildMatrix = (saved = {}) => {
+  const matrix = {}
+  meta.modules.forEach((module) => {
+    module.actions.forEach((action) => {
+      const key = `${module.code}.${action}`
+      matrix[key] = saved[key] || 'none'
+    })
+  })
+  return matrix
+}
+
+const resetForm = () => {
+  form.id = null
+  form.name = ''
+  form.code = ''
+  form.description = ''
+  form.is_system = false
+  form.permissions = buildMatrix()
+}
+
+const handleAdd = () => {
+  dialogMode.value = 'add'
+  resetForm()
+  dialogVisible.value = true
+}
+
+const handleEdit = (row) => {
+  dialogMode.value = 'edit'
+  form.id = row.id
+  form.name = row.name
+  form.code = row.code
+  form.description = row.description || ''
+  form.is_system = row.is_system
+  form.permissions = buildMatrix(row.permissions || {})
+  dialogVisible.value = true
+}
+
+const handleSubmit = async () => {
+  if (!form.name || !form.code) {
+    ElMessage.warning('请填写角色名称和编码')
+    return
+  }
+
+  // 只提交非 none 的键，保持矩阵精简
+  const permissions = {}
+  Object.entries(form.permissions).forEach(([key, scope]) => {
+    if (scope && scope !== 'none') permissions[key] = scope
+  })
+
+  const payload = {
+    code: form.code,
+    name: form.name,
+    description: form.description,
+    permissions,
+  }
+
+  submitLoading.value = true
+  try {
+    if (dialogMode.value === 'edit') {
+      await updateRole(form.id, payload)
+      ElMessage.success('角色已更新，相关用户重新登录后生效')
+    } else {
+      await createRole(payload)
+      ElMessage.success('角色创建成功')
+    }
+    dialogVisible.value = false
+    loadRoles()
+  } finally {
+    submitLoading.value = false
+  }
+}
+
+const handleDelete = async (row) => {
+  try {
+    await ElMessageBox.confirm(
+      `确定删除角色「${row.name}」吗？`,
+      '删除确认',
+      { type: 'warning' },
+    )
+  } catch (e) {
+    return
+  }
+  await deleteRole(row.id)
+  ElMessage.success('已删除')
+  loadRoles()
+}
+
+onMounted(async () => {
+  await loadMeta()
+  await loadRoles()
+})
+</script>
+
+<style scoped>
+.matrix-table :deep(.el-select) {
+  font-size: 12px;
+}
+</style>

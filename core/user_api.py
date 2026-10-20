@@ -11,7 +11,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.authtoken.models import Token
 
-from .models import UserProfile
+from .models import UserProfile, Role
+from .permissions import HasActionPermission
+from . import rbac
 
 
 def _permission_fields():
@@ -23,6 +25,51 @@ def _permission_fields():
 
 
 PERMISSION_FIELDS = _permission_fields()
+
+
+def _apply_roles(profile, role_ids, operator):
+    """分配角色
+
+    非超级管理员不能分配带「用户管理」权限的角色，否则可借角色
+    把账号提升为同级管理员，绕过「只有超管能管用户」的限制。
+    """
+    if role_ids is None:
+        return
+    try:
+        ids = [int(rid) for rid in role_ids]
+    except (TypeError, ValueError):
+        return
+
+    queryset = Role.objects.filter(id__in=ids)
+    if not operator.is_superuser:
+        # 角色数量很少，在内存里过滤比依赖 JSON has_key 更稳妥
+        queryset = Role.objects.filter(
+            id__in=[r.id for r in queryset if 'users.view' not in (r.permissions or {})]
+        )
+
+    profile.roles.set(queryset)
+    profile.rbac_enabled = True
+    profile.save(update_fields=['rbac_enabled'])
+
+
+def _role_payload(profile):
+    roles = list(profile.roles.all())
+    return {
+        'roles': [
+            {'id': r.id, 'code': r.code, 'name': r.name}
+            for r in roles
+        ],
+        'role_ids': [r.id for r in roles],
+    }
+
+
+def _default_role_ids():
+    """新建用户的默认角色：只读
+
+    早前不传权限位时 26 个布尔位默认全为 True，新账号一建出来就能
+    看到全部合同金额与银行账号。有角色体系后改为最小权限。
+    """
+    return list(Role.objects.filter(code='viewer').values_list('id', flat=True))
 
 
 def _as_bool(value):
@@ -62,14 +109,19 @@ def _filter_grantable(operator, perms):
 
 class UserViewSet(viewsets.ViewSet):
     """用户管理"""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, HasActionPermission]
+    PERM_MODULE = 'users'
 
     def _check_admin(self, request):
-        """检查是否有用户管理权限"""
+        """二次防护：任何用户管理动作都要求具备 users.view 或对应写权限
+
+        实际的动作级校验由 HasActionPermission 完成，这里只兜住
+        「漏改某个 action」的情况。
+        """
         if request.user.is_superuser:
             return True
-        profile, _ = UserProfile.objects.get_or_create(user=request.user)
-        if profile.can_manage_users:
+        if any(rbac.has_action(request.user, 'users', action)
+               for action in ('view', 'create', 'update', 'delete')):
             return True
         raise PermissionDenied('没有用户管理权限')
 
@@ -85,7 +137,11 @@ class UserViewSet(viewsets.ViewSet):
         page = max(page, 1)
         page_size = min(max(page_size, 1), 200)
 
-        queryset = User.objects.select_related('profile').order_by('-date_joined')
+        queryset = (
+            User.objects.select_related('profile')
+            .prefetch_related('profile__roles')
+            .order_by('-date_joined')
+        )
         total = queryset.count()
         start = (page - 1) * page_size
         users = list(queryset[start:start + page_size])
@@ -111,7 +167,8 @@ class UserViewSet(viewsets.ViewSet):
                 'is_staff': u.is_staff,
                 'is_superuser': u.is_superuser,
                 'date_joined': u.date_joined.strftime('%Y-%m-%d') if u.date_joined else '',
-                'permissions': profile.get_permissions(),
+                'permissions': rbac.legacy_permissions(u),
+                **_role_payload(profile),
             })
         return Response({'count': total, 'results': result})
 
@@ -124,6 +181,7 @@ class UserViewSet(viewsets.ViewSet):
         real_name = request.data.get('real_name', '')
         email = request.data.get('email', '')
         phone = request.data.get('phone', '')
+        department = request.data.get('department', '')
 
         if not username or not password:
             return Response(
@@ -146,12 +204,18 @@ class UserViewSet(viewsets.ViewSet):
             user=user,
             real_name=real_name,
             phone=phone,
+            department=department,
         )
 
-        # 权限配置（仅白名单字段；非超管不得授予「用户管理」权限）
-        _apply_permissions(
-            profile, _filter_grantable(request.user, request.data.get('permissions', {})),
-        )
+        # 角色优先；未指定角色也未传旧权限位时，默认只读，避免新账号默认全开
+        role_ids = request.data.get('role_ids')
+        perms = request.data.get('permissions')
+        if role_ids is not None:
+            _apply_roles(profile, role_ids, request.user)
+        elif perms is not None:
+            _apply_permissions(profile, _filter_grantable(request.user, perms))
+        else:
+            _apply_roles(profile, _default_role_ids(), request.user)
         profile.save()
 
         return Response({
@@ -175,10 +239,12 @@ class UserViewSet(viewsets.ViewSet):
             'real_name': profile.real_name or '',
             'email': user.email or '',
             'phone': profile.phone or '',
+            'department': profile.department or '',
             'is_active': user.is_active,
             'is_staff': user.is_staff,
             'is_superuser': user.is_superuser,
-            'permissions': profile.get_permissions(),
+            'permissions': rbac.legacy_permissions(user),
+            **_role_payload(profile),
         })
 
     def update(self, request, pk=None):
@@ -212,6 +278,8 @@ class UserViewSet(viewsets.ViewSet):
             user.email = request.data['email']
         if 'phone' in request.data:
             profile.phone = request.data['phone']
+        if 'department' in request.data:
+            profile.department = request.data['department']
         deactivated = False
         if 'is_active' in request.data:
             new_active = _as_bool(request.data['is_active'])
@@ -235,10 +303,14 @@ class UserViewSet(viewsets.ViewSet):
             user.set_password(new_password)
             password_changed = True
 
-        # 权限配置（仅白名单字段；非超管不得授予「用户管理」权限）
-        _apply_permissions(
-            profile, _filter_grantable(request.user, request.data.get('permissions', {})),
-        )
+        # 角色优先；只传旧权限位时按布尔字段写入（兼容期）
+        role_ids = request.data.get('role_ids')
+        if role_ids is not None:
+            _apply_roles(profile, role_ids, request.user)
+        elif 'permissions' in request.data:
+            _apply_permissions(
+                profile, _filter_grantable(request.user, request.data['permissions']),
+            )
 
         user.save()
         profile.save()

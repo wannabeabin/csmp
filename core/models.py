@@ -800,8 +800,43 @@ class MiscellaneousRecord(models.Model):
 # 用户权限扩展
 # ============================================================
 
+class Role(models.Model):
+    """角色 — 一组动作级权限的预设组合
+
+    permissions 的结构为 {``<模块>.<动作>``: ``<范围>``}，
+    范围为 none / own / dept / line / all，一个键同时表达
+    「能不能做」与「能对哪些数据做」。
+    """
+
+    code = models.CharField('角色编码', max_length=50, unique=True)
+    name = models.CharField('角色名称', max_length=50)
+    description = models.CharField('说明', max_length=200, blank=True, null=True)
+    permissions = models.JSONField('权限矩阵', default=dict, blank=True)
+    is_system = models.BooleanField('系统内置', default=False)
+    sort_order = models.IntegerField('排序', default=0)
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        db_table = 'roles'
+        verbose_name = '角色'
+        verbose_name_plural = '角色'
+        ordering = ['sort_order', 'id']
+        indexes = [
+            models.Index(fields=['code']),
+            models.Index(fields=['sort_order']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class UserProfile(models.Model):
-    """用户扩展信息 — 页面权限配置"""
+    """用户扩展信息 — 角色与旧版权限位
+
+    ``roles`` 是新的权限来源；26 个 ``can_*`` 布尔位仅为兼容保留，
+    用户没有分配任何角色时才会回退使用。
+    """
 
     user = models.OneToOneField(
         User,
@@ -812,6 +847,17 @@ class UserProfile(models.Model):
     )
     real_name = models.CharField('真实姓名', max_length=50, blank=True, null=True)
     phone = models.CharField('手机号', max_length=20, blank=True, null=True)
+    department = models.CharField(
+        '部门', max_length=50, blank=True, null=True,
+        help_text='数据范围取「本部门」时按此字段匹配',
+    )
+    roles = models.ManyToManyField(
+        Role, related_name='users', blank=True, verbose_name='角色',
+    )
+    rbac_enabled = models.BooleanField(
+        '启用角色权限', default=False,
+        help_text='为 True 时权限完全由角色决定；清空角色即无权限，不再回退旧布尔位',
+    )
 
     # 页面权限（布尔值，True=可访问）
     can_view_dashboard = models.BooleanField('查看首页看板', default=True)

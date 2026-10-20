@@ -93,6 +93,12 @@ const routes = [
         meta: { title: '回本预测', icon: 'TrendCharts', perm: 'can_view_payback' },
       },
       {
+        path: 'roles',
+        name: 'Roles',
+        component: () => import('@/views/roles/index.vue'),
+        meta: { title: '角色管理', icon: 'Avatar', perm: 'can_manage_users' },
+      },
+      {
         path: 'users',
         name: 'Users',
         component: () => import('@/views/users/index.vue'),

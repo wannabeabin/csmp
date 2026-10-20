@@ -26,17 +26,25 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="角色" width="100" align="center">
+        <el-table-column label="角色" min-width="170" align="center">
           <template #default="{ row }">
-            <el-tag v-if="row.is_superuser" type="danger" size="small">超管</el-tag>
-            <el-tag v-else size="small">普通</el-tag>
+            <el-tag v-if="row.is_superuser" type="danger" size="small">超级管理员</el-tag>
+            <template v-else>
+              <el-tag
+                v-for="role in row.roles || []"
+                :key="role.id"
+                size="small"
+                style="margin-right: 4px"
+              >{{ role.name }}</el-tag>
+              <span v-if="!(row.roles || []).length" class="text-disabled">未分配</span>
+            </template>
           </template>
         </el-table-column>
         <el-table-column prop="date_joined" label="创建时间" width="120" align="center" />
         <el-table-column label="操作" width="180" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
-            <el-button link type="primary" size="small" @click="handlePerm(row)">权限</el-button>
+            <el-button link type="primary" size="small" @click="handlePerm(row)">角色</el-button>
             <el-button
               v-if="!row.is_superuser"
               link
@@ -139,6 +147,20 @@
         <el-form-item label="手机号">
           <el-input v-model="formData.phone" />
         </el-form-item>
+        <el-form-item label="部门">
+          <el-input v-model="formData.department" placeholder="用于「本部门」数据范围" />
+        </el-form-item>
+        <el-form-item label="角色">
+          <el-select
+            v-model="formData.role_ids"
+            multiple
+            placeholder="请选择角色"
+            style="width: 100%"
+            :disabled="dialogMode === 'edit' && formData.is_superuser"
+          >
+            <el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" />
+          </el-select>
+        </el-form-item>
         <el-form-item v-if="dialogMode === 'edit'" label="账号状态">
           <el-switch v-model="formData.is_active" />
         </el-form-item>
@@ -149,35 +171,47 @@
       </template>
     </el-dialog>
 
-    <!-- 权限配置弹窗 -->
+    <!-- 角色分配弹窗 -->
     <el-dialog
       v-model="permDialogVisible"
-      :title="`权限配置 - ${currentUser?.real_name || currentUser?.username}`"
-      width="600px"
+      :title="`角色分配 - ${currentUser?.real_name || currentUser?.username}`"
+      width="520px"
       :close-on-click-modal="false"
     >
       <el-alert
         v-if="currentUser?.is_superuser"
-        title="超级管理员拥有全部权限，无需配置"
+        title="超级管理员拥有全部权限，无需分配角色"
         type="info"
         show-icon
         :closable="false"
         style="margin-bottom: 16px"
       />
-      <div v-if="!currentUser?.is_superuser">
-        <el-form label-width="120px">
-          <template v-for="group in permissionGroups" :key="group.key">
-            <el-divider content-position="left">{{ group.title }}</el-divider>
-            <el-row :gutter="16">
-              <el-col :span="12" v-for="item in group.items" :key="item.name">
-                <el-form-item :label="item.label">
-                  <el-switch v-model="permForm[item.name]" />
-                </el-form-item>
-              </el-col>
-            </el-row>
-          </template>
-        </el-form>
-      </div>
+      <el-form label-width="90px">
+        <el-form-item label="角色">
+          <el-select
+            v-model="permForm.role_ids"
+            multiple
+            placeholder="请选择角色"
+            style="width: 100%"
+            :disabled="currentUser?.is_superuser"
+          >
+            <el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="部门">
+          <el-input
+            v-model="permForm.department"
+            placeholder="用于「本部门」数据范围"
+            :disabled="currentUser?.is_superuser"
+          />
+        </el-form-item>
+      </el-form>
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="用户权限由所选角色决定，多个角色取并集；清空角色即无任何业务权限。"
+      />
       <template #footer>
         <el-button @click="permDialogVisible = false">取消</el-button>
         <el-button
@@ -193,7 +227,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { getUserList, createUser, updateUser, deleteUser, getPasswordResetList, handlePasswordReset, getPermissionMeta } from '@/api'
+import { getUserList, createUser, updateUser, deleteUser, getPasswordResetList, handlePasswordReset, getRoleList } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const loading = ref(false)
@@ -272,21 +306,22 @@ const handleReject = async (row) => {
 
 onMounted(() => {
   loadUsers()
-  loadPermissionMeta()
+  loadRoleOptions()
 })
 
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 
-// 权限位元数据：由后端按模型字段生成，前端不再硬编码开关
-const permissionGroups = ref([])
+// 角色选项：用户权限由角色决定，表单只做分配
+const roleOptions = ref([])
 
-const loadPermissionMeta = async () => {
+const loadRoleOptions = async () => {
   try {
-    permissionGroups.value = await getPermissionMeta()
+    const res = await getRoleList()
+    roleOptions.value = res.results || res || []
   } catch (e) {
-    permissionGroups.value = []
+    roleOptions.value = []
   }
 }
 
@@ -329,6 +364,8 @@ const defaultForm = () => ({
   real_name: '',
   email: '',
   phone: '',
+  department: '',
+  role_ids: [],
   is_active: true,
 })
 const formData = reactive(defaultForm())
@@ -364,6 +401,8 @@ const handleSubmit = async () => {
         real_name: formData.real_name,
         email: formData.email,
         phone: formData.phone,
+        department: formData.department,
+        role_ids: formData.role_ids,
         is_active: formData.is_active,
       }
       if (formData.new_password) {
@@ -395,14 +434,18 @@ const permForm = reactive({})
 
 const handlePerm = (row) => {
   currentUser.value = row
-  Object.assign(permForm, row.permissions || {})
+  permForm.role_ids = [...(row.role_ids || [])]
+  permForm.department = row.department || ''
   permDialogVisible.value = true
 }
 
 const handlePermSubmit = async () => {
   submitLoading.value = true
   try {
-    await updateUser(currentUser.value.id, { permissions: permForm })
+    await updateUser(currentUser.value.id, {
+      role_ids: permForm.role_ids,
+      department: permForm.department,
+    })
     ElMessage.success('权限保存成功')
     permDialogVisible.value = false
     loadUsers()

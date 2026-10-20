@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
 from .models import BaseSettlement, UserProfile, OperationLog
+from . import rbac
 
 # 权限分组：前端据此渲染配置表单，新增权限位只需改模型
 PERMISSION_GROUP_TITLES = [
@@ -68,3 +69,14 @@ class OperationLogTableMetaView(APIView):
             {'value': value, 'label': label}
             for value, label in OperationLog.TABLE_CHOICES
         ])
+
+
+class PermissionMatrixMetaView(APIView):
+    """权限矩阵元数据 —— 模块、动作、范围定义
+
+    前端角色编辑器据此渲染「模块 × 动作」表格，新增模块只改 rbac.MODULES。
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(rbac.matrix_metadata())

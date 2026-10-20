@@ -20,11 +20,11 @@ from .models import PasswordResetRequest, UserProfile
 
 
 def _is_admin(user):
-    """检查是否是管理员（超管或有用户管理权限）"""
+    """检查是否是管理员（超管或拥有用户管理权限的角色）"""
     if user.is_superuser:
         return True
-    profile, _ = UserProfile.objects.get_or_create(user=user)
-    return profile.can_manage_users
+    from .rbac import has_action
+    return has_action(user, 'users', 'view')
 
 
 def _generate_temp_password(length=8):

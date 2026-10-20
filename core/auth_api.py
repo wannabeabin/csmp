@@ -14,21 +14,31 @@ from rest_framework.authtoken.models import Token
 from rest_framework.throttling import ScopedRateThrottle
 
 from .models import UserProfile
+from . import rbac
 
 
 def get_user_permissions(user):
-    """获取用户权限 — 超级管理员自动拥有全部权限
+    """旧版权限键（can_*），由角色权限矩阵推导
 
-    权限键从 UserProfile 字段动态生成，新增权限位时无需同步改这里。
+    前端路由守卫、菜单与已上线页面都读这些键，保留可以避免
+    权限模型升级时大面积改动界面。
     """
-    if user.is_superuser:
-        return {
-            field.name: True
-            for field in UserProfile._meta.concrete_fields
-            if field.name.startswith('can_')
-        }
-    profile, _ = UserProfile.objects.get_or_create(user=user)
-    return profile.get_permissions()
+    return rbac.legacy_permissions(user)
+
+
+def get_permission_matrix(user):
+    """动作级权限矩阵：{``<模块>.<动作>``: 范围}"""
+    return rbac.permission_matrix(user)
+
+
+def get_roles(user):
+    try:
+        return [
+            {'id': r.id, 'code': r.code, 'name': r.name}
+            for r in user.profile.roles.all()
+        ]
+    except (UserProfile.DoesNotExist, AttributeError):
+        return []
 
 
 class LoginView(APIView):
@@ -80,6 +90,8 @@ class LoginView(APIView):
                 'is_superuser': user.is_superuser,
             },
             'permissions': get_user_permissions(user),
+            'matrix': get_permission_matrix(user),
+            'roles': get_roles(user),
         })
 
 
@@ -113,6 +125,8 @@ class UserInfoView(APIView):
                 'is_superuser': user.is_superuser,
             },
             'permissions': get_user_permissions(user),
+            'matrix': get_permission_matrix(user),
+            'roles': get_roles(user),
         })
 
     def put(self, request):

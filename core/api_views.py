@@ -283,8 +283,7 @@ class CarProjectViewSet(BaseProjectViewSet):
     queryset = CarProject.objects.all()
     serializer_class = CarProjectSerializer
     LOG_TABLE_NAME = 'car_projects'
-    VIEW_PERM = 'can_view_car_projects'
-    EDIT_PERM = 'can_edit_car_projects'
+    PERM_MODULE = 'car_projects'
 
 
 class BikeProjectViewSet(BaseProjectViewSet):
@@ -292,8 +291,7 @@ class BikeProjectViewSet(BaseProjectViewSet):
     queryset = BikeProject.objects.all()
     serializer_class = BikeProjectSerializer
     LOG_TABLE_NAME = 'bike_projects'
-    VIEW_PERM = 'can_view_bike_projects'
-    EDIT_PERM = 'can_edit_bike_projects'
+    PERM_MODULE = 'bike_projects'
 
 
 # ============================================================
@@ -733,8 +731,7 @@ class CarContractViewSet(BaseContractViewSet):
     queryset = CarContract.objects.select_related('project')
     serializer_class = CarContractSerializer
     LOG_TABLE_NAME = 'car_contracts'
-    VIEW_PERM = 'can_view_car_contracts'
-    EDIT_PERM = 'can_edit_car_contracts'
+    PERM_MODULE = 'car_contracts'
 
 
 class BikeContractViewSet(BaseContractViewSet):
@@ -742,8 +739,7 @@ class BikeContractViewSet(BaseContractViewSet):
     queryset = BikeContract.objects.select_related('project')
     serializer_class = BikeContractSerializer
     LOG_TABLE_NAME = 'bike_contracts'
-    VIEW_PERM = 'can_view_bike_contracts'
-    EDIT_PERM = 'can_edit_bike_contracts'
+    PERM_MODULE = 'bike_contracts'
 
 
 # ============================================================
@@ -969,8 +965,7 @@ class CarSettlementViewSet(BaseSettlementViewSet):
     )
     serializer_class = CarSettlementSerializer
     LOG_TABLE_NAME = 'car_settlements'
-    VIEW_PERM = 'can_view_car_settlements'
-    EDIT_PERM = 'can_edit_car_settlements'
+    PERM_MODULE = 'car_settlements'
 
 
 class BikeSettlementViewSet(BaseSettlementViewSet):
@@ -980,8 +975,7 @@ class BikeSettlementViewSet(BaseSettlementViewSet):
     )
     serializer_class = BikeSettlementSerializer
     LOG_TABLE_NAME = 'bike_settlements'
-    VIEW_PERM = 'can_view_bike_settlements'
-    EDIT_PERM = 'can_edit_bike_settlements'
+    PERM_MODULE = 'bike_settlements'
 
 
 # ============================================================
@@ -1029,8 +1023,7 @@ class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     )
     serializer_class = CarProjectInvestmentSerializer
     LOG_TABLE_NAME = 'car_project_investments'
-    VIEW_PERM = 'can_view_investments'
-    EDIT_PERM = 'can_edit_investments'
+    PERM_MODULE = 'car_investments'
 
 
 class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
@@ -1040,8 +1033,7 @@ class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     )
     serializer_class = BikeProjectInvestmentSerializer
     LOG_TABLE_NAME = 'bike_project_investments'
-    VIEW_PERM = 'can_view_investments'
-    EDIT_PERM = 'can_edit_investments'
+    PERM_MODULE = 'bike_investments'
 
 
 # ============================================================
@@ -1051,8 +1043,7 @@ class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
 class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """项目关联文件 API"""
     permission_classes = [IsAuthenticated, HasModelPermission]
-    VIEW_PERM = 'can_view_documents'
-    EDIT_PERM = 'can_edit_documents'
+    PERM_MODULE = 'documents'
     queryset = ProjectDocumentMain.objects.prefetch_related('project_links')
     serializer_class = ProjectDocumentMainSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -1167,8 +1158,7 @@ class ProjectDocumentViewSet(OperationLogMixin, FileUploadDownloadMixin, viewset
 class MiscellaneousRecordViewSet(OperationLogMixin, FileUploadDownloadMixin, viewsets.ModelViewSet):
     """杂项备查 API"""
     permission_classes = [IsAuthenticated, HasModelPermission]
-    VIEW_PERM = 'can_view_misc'
-    EDIT_PERM = 'can_edit_misc'
+    PERM_MODULE = 'misc'
     queryset = MiscellaneousRecord.objects.all()
     serializer_class = MiscellaneousRecordSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -1202,8 +1192,7 @@ class MiscellaneousRecordViewSet(OperationLogMixin, FileUploadDownloadMixin, vie
 class BusinessPartnerViewSet(OperationLogMixin, viewsets.ModelViewSet):
     """往来单位管理"""
     permission_classes = [IsAuthenticated, HasModelPermission]
-    VIEW_PERM = 'can_view_business_partners'
-    EDIT_PERM = 'can_edit_business_partners'
+    PERM_MODULE = 'partners'
     queryset = BusinessPartner.objects.all()
     serializer_class = BusinessPartnerSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -1255,7 +1244,7 @@ class BusinessPartnerViewSet(OperationLogMixin, viewsets.ModelViewSet):
 class OperationLogViewSet(ExcelExportMixin, viewsets.ReadOnlyModelViewSet):
     """操作日志 API（只读）"""
     permission_classes = [IsAuthenticated, HasModelPermission]
-    VIEW_PERM = 'can_view_logs'
+    PERM_MODULE = 'logs'
     queryset = OperationLog.objects.all()
     serializer_class = OperationLogSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -1300,7 +1289,7 @@ class OperationLogViewSet(ExcelExportMixin, viewsets.ReadOnlyModelViewSet):
 class DashboardViewSet(viewsets.ViewSet):
     """首页看板统计数据"""
     permission_classes = [IsAuthenticated, HasModelPermission]
-    VIEW_PERM = 'can_view_dashboard'
+    PERM_MODULE = 'dashboard'
 
     def list(self, request):
         """看板数据：聚合查询较重，缓存 60 秒；带 refresh=1 可强制刷新"""

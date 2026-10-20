@@ -43,7 +43,7 @@
 │   ├── wsgi.py
 │   └── asgi.py
 ├── core/                        # 核心业务 App
-│   ├── models.py                # 数据模型（15 张表 + 4 个抽象基类）
+│   ├── models.py                # 数据模型（16 张表 + 4 个抽象基类）
 │   ├── serializers.py           # DRF 序列化器
 │   ├── api_views.py             # 核心 API（含通用 Excel 导出）
 │   ├── auth_api.py              # 认证 API
@@ -189,7 +189,7 @@ npm run dev
 
 ## 数据库表
 
-共 15 张物理表 + 4 个抽象基类：
+共 16 张物理表 + 4 个抽象基类：
 
 | 表名 | 说明 |
 |------|------|
@@ -209,13 +209,32 @@ npm run dev
 
 ## 权限说明
 
-共 26 项细粒度权限，超级管理员自动拥有全部权限：
+权限按「角色 + 动作 + 数据范围」三层管理：
 
-- 页面查看类（13 项）：`can_view_dashboard`、`can_view_car_projects`、`can_view_bike_projects`、`can_view_car_contracts`、`can_view_bike_contracts`、`can_view_car_settlements`、`can_view_bike_settlements`、`can_view_investments`、`can_view_documents`、`can_view_misc`、`can_view_business_partners`、`can_view_payback`、`can_view_logs`
-- 编辑类（10 项）：`can_edit_car_projects`、`can_edit_bike_projects`、`can_edit_car_contracts`、`can_edit_bike_contracts`、`can_edit_car_settlements`、`can_edit_bike_settlements`、`can_edit_investments`、`can_edit_documents`、`can_edit_misc`、`can_edit_business_partners`
-- 其他（3 项）：`can_import`、`can_export`、`can_manage_users`
+```
+用户 --多对多--> 角色 --JSON 矩阵--> <模块>.<动作> = <范围>
+```
 
-权限位由 `UserProfile` 模型字段定义，前端配置表单通过 `GET /api/meta/permissions/` 动态渲染，新增权限只需改模型。
+**动作（6 种）**：查看、新增、修改、删除、导入、导出
+
+**数据范围（5 档）**：`none` 无 / `own` 本人 / `dept` 本部门 / `line` 本业务线 / `all` 全部
+
+**模块（14 个）**：首页看板、汽车/单车项目、汽车/单车合同、汽车/单车结算、汽车/单车投入、项目文件、杂项备查、往来单位、操作日志、用户管理
+
+内置 4 个角色：
+
+| 角色 | 权限概要 |
+|------|----------|
+| 管理员 | 全部模块全部动作，含用户管理 |
+| 财务 | 结算与投入可编辑，合同只读可导出 |
+| 业务员 | 项目与合同可录入修改，不能删除 |
+| 只读 | 全部数据只读，可导出 |
+
+一个用户可分配多个角色，最终权限取并集（同键取最大范围）。清空角色即无任何业务权限。
+
+权限矩阵由 `GET /api/meta/permission-matrix/` 下发，前端角色编辑器据此渲染；新增模块只改 `core/rbac.py` 的 `MODULES`。
+
+> 26 个 `can_*` 布尔位为兼容保留：用户没有角色且 `rbac_enabled=False` 时按其推导权限，分配角色后不再生效。
 
 ## 部署到生产
 

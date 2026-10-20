@@ -1,0 +1,360 @@
+"""
+基于角色的动作级权限（RBAC）
+
+设计要点
+--------
+权限键为 ``<模块>.<动作>``，值为数据范围枚举：
+``none`` / ``own`` / ``dept`` / ``line`` / ``all``。
+
+一个键同时表达「能不能做」与「能对哪些数据做」，避免为每个动作
+再单独维护一套范围字段。
+
+有效权限 = 该用户所有角色权限的并集（取最大范围）。
+用户在兼容期内可以没有任何角色，此时回退到 ``UserProfile`` 上的
+26 个布尔位，保证老数据与老前端继续可用。
+"""
+
+CORE_APP_LABEL = 'core'
+
+# 数据范围，顺序即优先级：后面的范围包含前面的
+SCOPE_ORDER = ['none', 'own', 'dept', 'line', 'all']
+SCOPE_LABELS = {
+    'none': '无',
+    'own': '本人',
+    'dept': '本部门',
+    'line': '本业务线',
+    'all': '全部',
+}
+
+# 动作定义（顺序即前端矩阵的列顺序）
+ACTIONS = [
+    ('view', '查看'),
+    ('create', '新增'),
+    ('update', '修改'),
+    ('delete', '删除'),
+    ('import', '导入'),
+    ('export', '导出'),
+]
+ACTION_LABELS = dict(ACTIONS)
+
+# 模块定义（顺序即前端矩阵的行顺序）
+MODULES = [
+    ('dashboard', '首页看板', ['view', 'export']),
+    ('car_projects', '汽车项目', ['view', 'create', 'update', 'delete', 'import', 'export']),
+    ('bike_projects', '单车项目', ['view', 'create', 'update', 'delete', 'import', 'export']),
+    ('car_contracts', '汽车合同', ['view', 'create', 'update', 'delete', 'import', 'export']),
+    ('bike_contracts', '单车合同', ['view', 'create', 'update', 'delete', 'import', 'export']),
+    ('car_settlements', '汽车结算', ['view', 'create', 'update', 'delete', 'import', 'export']),
+    ('bike_settlements', '单车结算', ['view', 'create', 'update', 'delete', 'import', 'export']),
+    ('car_investments', '汽车投入', ['view', 'create', 'update', 'delete', 'export']),
+    ('bike_investments', '单车投入', ['view', 'create', 'update', 'delete', 'export']),
+    ('documents', '项目文件', ['view', 'create', 'update', 'delete', 'export']),
+    ('misc', '杂项备查', ['view', 'create', 'update', 'delete', 'export']),
+    ('partners', '往来单位', ['view', 'create', 'update', 'delete', 'export']),
+    ('logs', '操作日志', ['view', 'export']),
+    ('users', '用户管理', ['view', 'create', 'update', 'delete']),
+]
+MODULE_LABELS = {code: label for code, label, _ in MODULES}
+MODULE_ACTIONS = {code: actions for code, _, actions in MODULES}
+
+# 旧布尔位 → 新权限键，用于兼容期回退
+LEGACY_VIEW_MAP = {
+    'can_view_dashboard': ['dashboard.view'],
+    'can_view_car_projects': ['car_projects.view'],
+    'can_view_bike_projects': ['bike_projects.view'],
+    'can_view_car_contracts': ['car_contracts.view'],
+    'can_view_bike_contracts': ['bike_contracts.view'],
+    'can_view_car_settlements': ['car_settlements.view'],
+    'can_view_bike_settlements': ['bike_settlements.view'],
+    'can_view_investments': ['car_investments.view', 'bike_investments.view'],
+    'can_view_documents': ['documents.view'],
+    'can_view_misc': ['misc.view'],
+    'can_view_business_partners': ['partners.view'],
+    'can_view_logs': ['logs.view'],
+}
+
+LEGACY_EDIT_MAP = {
+    'can_edit_car_projects': ['car_projects.create', 'car_projects.update', 'car_projects.delete'],
+    'can_edit_bike_projects': ['bike_projects.create', 'bike_projects.update', 'bike_projects.delete'],
+    'can_edit_car_contracts': ['car_contracts.create', 'car_contracts.update', 'car_contracts.delete'],
+    'can_edit_bike_contracts': ['bike_contracts.create', 'bike_contracts.update', 'bike_contracts.delete'],
+    'can_edit_car_settlements': ['car_settlements.create', 'car_settlements.update', 'car_settlements.delete'],
+    'can_edit_bike_settlements': ['bike_settlements.create', 'bike_settlements.update', 'bike_settlements.delete'],
+    'can_edit_investments': [
+        'car_investments.create', 'car_investments.update', 'car_investments.delete',
+        'bike_investments.create', 'bike_investments.update', 'bike_investments.delete',
+    ],
+    'can_edit_documents': ['documents.create', 'documents.update', 'documents.delete'],
+    'can_edit_misc': ['misc.create', 'misc.update', 'misc.delete'],
+    'can_edit_business_partners': ['partners.create', 'partners.update', 'partners.delete'],
+    'can_manage_users': ['users.view', 'users.create', 'users.update', 'users.delete'],
+}
+
+# 全局开关作用于所有支持该动作的模块
+IMPORT_MODULES = [code for code, _, actions in MODULES if 'import' in actions]
+EXPORT_MODULES = [code for code, _, actions in MODULES if 'export' in actions]
+
+
+def max_scope(a, b):
+    """取两个范围中较大的一个"""
+    ia = SCOPE_ORDER.index(a) if a in SCOPE_ORDER else 0
+    ib = SCOPE_ORDER.index(b) if b in SCOPE_ORDER else 0
+    return SCOPE_ORDER[max(ia, ib)]
+
+
+def merge_permissions(*matrices):
+    """合并多份权限矩阵，同一键取最大范围"""
+    merged = {}
+    for matrix in matrices:
+        for key, scope in (matrix or {}).items():
+            merged[key] = max_scope(merged.get(key, 'none'), scope)
+    return merged
+
+
+def legacy_matrix(profile):
+    """把 26 个布尔位翻译成权限矩阵（兼容期使用）"""
+    matrix = {}
+    for field, keys in LEGACY_VIEW_MAP.items():
+        if getattr(profile, field, False):
+            for key in keys:
+                matrix[key] = 'all'
+    for field, keys in LEGACY_EDIT_MAP.items():
+        if getattr(profile, field, False):
+            for key in keys:
+                matrix[key] = 'all'
+    if getattr(profile, 'can_import', False):
+        for code in IMPORT_MODULES:
+            # 旧语义是「全局导入开关 + 该业务线可编辑」，两者同时成立才能导入。
+            # 直接映射成 import=all 会让只有导入权限的人绕过业务线写权限。
+            if any(
+                matrix.get(f'{code}.{action}', 'none') != 'none'
+                for action in ('create', 'update', 'delete')
+            ):
+                matrix[f'{code}.import'] = 'all'
+    if getattr(profile, 'can_export', False):
+        for code in EXPORT_MODULES:
+            # 同理：导出需要全局导出开关 + 该业务线可查看
+            if matrix.get(f'{code}.view', 'none') != 'none':
+                matrix[f'{code}.export'] = 'all'
+    return matrix
+
+
+def full_matrix():
+    """超级管理员：所有模块的所有动作都是全部范围"""
+    return {
+        f'{code}.{action}': 'all'
+        for code, _, actions in MODULES
+        for action in actions
+    }
+
+
+def get_profile(user):
+    """取用户扩展信息，缺失时补建（历史用户可能没有）"""
+    from .models import UserProfile
+
+    if not user or not user.is_authenticated:
+        return None
+    try:
+        return user.profile
+    except (UserProfile.DoesNotExist, AttributeError):
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        return profile
+
+
+def permission_matrix(user):
+    """计算用户的最终权限矩阵
+
+    优先级：
+    1. 超级管理员 → 全量
+    2. 有角色 → 所有角色的并集（取最大范围）
+    3. 无角色 → 回退到旧布尔位
+
+    第 3 条是兼容策略：迁移期间老用户不会被突然剥夺权限，
+    等所有人都分配角色后即可移除。
+    """
+    if not user or not user.is_authenticated:
+        return {}
+
+    if user.is_superuser:
+        return full_matrix()
+
+    profile = get_profile(user)
+    if profile is None:
+        return {}
+
+    roles = list(profile.roles.all())
+    if roles:
+        return merge_permissions(*(role.permissions for role in roles))
+
+    # 已启用角色体系但没分配角色 → 无权限。
+    # 否则「分配过角色又清空」会回退到旧的布尔位（默认全开），反而提权。
+    if profile.rbac_enabled:
+        return {}
+
+    return legacy_matrix(profile)
+
+
+def has_action(user, module, action):
+    """判断用户是否可以对某模块执行某动作（不区分数据范围）"""
+    matrix = permission_matrix(user)
+    return matrix.get(f'{module}.{action}', 'none') != 'none'
+
+
+def scope_of(user, module, action):
+    """取某动作的数据范围，供二期查询过滤使用"""
+    return permission_matrix(user).get(f'{module}.{action}', 'none')
+
+
+def legacy_permissions(user):
+    """把权限矩阵还原成旧布尔键
+
+    前端路由守卫、菜单与现有页面都读这些键，保留它们可以让
+    权限模型升级不影响已上线的界面。
+    """
+    matrix = permission_matrix(user)
+
+    def allowed(module, action):
+        return matrix.get(f'{module}.{action}', 'none') != 'none'
+
+    def any_of(module, actions):
+        return any(allowed(module, action) for action in actions)
+
+    result = {}
+    for field, keys in LEGACY_VIEW_MAP.items():
+        result[field] = any(allowed(*key.rsplit('.', 1)) for key in keys)
+    for field, keys in LEGACY_EDIT_MAP.items():
+        # 编辑类只要有一个写动作可用就算「可编辑」，与旧的粗粒度语义一致
+        result[field] = any(
+            allowed(*key.rsplit('.', 1))
+            for key in keys
+            if not key.endswith('.view')
+        )
+    result['can_import'] = any(allowed(code, 'import') for code in IMPORT_MODULES)
+    result['can_export'] = any(allowed(code, 'export') for code in EXPORT_MODULES)
+    result['can_view_payback'] = getattr(get_profile(user), 'can_view_payback', False)
+    return result
+
+
+def matrix_metadata():
+    """前端矩阵编辑器所需的元数据"""
+    return {
+        'modules': [
+            {'code': code, 'label': label, 'actions': actions}
+            for code, label, actions in MODULES
+        ],
+        'actions': [{'code': code, 'label': label} for code, label in ACTIONS],
+        'scopes': [
+            {'code': code, 'label': SCOPE_LABELS[code]}
+            for code in SCOPE_ORDER
+        ],
+    }
+
+
+# ============================================================
+# 内置角色
+# ============================================================
+
+def _grant(matrix, module, actions, scope='all'):
+    for action in actions:
+        if action in MODULE_ACTIONS.get(module, []):
+            matrix[f'{module}.{action}'] = scope
+
+
+def _build_admin():
+    return full_matrix()
+
+
+def _build_finance():
+    m = {}
+    _grant(m, 'dashboard', ['view', 'export'])
+    for mod in ('car_projects', 'bike_projects'):
+        _grant(m, mod, ['view'])
+    for mod in ('car_contracts', 'bike_contracts'):
+        _grant(m, mod, ['view', 'export'])
+    for mod in ('car_settlements', 'bike_settlements'):
+        _grant(m, mod, ['view', 'create', 'update', 'delete', 'import', 'export'])
+    for mod in ('car_investments', 'bike_investments'):
+        _grant(m, mod, ['view', 'create', 'update', 'delete', 'export'])
+    _grant(m, 'documents', ['view'])
+    _grant(m, 'misc', ['view'])
+    _grant(m, 'partners', ['view'])
+    _grant(m, 'logs', ['view', 'export'])
+    return m
+
+
+def _build_operator():
+    m = {}
+    _grant(m, 'dashboard', ['view'])
+    for mod in ('car_projects', 'bike_projects'):
+        _grant(m, mod, ['view', 'create', 'update'])
+    for mod in ('car_contracts', 'bike_contracts'):
+        _grant(m, mod, ['view', 'create', 'update'])
+    for mod in ('car_settlements', 'bike_settlements'):
+        _grant(m, mod, ['view'])
+    for mod in ('car_investments', 'bike_investments'):
+        _grant(m, mod, ['view'])
+    _grant(m, 'documents', ['view', 'create', 'update'])
+    _grant(m, 'misc', ['view', 'create', 'update'])
+    _grant(m, 'partners', ['view'])
+    return m
+
+
+def _build_viewer():
+    m = {}
+    for code, _, actions in MODULES:
+        if code == 'users':
+            continue
+        for action in actions:
+            if action in ('view', 'export'):
+                m[f'{code}.{action}'] = 'all'
+    return m
+
+
+BUILTIN_ROLES = [
+    {
+        'code': 'admin',
+        'name': '管理员',
+        'description': '全部模块的完整权限，含用户管理',
+        'permissions': _build_admin(),
+        'sort_order': 10,
+    },
+    {
+        'code': 'finance',
+        'name': '财务',
+        'description': '结算与投入可编辑，合同只读可导出',
+        'permissions': _build_finance(),
+        'sort_order': 20,
+    },
+    {
+        'code': 'operator',
+        'name': '业务员',
+        'description': '项目与合同可录入修改，不能删除',
+        'permissions': _build_operator(),
+        'sort_order': 30,
+    },
+    {
+        'code': 'viewer',
+        'name': '只读',
+        'description': '全部数据只读，可导出',
+        'permissions': _build_viewer(),
+        'sort_order': 40,
+    },
+]
+
+
+def assign_legacy_role(profile):
+    """按旧布尔位推断最接近的内置角色
+
+    迁移时使用：权限全开 → 管理员；能编辑结算 → 财务；
+    能编辑合同/项目 → 业务员；其余 → 只读。
+    """
+    if profile.can_manage_users:
+        return 'admin'
+    if profile.can_edit_car_settlements or profile.can_edit_bike_settlements:
+        return 'finance'
+    if (
+        profile.can_edit_car_contracts or profile.can_edit_bike_contracts
+        or profile.can_edit_car_projects or profile.can_edit_bike_projects
+    ):
+        return 'operator'
+    return 'viewer'

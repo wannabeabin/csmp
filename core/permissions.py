@@ -1,45 +1,84 @@
 """
-细粒度权限校验
+动作级权限校验
 
-UserProfile 上定义了 22 项布尔权限。前端路由守卫只负责「不显示入口」，
-真正的访问控制必须由后端执行 —— 否则任何登录用户都能绕过界面直接调用 API
-读写全部数据，前端权限配置形同虚设。
+权限模型见 ``core/rbac.py``：权限键为 ``<模块>.<动作>``，值为数据范围。
+视图只需声明 ``PERM_MODULE``，由本模块把 HTTP 方法与 ViewSet action
+映射成具体动作：
 
-用法：在 ViewSet 上声明 VIEW_PERM / EDIT_PERM，并把 HasModelPermission 加入
-permission_classes：
+- list / retrieve / options / by_* / download_file → view
+- create / batch_create                            → create
+- update / partial_update / upload_file / remove_file → update
+- destroy                                          → delete
+- export_excel                                     → export
 
-    class FooViewSet(viewsets.ModelViewSet):
-        VIEW_PERM = 'can_view_foo'
-        EDIT_PERM = 'can_edit_foo'
-        permission_classes = [IsAuthenticated, HasModelPermission]
-
-未声明 VIEW_PERM / EDIT_PERM 的视图不做额外校验（仅需登录）。
+未声明 ``PERM_MODULE`` 的视图，若仍带旧的 ``VIEW_PERM`` / ``EDIT_PERM``，
+回退到布尔位校验，避免改造过程中出现「漏改即放行」。
 """
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
-from .models import UserProfile
+from . import rbac
+
+
+ACTION_BY_METHOD = {
+    'GET': 'view',
+    'HEAD': 'view',
+    'OPTIONS': 'view',
+    'POST': 'create',
+    'PUT': 'update',
+    'PATCH': 'update',
+    'DELETE': 'delete',
+}
+
+# ViewSet 自定义 action → 权限动作
+VIEWSET_ACTION_MAP = {
+    'list': 'view',
+    'retrieve': 'view',
+    'create': 'create',
+    'batch_create': 'create',
+    'update': 'update',
+    'partial_update': 'update',
+    'destroy': 'delete',
+    'options': 'view',
+    'active': 'view',
+    'by_code': 'view',
+    'by_contract_code': 'view',
+    'by_project': 'view',
+    'by_table': 'view',
+    'download_file': 'view',
+    'upload_file': 'update',
+    'remove_file': 'update',
+    'batch_update': 'update',
+    'export_excel': 'export',
+    'import_data': 'import',
+}
+
+
+def resolve_action(request, view):
+    """把当前请求翻译成权限动作"""
+    viewset_action = getattr(view, 'action', None)
+    if viewset_action:
+        if viewset_action in VIEWSET_ACTION_MAP:
+            return VIEWSET_ACTION_MAP[viewset_action]
+        # 未登记的自定义 action：读操作按 view，写操作按 update
+        return 'view' if request.method in SAFE_METHODS else 'update'
+    return ACTION_BY_METHOD.get(request.method, 'view')
 
 
 def user_has_perm(user, perm_name):
-    """判断用户是否具备指定权限（超级管理员恒为 True）"""
+    """兼容旧调用：接受 ``can_*`` 键名
+
+    结算单、密码重置等非 ViewSet 入口仍在用这种方式，
+    内部统一走权限矩阵，避免新旧两套判断并存。
+    """
     if not user or not user.is_authenticated:
         return False
     if user.is_superuser:
         return True
-    if not perm_name:
-        return True
-
-    try:
-        profile = user.profile
-    except (UserProfile.DoesNotExist, AttributeError):
-        # 历史用户可能没有 UserProfile，兜底创建后再判断
-        profile, _ = UserProfile.objects.get_or_create(user=user)
-
-    return bool(getattr(profile, perm_name, False))
+    return bool(rbac.legacy_permissions(user).get(perm_name, False))
 
 
-class HasModelPermission(BasePermission):
-    """把 HTTP 方法映射到 ViewSet 声明的查看/编辑权限"""
+class HasActionPermission(BasePermission):
+    """按模块 + 动作校验权限"""
 
     message = '没有操作权限'
 
@@ -48,16 +87,22 @@ class HasModelPermission(BasePermission):
         if not user or not user.is_authenticated:
             return False
 
-        # 超级管理员直接放行，避免每个视图重复判断
         if user.is_superuser:
             return True
 
+        module = getattr(view, 'PERM_MODULE', None)
+        if module:
+            return rbac.has_action(user, module, resolve_action(request, view))
+
+        # 兼容期：仍声明旧权限位的视图按布尔位判断
         if request.method in SAFE_METHODS:
             required = getattr(view, 'VIEW_PERM', None)
         else:
-            # 写操作优先看 EDIT_PERM，未声明时回退到 VIEW_PERM
             required = getattr(view, 'EDIT_PERM', None) or getattr(view, 'VIEW_PERM', None)
+        if required:
+            return user_has_perm(user, required)
+        return True
 
-        if not required:
-            return True
-        return user_has_perm(user, required)
+
+# 旧类名保留，外部引用不会断
+HasModelPermission = HasActionPermission
