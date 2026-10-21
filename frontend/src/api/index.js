@@ -96,9 +96,8 @@ export const batchCreateContract = (type, data) => request.post(`/${type}-contra
 export const uploadContractFile = (type, id, file) => {
   const formData = new FormData()
   formData.append('file', file)
-  return request.post(`/${type}-contracts/${id}/upload-file/`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
+  // 不要手动指定 Content-Type：浏览器需要自己补 multipart 的 boundary
+  return request.post(`/${type}-contracts/${id}/upload-file/`, formData)
 }
 
 export const downloadContractFile = (type, id) =>
@@ -131,9 +130,7 @@ export const deleteDocument = (id) => request.delete(`/project-documents/${id}/`
 export const uploadDocumentFile = (id, file) => {
   const formData = new FormData()
   formData.append('file', file)
-  return request.post(`/project-documents/${id}/upload-file/`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
+  return request.post(`/project-documents/${id}/upload-file/`, formData)
 }
 
 export const downloadDocumentFile = (id) =>
@@ -153,9 +150,7 @@ export const deleteMisc = (id) => request.delete(`/misc-records/${id}/`)
 export const uploadMiscFile = (id, file) => {
   const formData = new FormData()
   formData.append('file', file)
-  return request.post(`/misc-records/${id}/upload-file/`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
+  return request.post(`/misc-records/${id}/upload-file/`, formData)
 }
 
 export const downloadMiscFile = (id) =>
@@ -218,9 +213,7 @@ export const downloadTemplate = (dataType) =>
 export const importData = (dataType, file) => {
   const formData = new FormData()
   formData.append('file', file)
-  return request.post(`/${dataType}/import/`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
+  return request.post(`/${dataType}/import/`, formData)
 }
 
 // 导出当前查询结果为 Excel（通用）

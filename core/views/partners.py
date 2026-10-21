@@ -52,19 +52,30 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
     EXPORT_FILENAME = '往来单位导出'
 
     def get_permissions(self):
-        """列表/详情/启用列表对登录用户开放（结算表单选往来单位需要）
+        """除下拉接口外，全部动作统一走细粒度权限校验
 
-        其余动作 —— 含导出与增删改 —— 统一走细粒度权限校验。
-        原实现把 export-excel 一并归入 IsAdminUser（is_staff），
-        导致拥有 can_export 的非 staff 用户点导出必然 403。
+        下拉接口（active）保持登录即可调用，但只下发 id 与名称，
+        且同样经过数据范围裁剪 —— 结算表单需要选收款方，不该因此
+        让无往来单位权限的人读到开户行与账号。
         """
-        if self.action in ('list', 'retrieve', 'active'):
+        if self.action == 'active':
             return [IsAuthenticated()]
         return [IsAuthenticated(), HasModelPermission()]
 
     @action(detail=False, methods=['get'])
     def active(self, request):
-        """获取启用的往来单位列表（下拉用）"""
-        partners = BusinessPartner.objects.filter(is_active=True).order_by('name')
-        serializer = self.get_serializer(partners, many=True)
-        return Response(serializer.data)
+        """获取启用的往来单位列表（下拉用）
+
+        刻意只返回 id / 名称 / 简称 / 账户标签：银行账号属于敏感信息，
+        完整列表请走 /business-partners/（需要 partners.view 权限）。
+        """
+        partners = self.get_queryset().filter(is_active=True).order_by('name')
+        return Response([
+            {
+                'id': p.id,
+                'name': p.name,
+                'short_name': p.short_name,
+                'account_label': p.account_label,
+            }
+            for p in partners
+        ])

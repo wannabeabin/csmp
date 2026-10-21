@@ -76,7 +76,9 @@ class BaseContractAdmin(admin.ModelAdmin):
     fieldsets = [
         ('基础信息', {
             'fields': [
-                'project', 'device_count', 'wechat_public',
+                # 公众号已不落合同表，统一取自项目表；此处不能再列该字段，
+                # 否则 admin 表单抛 FieldError（Unknown field wechat_public）
+                'project', 'device_count',
             ]
         }),
         ('签约主体', {

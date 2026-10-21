@@ -384,8 +384,10 @@ const loadList = async () => {
     tableData.value = res.results || []
     total.value = res.count || 0
 
-    // 累计金额（当前页）
-    totalAmount.value = tableData.value.reduce((sum, item) => sum + Number(item.amount || 0), 0)
+    // 合计由后端按筛选后的全部记录汇总，避免把当前页金额当成总额
+    totalAmount.value =
+      res.summary?.total_amount ??
+      tableData.value.reduce((sum, item) => sum + Number(item.amount || 0), 0)
   } finally {
     loading.value = false
   }

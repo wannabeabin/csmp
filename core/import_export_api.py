@@ -244,22 +244,26 @@ def _parse_value(value, field_name):
             return value.date()
         return str(value).strip()[:10]
 
-    # 数字字段：空值返回默认 0，避免 NOT NULL 约束报错
+    # 数字字段：空值按 0 处理（列是 NOT NULL），但填了非法内容必须报错。
+    # 早前一律静默返回 0，用户填「1200元」会变成 0 且毫无提示，金额就这么丢了。
     if field_name == 'device_count':
         if is_empty:
             return 0
         try:
             return int(float(value))
         except (ValueError, TypeError):
-            return 0
+            raise ValueError(f'设备数量应为整数：{value}')
 
     if field_name in ('share_ratio', 'deposit_amount', 'amount'):
         if is_empty:
             return Decimal('0')
         try:
-            return Decimal(str(value))
+            number = Decimal(str(value).strip())
         except (InvalidOperation, ValueError, TypeError):
-            return Decimal('0')
+            raise ValueError(f'金额格式不正确：{value}')
+        if not number.is_finite():
+            raise ValueError(f'金额格式不正确：{value}')
+        return number
 
     # 布尔字段：空值默认未付
     if field_name == 'is_paid':
@@ -287,6 +291,23 @@ def _is_empty_row(row):
         if isinstance(value, str) and not value.strip():
             continue
         return False
+    return True
+
+
+def _is_marker_row(row):
+    """判断某一行是否是模板的「*必填」标记行
+
+    模板第 2 行只在必填列写 ``*必填``，其余列为空。用户自己做的表
+    第 2 行就是数据，不能被当成标记行跳过。判定标准：非空单元格
+    全部以 ``*`` 开头；整行全空也算标记行（非必填列全空的情况）。
+    """
+    for value in row:
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        if not (isinstance(value, str) and value.strip().startswith('*')):
+            return False
     return True
 
 
@@ -433,7 +454,16 @@ class ImportView(APIView):
         except Exception as e:
             return Response({'error': f'文件解析失败: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
 
-        rows = list(ws.iter_rows(min_row=3, values_only=True))  # 跳过表头和必填行
+        # 一次性读出全部行，再定位表头与数据起始行。
+        # 不能硬编码「数据从第 3 行开始」：用户按模板删掉第 2 行「*必填」
+        # 标记后（很常见），真实数据会被整段跳过并报「没有数据」。
+        all_rows = list(ws.iter_rows(values_only=True))
+        if not all_rows:
+            return Response({'error': '文件中没有数据'}, status=status.HTTP_400_BAD_REQUEST)
+
+        header_row = all_rows[0]
+        data_start = 2 if _is_marker_row(all_rows[1] if len(all_rows) > 1 else ()) else 1
+        rows = all_rows[data_start:]
         if not rows:
             return Response({'error': '文件中没有数据'}, status=status.HTTP_400_BAD_REQUEST)
         if len(rows) > MAX_IMPORT_ROWS:
@@ -443,7 +473,6 @@ class ImportView(APIView):
             )
 
         # 按表头名匹配字段，而不是按列位置：模板增列、用户调换列序都不会错位
-        header_row = next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())
         label_to_field = {label: name for name, label, _ in fields}
         col_map = {}
         for idx, label in enumerate(header_row):
@@ -465,7 +494,7 @@ class ImportView(APIView):
         errors = []
         log_items = []  # (record_id, record_desc, changes)，用于批量补写操作日志
 
-        for row_idx, row in enumerate(rows, start=3):
+        for row_idx, row in enumerate(rows, start=data_start + 1):
             # 跳过真正的空行（注意别把「全 0 / False」这类有效数据行判成空行）
             if _is_empty_row(row):
                 continue
@@ -561,9 +590,10 @@ class ExportView(APIView):
             return Response({'error': '类型错误'}, status=status.HTTP_400_BAD_REQUEST)
         fields = _export_fields(data_type)
 
-        # 检查权限：导出需要导出权限 + 该业务线查看权限
-        if not user_has_perm(request.user, 'can_export'):
-            return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
+        # 检查权限：导出是模块级动作，不能只看全局开关 ——
+        # 否则「能导项目」就等于「能导所有业务线」。
+        if not _check_type_perm(request.user, data_type, 'export'):
+            return Response({'error': '没有该业务线的导出权限'}, status=status.HTTP_403_FORBIDDEN)
         if not _check_type_perm(request.user, data_type, 'view'):
             return Response({'error': '没有该业务线的查看权限'}, status=status.HTTP_403_FORBIDDEN)
 
@@ -595,7 +625,7 @@ class ExportView(APIView):
             if contract_type:
                 queryset = queryset.filter(contract_type=contract_type)
 
-        # 结算：按费用类型、是否已付筛选
+        # 结算：按费用类型、是否已付、结算周期筛选
         if data_type in ('car-settlements', 'bike-settlements'):
             fee_type = request.query_params.get('fee_type')
             is_paid = request.query_params.get('is_paid')
@@ -603,6 +633,13 @@ class ExportView(APIView):
                 queryset = queryset.filter(fee_type=fee_type)
             if is_paid is not None and is_paid != '':
                 queryset = queryset.filter(is_paid=(is_paid == 'true' or is_paid == '1'))
+            # 区间语义与列表一致：与所选周期有重叠即命中
+            period_start = request.query_params.get('period_start')
+            period_end = request.query_params.get('period_end')
+            if period_start:
+                queryset = queryset.filter(period_end__gte=period_start)
+            if period_end:
+                queryset = queryset.filter(period_start__lte=period_end)
 
         # 搜索
         search = request.query_params.get('search')

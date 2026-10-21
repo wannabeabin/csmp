@@ -97,7 +97,8 @@ def _build_context(project_name, records, contract, payee_partner, fee_type_labe
     """构建单值上下文"""
     now = timezone.now()
 
-    # 我方公司（乙方）
+    # 我方公司：合同甲方（party_a）是付款方，即我方；
+    # 收款方取自乙方/往来单位，两者不要混用。
     our_company = ''
     if contract:
         our_company = contract.party_a or ''

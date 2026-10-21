@@ -109,8 +109,9 @@ def visible_project_ids(user, module, action='view'):
 def scope_queryset(queryset, user, module, action='view'):
     """按数据范围裁剪查询集
 
-    未登记范围的模块（如往来单位）只支持 all/none，
-    配成 own/dept 时返回空集，避免越权。
+    关键点：范围取自**本模块**，再作用到项目上。不能拿项目模块的
+    同名动作去取范围 —— 那样「合同本人可见」会退化成「项目全部可见」，
+    读取越权；而项目模块没有写权限时又会把合法写入误拒。
     """
     if user.is_superuser:
         return queryset
@@ -123,22 +124,19 @@ def scope_queryset(queryset, user, module, action='view'):
 
     # 项目表：直接按主键过滤
     if module in PROJECT_MODELS:
-        projects = scoped_projects(user, module, action)
+        projects = projects_in_scope(user, PROJECT_MODELS[module], scope)
         return queryset.filter(id__in=projects.values('id'))
 
     # 合同 / 结算 / 投入：经 project 外键过滤
     project_model = PROJECT_BOUND_MODULES.get(module)
     if project_model is not None:
-        project_module = (
-            'car_projects' if project_model is CarProject else 'bike_projects'
-        )
-        ids = scoped_projects(user, project_module, action).values('project_id')
+        ids = projects_in_scope(user, project_model, scope).values('project_id')
         return queryset.filter(project_id__in=ids)
 
     # 项目文件：一份文件可关联多业务线项目，取并集
     if module == 'documents':
-        car_ids = scoped_projects(user, 'car_projects', action).values('project_id')
-        bike_ids = scoped_projects(user, 'bike_projects', action).values('project_id')
+        car_ids = projects_in_scope(user, CarProject, scope).values('project_id')
+        bike_ids = projects_in_scope(user, BikeProject, scope).values('project_id')
         document_ids = ProjectDocumentLink.objects.filter(
             Q(business_line='car', project_id__in=car_ids)
             | Q(business_line='bike', project_id__in=bike_ids)
@@ -150,7 +148,11 @@ def scope_queryset(queryset, user, module, action='view'):
 
 
 def project_in_scope(user, module, project_id, action='view'):
-    """判断某个 project_id 是否在用户范围内，用于写入前校验"""
+    """判断某个 project_id 是否在用户范围内，用于写入前校验
+
+    与 ``scope_queryset`` 使用同一套范围定义：业务模块配了 own/dept，
+    就用它自己的范围过滤项目，而不是回落到项目模块的权限。
+    """
     if user.is_superuser:
         return True
     scope = rbac.scope_of(user, module, action)
@@ -165,10 +167,7 @@ def project_in_scope(user, module, project_id, action='view'):
     if project_model is None:
         return False
 
-    project_module = (
-        'car_projects' if project_model is CarProject else 'bike_projects'
-    )
-    return scoped_projects(user, project_module, action).filter(
+    return projects_in_scope(user, project_model, scope).filter(
         project_id=project_id
     ).exists()
 

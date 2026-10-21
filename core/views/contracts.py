@@ -14,6 +14,7 @@ from .common import (
     Http404,
     IsAuthenticated,
     MultiPartParser,
+    OperationLog,
     OperationLogMixin,
     OrderingFilter,
     Response,
@@ -74,6 +75,7 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
         ('remark', '备注'),
     ]
     EXPORT_FILENAME = '合同导出'
+    EXPORT_NUMERIC_FIELDS = ('device_count', 'share_ratio', 'deposit_amount')
 
     MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
 
@@ -144,6 +146,16 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
             'contract_file_size', 'contract_file_uploaded_at', 'updated_at',
         ])
 
+        # 与文件/杂项模块保持一致：合同附件同样要留审计痕迹
+        try:
+            OperationLog.log(
+                request, 'upload', self.LOG_TABLE_NAME,
+                contract.id, self._get_desc(contract),
+                {'file_name': file.name, 'file_size': file.size},
+            )
+        except Exception:
+            pass
+
         return Response({
             'message': '文件上传成功',
             'contract_file_name': contract.contract_file_name,
@@ -162,6 +174,15 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
         abs_path = os.path.join(settings.MEDIA_ROOT, contract.contract_file_path)
         if not os.path.exists(abs_path):
             raise Http404('文件不存在')
+
+        try:
+            OperationLog.log(
+                request, 'download', self.LOG_TABLE_NAME,
+                contract.id, self._get_desc(contract),
+                {'file_name': contract.contract_file_name},
+            )
+        except Exception:
+            pass
 
         # RFC 5987 编码中文文件名
         filename = contract.contract_file_name or '合同文件'
@@ -403,7 +424,7 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # 批量改项目时校验目标项目存在，避免写入悬空的项目ID
+        # 批量改项目时校验目标项目存在且在数据范围内，避免写入悬空或越界的项目
         if 'project_id' in cleaned:
             project_model = model_class._meta.get_field('project').related_model
             if not project_model.objects.filter(project_id=cleaned['project_id']).exists():
@@ -411,8 +432,17 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
                     {'error': f'项目「{cleaned["project_id"]}」不存在，请先在项目表中创建'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            from ..scoping import project_in_scope
+            module = getattr(self, 'PERM_MODULE', None)
+            if not project_in_scope(request.user, module, cleaned['project_id'], 'update'):
+                return Response(
+                    {'error': f'项目「{cleaned["project_id"]}」不在你的数据范围内'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
-        queryset = model_class.objects.filter(contract_code=contract_code)
+        # 必须从裁剪后的查询集出发：直接用 model_class.objects 会绕过数据范围，
+        # 让「只能改本人项目」的用户改掉任意同编号合同。
+        queryset = self.get_queryset().filter(contract_code=contract_code)
         if not update_all:
             if not record_id:
                 return Response(

@@ -125,6 +125,17 @@ const router = createRouter({
   routes,
 })
 
+// 找到当前用户第一个有权访问的页面，作为无权限时的落地页
+const firstAllowedPath = (userStore) => {
+  const children = routes.find((r) => r.path === '/')?.children || []
+  const hit = children.find((child) => {
+    if (child.meta?.hidden) return false
+    const perm = child.meta?.perm
+    return !perm || userStore.hasPerm(perm)
+  })
+  return hit ? `/${hit.path}` : ''
+}
+
 // 路由守卫
 router.beforeEach((to, from, next) => {
   const userStore = useUserStore()
@@ -152,8 +163,10 @@ router.beforeEach((to, from, next) => {
 
   // 权限检查
   if (to.meta?.perm && !userStore.hasPerm(to.meta.perm)) {
-    // 没有权限，跳转到首页
-    next('/')
+    // 不能无条件跳 '/'：'/' 会重定向到 /dashboard，若该用户没有看板权限，
+    // 就会形成 '/' → '/dashboard' → '/' 的无限重定向，页面直接白屏。
+    const fallback = firstAllowedPath(userStore)
+    next(fallback && fallback !== to.path ? fallback : '/profile')
     return
   }
 

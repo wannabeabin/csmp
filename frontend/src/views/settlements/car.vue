@@ -516,14 +516,19 @@ const loadList = async () => {
     if (filterForm.fee_type) params.fee_type = filterForm.fee_type
     if (filterForm.is_paid !== '') params.is_paid = filterForm.is_paid
     if (filterForm.project_name) params.search = filterForm.project_name
+    if (filterForm.period_range?.length === 2) {
+      params.period_start = filterForm.period_range[0]
+      params.period_end = filterForm.period_range[1]
+    }
 
     const res = await getSettlementList(props.settlementType, params)
     tableData.value = res.results || []
     total.value = res.count || 0
 
-    // 累计金额（当前页）
-    totalAmount.value = tableData.value.reduce((sum, item) => sum + Number(item.amount || 0), 0)
-
+    // 合计由后端按筛选后的全部记录汇总；没有 summary 的旧响应才退回当前页相加
+    totalAmount.value =
+      res.summary?.total_amount ??
+      tableData.value.reduce((sum, item) => sum + Number(item.amount || 0), 0)
   } finally {
     loading.value = false
   }
@@ -692,14 +697,22 @@ const handleImport = () => {
 }
 
 // 导出
-const handleExport = () => {
-  const dataType = `${props.settlementType}-settlements`
+const settleFilterParams = () => {
   const params = {
     fee_type: filterForm.fee_type,
     is_paid: filterForm.is_paid,
     search: filterForm.project_name,
   }
-  exportData(dataType, params)
+  if (filterForm.period_range?.length === 2) {
+    params.period_start = filterForm.period_range[0]
+    params.period_end = filterForm.period_range[1]
+  }
+  return params
+}
+
+const handleExport = () => {
+  const dataType = `${props.settlementType}-settlements`
+  exportData(dataType, settleFilterParams())
   ElMessage.success('导出中，请稍候...')
 }
 
@@ -708,13 +721,12 @@ const exportLoading = ref(false)
 const handleExportExcel = async () => {
   exportLoading.value = true
   try {
-    const params = {
-      fee_type: filterForm.fee_type,
-      is_paid: filterForm.is_paid,
-      search: filterForm.project_name,
-    }
     const typeLabel = props.settlementType === 'car' ? '汽车' : '单车'
-    await exportQueryExcel(`${props.settlementType}-settlements`, params, `${typeLabel}结算导出`)
+    await exportQueryExcel(
+      `${props.settlementType}-settlements`,
+      settleFilterParams(),
+      `${typeLabel}结算导出`
+    )
     ElMessage.success('导出成功')
   } catch (e) {
     ElMessage.error('导出失败')

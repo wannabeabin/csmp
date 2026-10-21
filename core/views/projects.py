@@ -50,18 +50,72 @@ class BaseProjectViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelV
     ]
     EXPORT_FILENAME = '项目导出'
 
-    def perform_destroy(self, instance):
-        """被合同/结算/投入引用时拒绝删除，避免业务数据悬空"""
-        from django.db.models.deletion import ProtectedError
+    def destroy(self, request, *args, **kwargs):
+        """删除前检查业务引用
+
+        db_constraint=False 的外键不会在数据库层拦住删除，必须显式检查。
+        检查放在 destroy 而不是 perform_destroy：后者在审计 mixin 之后执行，
+        会先写一条「已删除」日志再失败，日志就与实际状态不符了。
+        """
+        instance = self.get_object()
+        self._assert_no_references(instance)
+        return super().destroy(request, *args, **kwargs)
+
+    def _assert_no_references(self, instance):
         from rest_framework.exceptions import ValidationError
+
+        from ..models import (
+            BikeContract,
+            BikeProject,
+            BikeProjectInvestment,
+            BikeSettlement,
+            CarContract,
+            CarProjectInvestment,
+            CarSettlement,
+        )
+
+        if not instance.project_id:
+            return
+        if isinstance(instance, BikeProject):
+            refs = (BikeContract, BikeSettlement, BikeProjectInvestment)
+        else:
+            refs = (CarContract, CarSettlement, CarProjectInvestment)
+
+        counts = [m.objects.filter(project_id=instance.project_id).count() for m in refs]
+        if any(counts):
+            raise ValidationError({
+                'error': (
+                    f'该项目已被 {counts[0]} 条合同、{counts[1]} 条结算、'
+                    f'{counts[2]} 条投入记录引用，不能删除'
+                )
+            })
+
+    def perform_destroy(self, instance):
+        """先删数据再写日志
+
+        顺序与默认 mixin 相反：一旦删除被外键保护拦下（并发写入的兜底路径），
+        日志里不会留下一条「已删除」的假记录。
+        """
+        record_id = instance.id
+        desc = self._get_desc(instance)
+        snapshot = self._snapshot(instance)
         try:
-            super().perform_destroy(instance)
-        except ProtectedError:
-            raise ValidationError({'error': '该项目已被合同、结算或投入记录引用，不能删除'})
+            instance.delete()
+        except Exception as exc:
+            from rest_framework.exceptions import ValidationError
+            from django.db.models.deletion import ProtectedError
+            if isinstance(exc, ProtectedError):
+                raise ValidationError({'error': '该项目已被合同、结算或投入记录引用，不能删除'})
+            raise
+        self._log_delete(record_id, desc, snapshot)
 
     @action(detail=False, methods=['get'], url_path='options')
-    def options(self, request):
-        """轻量下拉选项：只返回 id、名称与地区，供合同/结算/投入表单选择"""
+    def project_options(self, request):
+        """轻量下拉选项：只返回 id、名称与地区，供合同/结算/投入表单选择
+
+        方法名不能叫 options —— 那会覆盖 DRF 的 APIView.options，
+        使 HTTP OPTIONS 请求返回项目列表而不是接口元数据。
+        """
         queryset = self.get_queryset().filter(is_active=True).values(
             'project_id', 'project_name', 'province', 'city', 'district', 'address', 'status',
         )

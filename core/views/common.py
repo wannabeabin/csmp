@@ -88,12 +88,53 @@ class ScopedQuerysetMixin:
         return scope_queryset(queryset, self.request.user, module, action)
 
 
+class AmountSummaryMixin:
+    """列表接口附带「筛选后全量」金额合计
+
+    前端拿当前页数据相加，会把某一页的合计当成总额（翻页数字就变），
+    所以合计必须由后端对筛选后的整个查询集聚合。
+    """
+
+    SUMMARY_AMOUNT_FIELD = 'amount'
+    # 有「是否已付」布尔字段时，额外给出已付/未付小计
+    SUMMARY_PAID_FIELD = None
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            response = self.get_paginated_response(serializer.data)
+        else:
+            serializer = self.get_serializer(queryset, many=True)
+            response = Response(serializer.data)
+
+        field = self.SUMMARY_AMOUNT_FIELD
+        aggregate_kwargs = {'total_amount': Sum(field)}
+        if self.SUMMARY_PAID_FIELD:
+            aggregate_kwargs['paid_amount'] = Sum(field, filter=Q(**{self.SUMMARY_PAID_FIELD: True}))
+            aggregate_kwargs['unpaid_amount'] = Sum(field, filter=Q(**{self.SUMMARY_PAID_FIELD: False}))
+
+        aggregate = queryset.aggregate(**aggregate_kwargs)
+        summary = {'count': queryset.count()}
+        summary.update({key: float(value or 0) for key, value in aggregate.items()})
+
+        # 分页响应是 dict；未分页时是 list，此时不附加摘要，前端自行回退
+        if isinstance(response.data, dict):
+            response.data['summary'] = summary
+        return response
+
+
 class ExcelExportMixin:
     """把当前查询结果导出为 Excel
 
     依赖子类的 EXPORT_COLUMNS（字段名, 表头）与 EXPORT_FILENAME。
     只读视图也可复用，避免每个类各写一份导出实现。
     """
+
+    # 需要以数值写入 Excel 的列：金额、数量这类列若写成文本，
+    # 用户拿到表后无法直接求和，等于把汇总又推回给人工。
+    EXPORT_NUMERIC_FIELDS = ()
 
     @action(detail=False, methods=['get'], url_path='export-excel')
     def export_excel(self, request):
@@ -132,7 +173,14 @@ class ExcelExportMixin:
                     val = ''
                 elif isinstance(val, bool):
                     val = '是' if val else '否'
-                row.append(str(val))
+                elif field_name in self.EXPORT_NUMERIC_FIELDS and str(val).strip():
+                    try:
+                        val = float(val)
+                    except (TypeError, ValueError):
+                        val = str(val)
+                else:
+                    val = str(val)
+                row.append(val)
             ws.append(row)
 
         # 表头样式
@@ -419,6 +467,7 @@ class FileUploadDownloadMixin:
 
 __all__ = [
     'ALLOWED_UPLOAD_EXTENSIONS',
+    'AmountSummaryMixin',
     'BikeContract',
     'BikeContractSerializer',
     'BikeProject',

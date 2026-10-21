@@ -45,9 +45,14 @@ def _apply_roles(profile, role_ids, operator):
 
     queryset = Role.objects.filter(id__in=ids)
     if not operator.is_superuser:
-        # 角色数量很少，在内存里过滤比依赖 JSON has_key 更稳妥
+        # 角色数量很少，在内存里过滤比依赖 JSON has_key 更稳妥。
+        # 这里必须拦住任何 users.* 键，而不只是 users.view：
+        # 只带 users.update 的角色同样能改别人的密码，等于提权。
         queryset = Role.objects.filter(
-            id__in=[r.id for r in queryset if 'users.view' not in (r.permissions or {})]
+            id__in=[
+                r.id for r in queryset
+                if not any(key.startswith('users.') for key in (r.permissions or {}))
+            ]
         )
 
     profile.roles.set(queryset)
@@ -131,7 +136,7 @@ def _filter_grantable(operator, perms):
         parameters=[OpenApiParameter('pk', str, OpenApiParameter.PATH)],
         responses=OpenApiTypes.OBJECT,
     ),
-    options=extend_schema(operation_id='users_options', responses=OpenApiTypes.OBJECT),
+    user_options=extend_schema(operation_id='users_options', responses=OpenApiTypes.OBJECT),
 )
 class UserViewSet(viewsets.ViewSet):
     """用户管理"""
@@ -155,11 +160,12 @@ class UserViewSet(viewsets.ViewSet):
 
     @action(detail=False, methods=['get'], url_path='options',
             permission_classes=[IsAuthenticated])
-    def options(self, request):
+    def user_options(self, request):
         """轻量用户下拉：只要 id 与显示名，供项目负责人选择
 
         项目表单的负责人字段需要读用户列表，但业务员没有用户管理权限，
         因此单独开一个只读接口，不暴露账号状态与权限信息。
+        方法名不能叫 options，否则会覆盖 DRF 的 APIView.options。
         """
         users = (
             User.objects.filter(is_active=True)

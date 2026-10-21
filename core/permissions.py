@@ -39,6 +39,8 @@ VIEWSET_ACTION_MAP = {
     'partial_update': 'update',
     'destroy': 'delete',
     'options': 'view',
+    'project_options': 'view',
+    'user_options': 'view',
     'active': 'view',
     'by_code': 'view',
     'by_contract_code': 'view',

@@ -28,6 +28,8 @@ class ContractExpiryWarningView(APIView):
             days = int(request.query_params.get('days', settings.CONTRACT_EXPIRE_WARNING_DAYS))
         except (ValueError, TypeError):
             days = settings.CONTRACT_EXPIRE_WARNING_DAYS
+        # 负数会让区间倒挂（返回空列表），过大则退化成全表扫描
+        days = max(0, min(days, 3650))
         today = timezone.now().date()
         end_date = today + timedelta(days=days)
 

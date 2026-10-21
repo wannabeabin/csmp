@@ -6,6 +6,7 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -75,7 +76,13 @@ class LoginView(APIView):
             )
 
         # 生成/获取 Token
-        token, _ = Token.objects.get_or_create(user=user)
+        token, created = Token.objects.get_or_create(user=user)
+        if not created:
+            # 重新登录即续期。Token.created 是 auto_now_add，get_or_create
+            # 不会刷新它；不更新的话有效期始终从第一次登录算起，
+            # 天天使用的账号也会在第 30 天被强制踢下线。
+            Token.objects.filter(pk=token.pk).update(created=timezone.now())
+            token.refresh_from_db(fields=['created'])
 
         # 确保有 profile
         profile, _ = UserProfile.objects.get_or_create(user=user)
