@@ -1001,6 +1001,8 @@ class OperationLog(models.Model):
         ('project_documents_main', '项目文件'),
         ('miscellaneous_records', '杂项备查'),
         ('business_partners', '往来单位'),
+        ('user_profiles', '用户账号'),
+        ('roles', '角色权限'),
     ]
 
     user = models.ForeignKey(

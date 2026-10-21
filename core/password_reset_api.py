@@ -17,7 +17,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.authtoken.models import Token
 from rest_framework.throttling import ScopedRateThrottle
 
-from .models import PasswordResetRequest, UserProfile
+from .models import PasswordResetRequest
 
 
 def _is_admin(user):

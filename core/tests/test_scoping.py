@@ -2,7 +2,6 @@
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
-from core import rbac
 from core.models import (
     CarProject,
     CarContract,
@@ -250,3 +249,50 @@ class ImportScopeTests(ScopeBaseTests):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.data['success_count'], 0)
         self.assertGreaterEqual(r.data['error_count'], 1)
+
+
+class WarningScopeTests(ScopeBaseTests):
+    """到期预警必须与合同列表同源：先看业务线权限，再按范围过滤"""
+
+    def setUp(self):
+        super().setUp()
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from core.models import BikeProject, BikeContract
+
+        soon = timezone.now().date() + timedelta(days=10)
+        self.c_a.end_date = soon
+        self.c_a.status = '运营中'
+        self.c_a.save()
+        self.c_b.end_date = soon
+        self.c_b.status = '运营中'
+        self.c_b.save()
+
+        self.bike_project = BikeProject.objects.create(
+            project_id='SW1', project_name='单车项目', owner=self.owner_b,
+        )
+        self.bike_contract = BikeContract.objects.create(
+            project_id='SW1', contract_code='HT-BIKE', end_date=soon, status='运营中',
+        )
+
+    def test_warning_only_returns_own_and_permitted_business_line(self):
+        self._assign(self.owner_a, self.own_role)
+        r = self._as(self.owner_a).get('/api/warning/contract-expiry/')
+        self.assertEqual(r.status_code, 200)
+
+        codes = [item['contract_code'] for item in r.data['list']]
+        self.assertIn('HT-A', codes)
+        self.assertNotIn('HT-B', codes)
+        # own_role 没有单车权限，单车合同不应出现
+        self.assertNotIn('HT-BIKE', codes)
+        self.assertEqual(r.data['bike_count'], 0)
+
+    def test_warning_returns_all_for_all_scope(self):
+        self._assign(self.owner_a, self.all_role)
+        r = self._as(self.owner_a).get('/api/warning/contract-expiry/')
+        codes = [item['contract_code'] for item in r.data['list']]
+        self.assertIn('HT-A', codes)
+        self.assertIn('HT-B', codes)
+        self.assertIn('HT-BIKE', codes)

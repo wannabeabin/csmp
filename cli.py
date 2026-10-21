@@ -639,7 +639,7 @@ def cmd_status():
             size = latest.stat().st_size
             print(f'  最新:    {latest.name} ({size:,} bytes)')
     else:
-        print(f'  备份数:  0 份')
+        print('  备份数:  0 份')
 
     print('=' * 44)
     print()
@@ -957,7 +957,7 @@ def show_menu():
         if running:
             print(f'  当前状态: \033[32m运行中\033[0m (PID: {pid})')
         else:
-            print(f'  当前状态: \033[31m已停止\033[0m')
+            print('  当前状态: \033[31m已停止\033[0m')
 
         print('-' * 44)
 

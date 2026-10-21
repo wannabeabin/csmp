@@ -2,11 +2,10 @@
 认证相关 API：登录、登出、获取当前用户信息
 """
 from drf_spectacular.utils import extend_schema, OpenApiTypes
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import IntegrityError
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response

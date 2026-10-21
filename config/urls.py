@@ -20,8 +20,6 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.views.static import serve
 from django.http import HttpResponse
-from pathlib import Path
-import os
 
 
 # 前端首页缓存：每次请求都读盘没有必要，按文件修改时间失效

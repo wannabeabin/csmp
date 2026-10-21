@@ -3,7 +3,7 @@ from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
 from core import rbac
-from core.models import CarProject, CarContract, Role, UserProfile
+from core.models import CarProject, CarContract, Role, UserProfile, OperationLog
 
 
 class RbacBaseTests(APITestCase):
@@ -256,3 +256,84 @@ class UserRoleAssignmentTests(RbacBaseTests):
 
         user.refresh_from_db()
         self.assertEqual([role.code for role in user.profile.roles.all()], ['operator'])
+
+
+class UserAuditTests(RbacBaseTests):
+    """用户与角色的变更必须留痕，否则权限被改都查不到"""
+
+    def test_create_user_writes_audit(self):
+        client = self._client(self.admin)
+        r = client.post(
+            '/api/users/',
+            {
+                'username': 'audit_user', 'password': 'Passw0rd!x',
+                'real_name': '审计对象', 'role_ids': [self.role_finance.id],
+            },
+            format='json',
+        )
+        self.assertEqual(r.status_code, 201)
+
+        log = OperationLog.objects.filter(
+            table_name='user_profiles', action='create',
+            record_desc__contains='audit_user',
+        ).first()
+        self.assertIsNotNone(log)
+        self.assertIn('finance', log.changes)
+
+    def test_update_user_roles_writes_audit(self):
+        user = self._make_user('audit_target', [self.role_viewer])
+        client = self._client(self.admin)
+        client.put(
+            f'/api/users/{user.id}/',
+            {'role_ids': [self.role_operator.id]},
+            format='json',
+        )
+
+        log = OperationLog.objects.filter(
+            table_name='user_profiles', action='update', record_id=user.id,
+        ).first()
+        self.assertIsNotNone(log)
+        self.assertIn('operator', log.changes)
+
+    def test_delete_user_writes_audit(self):
+        user = self._make_user('audit_deleted', [self.role_viewer])
+        client = self._client(self.admin)
+        client.delete(f'/api/users/{user.id}/')
+
+        log = OperationLog.objects.filter(
+            table_name='user_profiles', action='delete',
+            record_desc__contains='audit_deleted',
+        ).first()
+        self.assertIsNotNone(log)
+
+    def test_role_changes_write_audit(self):
+        client = self._client(self.admin)
+        created = client.post(
+            '/api/roles/',
+            {
+                'code': 'audit_role', 'name': '审计角色',
+                'permissions': {'car_contracts.view': 'all'},
+            },
+            format='json',
+        )
+        self.assertEqual(created.status_code, 201)
+        role_id = created.data['id']
+
+        client.patch(
+            f'/api/roles/{role_id}/',
+            {'permissions': {'car_contracts.view': 'own'}},
+            format='json',
+        )
+
+        actions = list(
+            OperationLog.objects.filter(table_name='roles', record_id=role_id)
+            .order_by('created_at').values_list('action', flat=True)
+        )
+        self.assertEqual(actions, ['create', 'update'])
+
+        client.delete(f'/api/roles/{role_id}/')
+        self.assertTrue(
+            OperationLog.objects.filter(
+                table_name='roles', record_id=role_id, action='delete',
+            ).exists()
+        )

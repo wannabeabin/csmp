@@ -61,7 +61,6 @@ export const updateUserInfo = (data) => request.put('/auth/userinfo/', data)
 // 用户管理
 // ============================================================
 export const getUserList = (params) => request.get('/users/', { params })
-export const getUserDetail = (id) => request.get(`/users/${id}/`)
 export const createUser = (data) => request.post('/users/', data)
 export const updateUser = (id, data) => request.put(`/users/${id}/`, data)
 export const deleteUser = (id) => request.delete(`/users/${id}/`)
@@ -89,7 +88,6 @@ export const getProjectOptions = (type, params) =>
 // 合同管理
 // ============================================================
 export const getContractList = (type, params) => request.get(`/${type}-contracts/`, { params })
-export const getContractDetail = (type, id) => request.get(`/${type}-contracts/${id}/`)
 export const createContract = (type, data) => request.post(`/${type}-contracts/`, data)
 export const updateContract = (type, id, data) => request.put(`/${type}-contracts/${id}/`, data)
 export const deleteContract = (type, id) => request.delete(`/${type}-contracts/${id}/`)
@@ -110,7 +108,6 @@ export const downloadContractFile = (type, id) =>
 // 结算管理
 // ============================================================
 export const getSettlementList = (type, params) => request.get(`/${type}-settlements/`, { params })
-export const getSettlementDetail = (type, id) => request.get(`/${type}-settlements/${id}/`)
 export const createSettlement = (type, data) => request.post(`/${type}-settlements/`, data)
 export const updateSettlement = (type, id, data) => request.put(`/${type}-settlements/${id}/`, data)
 export const deleteSettlement = (type, id) => request.delete(`/${type}-settlements/${id}/`)
@@ -119,7 +116,6 @@ export const deleteSettlement = (type, id) => request.delete(`/${type}-settlemen
 // 项目投入
 // ============================================================
 export const getInvestmentList = (type, params) => request.get(`/${type}-investments/`, { params })
-export const getInvestmentDetail = (type, id) => request.get(`/${type}-investments/${id}/`)
 export const createInvestment = (type, data) => request.post(`/${type}-investments/`, data)
 export const updateInvestment = (type, id, data) => request.put(`/${type}-investments/${id}/`, data)
 export const deleteInvestment = (type, id) => request.delete(`/${type}-investments/${id}/`)
@@ -128,7 +124,6 @@ export const deleteInvestment = (type, id) => request.delete(`/${type}-investmen
 // 项目文件
 // ============================================================
 export const getDocumentList = (params) => request.get('/project-documents/', { params })
-export const getDocumentDetail = (id) => request.get(`/project-documents/${id}/`)
 export const createDocument = (data) => request.post('/project-documents/', data)
 export const updateDocument = (id, data) => request.put(`/project-documents/${id}/`, data)
 export const deleteDocument = (id) => request.delete(`/project-documents/${id}/`)
@@ -150,7 +145,6 @@ export const removeDocumentFile = (id) => request.post(`/project-documents/${id}
 // 杂项备查
 // ============================================================
 export const getMiscList = (params) => request.get('/misc-records/', { params })
-export const getMiscDetail = (id) => request.get(`/misc-records/${id}/`)
 export const createMisc = (data) => request.post('/misc-records/', data)
 export const updateMisc = (id, data) => request.put(`/misc-records/${id}/`, data)
 export const deleteMisc = (id) => request.delete(`/misc-records/${id}/`)
@@ -173,7 +167,6 @@ export const removeMiscFile = (id) => request.post(`/misc-records/${id}/remove-f
 // 往来单位
 // ============================================================
 export const getBusinessPartnerList = (params) => request.get('/business-partners/', { params })
-export const getBusinessPartnerDetail = (id) => request.get(`/business-partners/${id}/`)
 export const createBusinessPartner = (data) => request.post('/business-partners/', data)
 export const updateBusinessPartner = (id, data) => request.put(`/business-partners/${id}/`, data)
 export const deleteBusinessPartner = (id) => request.delete(`/business-partners/${id}/`)
@@ -196,7 +189,6 @@ export const getExpiryWarning = (days) =>
 export const getSettlementFeeTypes = () => request.get('/meta/settlement-fee-types/')
 
 // 权限位元数据（旧版布尔开关，保留兼容）
-export const getPermissionMeta = () => request.get('/meta/permissions/')
 
 // 权限矩阵元数据（角色编辑器：模块 × 动作 × 范围）
 export const getPermissionMatrixMeta = () => request.get('/meta/permission-matrix/')
@@ -294,6 +286,3 @@ export const handlePasswordReset = (id, data) =>
 // 操作日志
 // ============================================================
 export const getLogList = (params) => request.get('/operation-logs/', { params })
-export const getLogDetail = (id) => request.get(`/operation-logs/${id}/`)
-export const getLogsByTable = (tableName, recordId) =>
-  request.get('/operation-logs/by-table/', { params: { table_name: tableName, record_id: recordId } })

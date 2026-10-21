@@ -14,7 +14,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.authtoken.models import Token
 
-from .models import UserProfile, Role
+from .models import UserProfile, Role, OperationLog
 from .permissions import HasActionPermission
 from . import rbac
 
@@ -267,6 +267,12 @@ class UserViewSet(viewsets.ViewSet):
             _apply_roles(profile, _default_role_ids(), request.user)
         profile.save()
 
+        OperationLog.log(
+            request, 'create', 'user_profiles', user.id,
+            f'{user.username}（{real_name or "未填姓名"}）',
+            {'roles': [role.code for role in profile.roles.all()]},
+        )
+
         return Response({
             'message': '创建成功',
             'id': user.id,
@@ -366,6 +372,20 @@ class UserViewSet(viewsets.ViewSet):
         if password_changed or deactivated:
             Token.objects.filter(user=user).delete()
 
+        # 审计：只记录关键变更，避免把普通资料修改也写成噪音
+        changes = {}
+        if password_changed:
+            changes['password'] = '已重置'
+        if 'is_active' in request.data:
+            changes['is_active'] = {'new': user.is_active}
+        if role_ids is not None:
+            changes['roles'] = {'new': [role.code for role in profile.roles.all()]}
+        if changes:
+            OperationLog.log(
+                request, 'update', 'user_profiles', user.id,
+                f'{user.username}（{profile.real_name or "未填姓名"}）', changes,
+            )
+
         return Response({'message': '更新成功'})
     def destroy(self, request, pk=None):
         """删除用户"""
@@ -380,6 +400,12 @@ class UserViewSet(viewsets.ViewSet):
 
         if user.is_superuser and not request.user.is_superuser:
             return Response({'error': '没有权限删除超级管理员'}, status=status.HTTP_403_FORBIDDEN)
+
+        # 先写审计再删除：删除后 username 字段仍冗余保留在日志里
+        OperationLog.log(
+            request, 'delete', 'user_profiles', user.id,
+            f'{user.username}（{getattr(user.profile, "real_name", "") or "未填姓名"}）',
+        )
 
         user.delete()
         return Response({'message': '删除成功'})

@@ -9,7 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from . import rbac
-from .models import Role
+from .models import Role, OperationLog
 from .permissions import HasActionPermission
 
 
@@ -68,6 +68,29 @@ class RoleViewSet(viewsets.ModelViewSet):
 
     queryset = Role.objects.all()
     serializer_class = RoleSerializer
+
+    def perform_create(self, serializer):
+        role = serializer.save()
+        OperationLog.log(
+            self.request, 'create', 'roles', role.id, role.name,
+            {'permissions': role.permissions},
+        )
+
+    def perform_update(self, serializer):
+        before = dict(serializer.instance.permissions or {})
+        role = serializer.save()
+        OperationLog.log(
+            self.request, 'update', 'roles', role.id, role.name,
+            {'permissions': {'old': before, 'new': role.permissions}},
+        )
+
+    def perform_destroy(self, instance):
+        # 先记日志再删除，角色名冗余保留在日志里
+        OperationLog.log(
+            self.request, 'delete', 'roles', instance.id, instance.name,
+            {'permissions': instance.permissions},
+        )
+        super().perform_destroy(instance)
 
     def _guard_escalation(self, permissions):
         """非超管不得创建或修改出带「用户管理」权限的角色"""

@@ -5,7 +5,7 @@
 from drf_spectacular.utils import extend_schema, OpenApiTypes
 import os
 from decimal import Decimal
-from datetime import date, datetime
+
 from django.http import HttpResponse
 from django.utils import timezone
 from django.conf import settings
@@ -245,6 +245,13 @@ class SettlementSheetView(APIView):
         template_id = request.query_params.get('template_id', '').strip()
         if not template_id:
             return Response({'error': '请选择模板'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # 提前校验模板存在，避免与「没有结算记录」混成同一个 404
+        if not get_template_path(template_id, META_PATH):
+            return Response(
+                {'error': f'模板「{template_id}」不存在，请刷新模板列表'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         vehicle_type = 'car' if data_type == 'car-settlements' else 'bike'
         period_start = request.query_params.get('period_start') or None

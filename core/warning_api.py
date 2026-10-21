@@ -5,12 +5,13 @@ from drf_spectacular.utils import extend_schema, OpenApiTypes
 from datetime import timedelta
 from django.utils import timezone
 from django.conf import settings
-from django.db.models import Q
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
+from . import rbac
 from .models import CarContract, BikeContract
+from .scoping import scope_queryset
 
 
 class ContractExpiryWarningView(APIView):
@@ -30,14 +31,22 @@ class ContractExpiryWarningView(APIView):
         today = timezone.now().date()
         end_date = today + timedelta(days=days)
 
-        # 汽车合同 — 只看运营中的合同
-        car_qs = CarContract.objects.select_related('project').filter(
-            end_date__gte=today,
-            end_date__lte=end_date,
-            status='运营中',
-        ).order_by('end_date')
-
+        # 汽车合同：先看业务线权限，再按数据范围过滤
+        # 预警列表含小区名、合同编号、乙方，口径必须与合同列表一致，
+        # 否则会成为绕过权限的旁路。
         car_list = []
+        if rbac.has_action(request.user, 'car_contracts', 'view'):
+            car_qs = scope_queryset(
+                CarContract.objects.select_related('project').filter(
+                    end_date__gte=today,
+                    end_date__lte=end_date,
+                    status='运营中',
+                ).order_by('end_date'),
+                request.user, 'car_contracts', 'view',
+            )
+        else:
+            car_qs = []
+
         for c in car_qs:
             days_left = (c.end_date - today).days
             car_list.append({
@@ -54,14 +63,20 @@ class ContractExpiryWarningView(APIView):
                 'party_b': c.party_b,
             })
 
-        # 单车合同
-        bike_qs = BikeContract.objects.select_related('project').filter(
-            end_date__gte=today,
-            end_date__lte=end_date,
-            status='运营中',
-        ).order_by('end_date')
-
+        # 单车合同：同汽车，无权限则不查询
         bike_list = []
+        if rbac.has_action(request.user, 'bike_contracts', 'view'):
+            bike_qs = scope_queryset(
+                BikeContract.objects.select_related('project').filter(
+                    end_date__gte=today,
+                    end_date__lte=end_date,
+                    status='运营中',
+                ).order_by('end_date'),
+                request.user, 'bike_contracts', 'view',
+            )
+        else:
+            bike_qs = []
+
         for c in bike_qs:
             days_left = (c.end_date - today).days
             bike_list.append({

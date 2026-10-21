@@ -19,7 +19,6 @@ from datetime import date, datetime
 from io import BytesIO
 
 import openpyxl
-from openpyxl.utils import get_column_letter
 
 
 # 占位符正则
@@ -106,15 +105,11 @@ def fill_template(template_path, context, row_data, sheet_name=None):
 
     # ---- 第一步：找到数据行（包含 {{row:xxx}} 的行）----
     data_row_idx = None
-    row_fields = []
 
     for row in ws.iter_rows(min_row=1, max_row=ws.max_row):
         for cell in row:
-            fields = _extract_row_fields(cell.value)
-            if fields:
-                if data_row_idx is None:
-                    data_row_idx = cell.row
-                    row_fields = fields
+            if _extract_row_fields(cell.value):
+                data_row_idx = cell.row
                 break
         if data_row_idx is not None:
             break
