@@ -1,6 +1,7 @@
 """视图层公共组件：数据范围 mixin、操作日志、Excel 导出、文件上传下载"""
 
 from drf_spectacular.utils import extend_schema, OpenApiTypes
+from datetime import datetime
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Sum, Count, Q
@@ -17,6 +18,7 @@ from django.conf import settings
 from urllib.parse import quote
 import json
 import os
+import posixpath
 import uuid
 
 from ..models import (
@@ -173,6 +175,9 @@ class ExcelExportMixin:
                     val = ''
                 elif isinstance(val, bool):
                     val = '是' if val else '否'
+                elif isinstance(val, datetime):
+                    # openpyxl 不接受带时区的 datetime，转本地时区后去掉 tzinfo
+                    val = timezone.localtime(val).replace(tzinfo=None) if timezone.is_aware(val) else val
                 elif field_name in self.EXPORT_NUMERIC_FIELDS and str(val).strip():
                     try:
                         val = float(val)
@@ -343,26 +348,28 @@ class FileUploadDownloadMixin:
         stored_name = f'{uuid.uuid4().hex}{ext}'
 
         # 目录: project_docs/ 或 misc/
+        # 路径一律用 POSIX 分隔符存库：Windows 开发时 os.path.join 会产生
+        # 反斜杠，部署到 Linux 后同一个路径就找不到文件了。
         rel_dir = self.FILE_SUB_DIR
         abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
         os.makedirs(abs_dir, exist_ok=True)
 
-        rel_path = os.path.join(rel_dir, stored_name)
+        rel_path = posixpath.join(rel_dir, stored_name)
         abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
 
-        # 替换文件时删除旧文件
+        # 先写新文件，成功后再删旧文件：反过来一旦写入失败，
+        # 旧文件已经没了，记录却还指着旧路径，等于把附件弄丢。
+        with open(abs_path, 'wb') as f:
+            for chunk in file.chunks():
+                f.write(chunk)
+
         if obj.file_path:
             old_abs = os.path.join(settings.MEDIA_ROOT, obj.file_path)
-            if os.path.exists(old_abs):
+            if os.path.exists(old_abs) and os.path.abspath(old_abs) != os.path.abspath(abs_path):
                 try:
                     os.remove(old_abs)
                 except OSError:
                     pass
-
-        # 保存新文件
-        with open(abs_path, 'wb') as f:
-            for chunk in file.chunks():
-                f.write(chunk)
 
         # 更新记录
         obj.file_name = file.name

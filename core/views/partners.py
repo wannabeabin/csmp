@@ -66,16 +66,25 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
     def active(self, request):
         """获取启用的往来单位列表（下拉用）
 
-        刻意只返回 id / 名称 / 简称 / 账户标签：银行账号属于敏感信息，
-        完整列表请走 /business-partners/（需要 partners.view 权限）。
+        结算表单选中收款方后要带出开户行与账号，所以有 partners.view
+        的用户返回完整信息；没有该权限的用户只给 id 与名称，
+        避免「能录结算」顺带获得全部公司的银行账号。
         """
+        from ..rbac import has_action
+
+        show_bank = has_action(request.user, 'partners', 'view')
         partners = self.get_queryset().filter(is_active=True).order_by('name')
-        return Response([
-            {
-                'id': p.id,
-                'name': p.name,
-                'short_name': p.short_name,
-                'account_label': p.account_label,
+
+        data = []
+        for partner in partners:
+            item = {
+                'id': partner.id,
+                'name': partner.name,
+                'short_name': partner.short_name,
+                'account_label': partner.account_label,
             }
-            for p in partners
-        ])
+            if show_bank:
+                item['bank_name'] = partner.bank_name
+                item['bank_account'] = partner.bank_account
+            data.append(item)
+        return Response(data)

@@ -242,7 +242,15 @@ def _parse_value(value, field_name):
             return None
         if hasattr(value, 'date'):
             return value.date()
-        return str(value).strip()[:10]
+        # 兼容 2026/7/1、2026.7.1、带时分秒等常见写法；
+        # 交给 DRF 只认 ISO 格式，用户从 WPS 复制出来的日期会整行失败
+        text = str(value).strip().replace('/', '-').replace('.', '-')
+        for fmt in ('%Y-%m-%d', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M'):
+            try:
+                return datetime.strptime(text, fmt).date()
+            except ValueError:
+                continue
+        raise ValueError(f'日期格式不正确：{value}')
 
     # 数字字段：空值按 0 处理（列是 NOT NULL），但填了非法内容必须报错。
     # 早前一律静默返回 0，用户填「1200元」会变成 0 且毫无提示，金额就这么丢了。
@@ -534,9 +542,12 @@ class ImportView(APIView):
                 # 统一走序列化器：枚举值、类型、必填、项目存在性全部由此保证。
                 # 早前直接 create(**data) 会绕过 choices，把「进行中」这类
                 # 已废弃状态重新写进库里，后续筛选与统计都会错乱。
-                # context 必须传 request：范围校验依赖当前用户。
+                # context 必须传 request：范围校验依赖当前用户；
+                # scope_action 显式传 import，否则会按「新增」范围判断，
+                # 只有导入权限、没有新增权限的用户会被整批拒绝。
                 serializer = serializer_class(
-                    instance=instance, data=data, context={'request': request},
+                    instance=instance, data=data,
+                    context={'request': request, 'scope_action': 'import'},
                 )
                 if not serializer.is_valid():
                     errors.append(

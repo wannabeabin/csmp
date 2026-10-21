@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from .models import (
+    BaseContract,
     CarProject,
     BikeProject,
     CarContract,
@@ -17,7 +18,14 @@ from .models import (
 
 
 def _scope_action(serializer):
-    """序列化器当前所处的动作，用于取对应范围"""
+    """序列化器当前所处的动作，用于取对应范围
+
+    导入路径没有 ViewSet，无法从 ``view.action`` 推断动作；
+    调用方通过 ``context['scope_action']`` 显式指定，否则默认按新增处理。
+    """
+    explicit = serializer.context.get('scope_action')
+    if explicit:
+        return explicit
     view = serializer.context.get('view')
     action = getattr(view, 'action', None)
     if action in ('update', 'partial_update', 'batch_update', 'upload_file', 'remove_file'):
@@ -82,8 +90,11 @@ class BaseProjectSerializer(serializers.ModelSerializer):
 
     def to_internal_value(self, data):
         data = data.copy()
+        # 空串与「未设置」都落成 NULL：库里不该同时存在两种「未设置」表示，
+        # 否则按标识/合作模式筛选与统计会漏数据
         for field in self.UNSET_FIELDS:
-            if isinstance(data.get(field), str) and data[field].strip() == self.UNSET_LABEL:
+            value = data.get(field)
+            if isinstance(value, str) and value.strip() in ('', self.UNSET_LABEL):
                 data[field] = None
         return super().to_internal_value(data)
 
@@ -200,8 +211,14 @@ class ContractBatchCreateSerializer(serializers.Serializer):
 
     contract_code = serializers.CharField(max_length=50)
     contract_name = serializers.CharField(max_length=200, required=False, allow_null=True)
-    contract_type = serializers.CharField(max_length=30, required=False, default='项目合同')
-    status = serializers.CharField(max_length=20, required=False, default='运营中')
+    # 必须用 ChoiceField：裸 CharField 会放行「进行中」这类已废弃状态，
+    # 批量创建就成了绕过枚举约束的后门，看板与筛选都会跟着错乱
+    contract_type = serializers.ChoiceField(
+        choices=BaseContract.CONTRACT_TYPE_CHOICES, required=False, default='项目合同',
+    )
+    status = serializers.ChoiceField(
+        choices=BaseContract.STATUS_CHOICES, required=False, default='运营中',
+    )
 
     sign_date = serializers.DateField(required=False, allow_null=True)
     start_date = serializers.DateField(required=False, allow_null=True)
@@ -212,8 +229,12 @@ class ContractBatchCreateSerializer(serializers.Serializer):
     service_standard = serializers.CharField(max_length=100, required=False, allow_null=True)
     settlement_standard = serializers.CharField(max_length=200, required=False, allow_null=True)
 
-    share_mode = serializers.CharField(max_length=30, required=False, allow_null=True)
-    share_form = serializers.CharField(max_length=20, required=False, allow_null=True)
+    share_mode = serializers.ChoiceField(
+        choices=BaseContract.SHARE_MODE_CHOICES, required=False, allow_null=True,
+    )
+    share_form = serializers.ChoiceField(
+        choices=BaseContract.SHARE_FORM_CHOICES, required=False, allow_null=True,
+    )
     share_ratio = serializers.DecimalField(
         max_digits=8, decimal_places=4, required=False, default=0
     )
@@ -221,7 +242,9 @@ class ContractBatchCreateSerializer(serializers.Serializer):
     deposit_amount = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False, default=0
     )
-    deposit_status = serializers.CharField(max_length=20, required=False, default='未支付')
+    deposit_status = serializers.ChoiceField(
+        choices=BaseContract.DEPOSIT_STATUS_CHOICES, required=False, default='未支付',
+    )
     deposit_paid_date = serializers.DateField(required=False, allow_null=True)
     deposit_return_date = serializers.DateField(required=False, allow_null=True)
 

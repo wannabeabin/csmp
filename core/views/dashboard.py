@@ -122,16 +122,18 @@ class DashboardViewSet(viewsets.ViewSet):
         )
 
         # —— 汽车合同状态分布 ——
+        # 按合同编号去重，与顶部「合同数」口径一致：
+        # 一份合同可能关联多个小区，按记录数统计会明显多于合同数
         car_status_breakdown = list(
             car(CarContract.objects).values('status')
-            .annotate(count=Count('id'))
+            .annotate(count=Count('contract_code', distinct=True))
             .order_by('-count')
         )
 
         # —— 单车合同状态分布 ——
         bike_status_breakdown = list(
             bike(BikeContract.objects).values('status')
-            .annotate(count=Count('id'))
+            .annotate(count=Count('contract_code', distinct=True))
             .order_by('-count')
         )
 

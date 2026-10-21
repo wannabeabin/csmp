@@ -60,9 +60,15 @@ class ProjectDocumentViewSet(OperationLogMixin, ScopedQuerysetMixin, FileUploadD
         """同步「文件-项目」关联：先校验再重建，按（业务线, 小区ID）去重
 
         project_name 由项目表回填，避免文件里存的小区名与项目表长期不一致。
+        项目不仅要存在，还必须在当前用户的数据范围内 —— 否则可以把文件
+        「挂」到别人的项目下，对方的文件列表里就会凭空多出这条记录。
         """
         from rest_framework.exceptions import ValidationError as DRFValidationError
 
+        from ..permissions import resolve_action
+        from ..scoping import project_in_scope
+
+        action = resolve_action(self.request, self)
         rows = []
         seen = set()
         for item in links or []:
@@ -78,6 +84,10 @@ class ProjectDocumentViewSet(OperationLogMixin, ScopedQuerysetMixin, FileUploadD
             if not project:
                 raise DRFValidationError(
                     {'error': f'项目「{project_id}」不存在，请先在项目表中创建'}
+                )
+            if not project_in_scope(self.request.user, self.PERM_MODULE, project_id, action):
+                raise DRFValidationError(
+                    {'error': f'项目「{project_id}」不在你的数据范围内'}
                 )
             seen.add(key)
             rows.append(ProjectDocumentLink(

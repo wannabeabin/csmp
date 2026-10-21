@@ -264,14 +264,20 @@ def _build_frontend():
         _err('未找到 Node.js，请先安装 Node.js 18+')
         return False
 
-    # 安装依赖（如果需要）
+    # 安装依赖 / 构建：仓库统一用 pnpm（pnpm-lock.yaml），
+    # 用 npm 会另生成 package-lock.json，并按另一套解析结果装包
+    pnpm_cmd = shutil.which('pnpm')
     node_modules = frontend_dir / 'node_modules'
     if not node_modules.exists():
         _info('安装前端依赖...')
         try:
-            result = _run_cmd(['npm', 'install'], frontend_dir)
+            if pnpm_cmd:
+                result = _run_cmd(['pnpm', 'install'], frontend_dir)
+            else:
+                _warn('未找到 pnpm，回退到 npm 安装')
+                result = _run_cmd(['npm', 'install'], frontend_dir)
         except FileNotFoundError:
-            _err('未找到 npm，请确保 Node.js 已正确安装')
+            _err('未找到包管理器，请确保 Node.js 已正确安装')
             return False
         if result.returncode != 0:
             _err('前端依赖安装失败')
@@ -279,9 +285,12 @@ def _build_frontend():
 
     # 构建
     try:
-        result = _run_cmd(['npx', 'vite', 'build'], frontend_dir)
+        if pnpm_cmd:
+            result = _run_cmd(['pnpm', 'exec', 'vite', 'build'], frontend_dir)
+        else:
+            result = _run_cmd(['npx', 'vite', 'build'], frontend_dir)
     except FileNotFoundError:
-        _err('未找到 npx，请确保 Node.js 已正确安装')
+        _err('未找到 npx/pnpm，请确保 Node.js 已正确安装')
         return False
     if result.returncode != 0:
         _err('前端构建失败')
@@ -767,6 +776,10 @@ def _restore_sqlite(source):
     """用 sqlite backup API 反向覆盖当前库，无需删除文件"""
     import sqlite3
 
+    if Path(source).resolve() == DB_FILE.resolve():
+        _err('备份文件与当前数据库是同一个文件，已取消')
+        return False
+
     try:
         src = sqlite3.connect(str(source))
         dst = sqlite3.connect(str(DB_FILE))
@@ -779,6 +792,16 @@ def _restore_sqlite(source):
     except Exception as e:
         _err(f'恢复失败: {e}')
         return False
+
+    # 恢复后清掉 WAL/SHM 残留：旧日志页可能与新库不匹配，
+    # 带着它们启动会读到已不属于当前库的事务
+    for suffix in ('-wal', '-shm'):
+        leftover = Path(str(DB_FILE) + suffix)
+        if leftover.exists():
+            try:
+                leftover.unlink()
+            except OSError:
+                _warn(f'未能清理残留文件: {leftover.name}')
     return True
 
 

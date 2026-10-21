@@ -134,10 +134,10 @@ python manage.py migrate
 python manage.py createsuperuser
 python manage.py runserver 0.0.0.0:8000
 
-# 前端
+# 前端（项目统一使用 pnpm，锁文件为 pnpm-lock.yaml）
 cd frontend
-npm install
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 ### 初始管理员

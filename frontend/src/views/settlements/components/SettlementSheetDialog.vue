@@ -2,7 +2,7 @@
     <!-- 生成结算单弹窗 -->
     <el-dialog v-model="dialogVisible" title="生成项目结算单" width="480px">
       <el-alert
-        title="选择项目和日期范围，系统将自动生成结算单 Excel（每个费用类型一个 Sheet）"
+        title="选择项目和日期范围，系统将按所选模板生成结算单 Excel"
         type="info"
         show-icon
         :closable="false"

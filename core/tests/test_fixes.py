@@ -118,14 +118,26 @@ class PartnerDropdownTests(FixBaseTests):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, [])
 
-    def test_active_never_exposes_bank_account(self):
+    def test_active_includes_bank_info_for_viewers(self):
+        """有 partners.view 的用户需要带出账号（结算表单自动填充）"""
         user = self._user('fix_partner')
         self._assign(user, self._role('fix_r5', {'partners.view': 'all'}))
         response = self._as(user).get('/api/business-partners/active/')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data), 1)
-        self.assertNotIn('bank_account', response.data[0])
-        self.assertNotIn('bank_name', response.data[0])
+        self.assertEqual(response.data[0]['bank_account'], '6222001234567890')
+
+    def test_active_hides_bank_info_without_partner_permission(self):
+        """只给结算权限、没有往来单位权限时不能拿到银行账号"""
+        user = self._user('fix_settle_only')
+        self._assign(user, self._role('fix_r5b', {
+            'car_settlements.view': 'all',
+            'partners.view': 'none',
+        }))
+        # partners.view 显式为 none 时下拉应为空
+        response = self._as(user).get('/api/business-partners/active/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])
 
     def test_list_requires_view_permission(self):
         user = self._user('fix_nopartner')
@@ -333,6 +345,272 @@ class InvestmentFilterTests(FixBaseTests):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['count'], 1)
         self.assertEqual(response.data['summary']['total_amount'], 500.0)
+
+
+class RoleMutationTests(FixBaseTests):
+    """非超管管理员不能静默摘掉他人的管理员角色"""
+
+    def _operator(self):
+        user = self._user('fix_op_admin')
+        self._assign(user, self._role('fix_r16', {
+            'users.view': 'all',
+            'users.update': 'all',
+        }))
+        return user
+
+    def test_cannot_grant_user_management_role(self):
+        operator = self._operator()
+        target = self._user('fix_target')
+        admin_role = Role.objects.get(code='admin')
+
+        response = self._as(operator).put(f'/api/users/{target.id}/', {
+            'real_name': '新名字',
+            'role_ids': [admin_role.id],
+        }, format='json')
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(target.profile.roles.exists())
+
+    def test_editing_existing_admin_keeps_role(self):
+        """编辑资料时回传现有管理员角色，不能被静默移除"""
+        operator = self._operator()
+        target = self._user('fix_target2')
+        admin_role = Role.objects.get(code='admin')
+        target.profile.roles.set([admin_role])
+        target.profile.rbac_enabled = True
+        target.profile.save()
+
+        response = self._as(operator).put(f'/api/users/{target.id}/', {
+            'real_name': '只改姓名',
+            'role_ids': [admin_role.id],
+        }, format='json')
+
+        self.assertEqual(response.status_code, 200)
+        target.profile.refresh_from_db()
+        self.assertEqual(
+            list(target.profile.roles.values_list('code', flat=True)), ['admin'],
+        )
+
+
+class ImportScopeTests(FixBaseTests):
+    """只有导入权限、没有新增权限的用户，导入不能被范围校验拦住"""
+
+    def test_import_uses_import_scope(self):
+        user = self._user('fix_imp_scope')
+        self._assign(user, self._role('fix_r17', {
+            'car_contracts.view': 'all',
+            'car_contracts.import': 'all',
+            'car_projects.view': 'all',
+        }))
+        CarProject.objects.create(project_id='IS1', project_name='导入小区')
+
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(['小区ID', '设备数量', '甲方', '乙方', '丙方', '合同编号'])
+        sheet.append(['IS1', 5, '甲方公司', '乙方公司', '', 'IMP-001', ])
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        buffer.seek(0)
+        upload = SimpleUploadedFile(
+            'c.xlsx', buffer.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+
+        response = self._as(user).post(
+            '/api/car-contracts/import/', {'file': upload}, format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['success_count'], 1, response.data.get('errors'))
+        self.assertTrue(CarContract.objects.filter(contract_code='IMP-001').exists())
+
+
+class TemplateEngineTests(FixBaseTests):
+    """结算单模板：数值与日期要写成原生类型，不能一律转字符串"""
+
+    def test_row_amount_is_numeric(self):
+        from decimal import Decimal
+
+        from core.template_engine import _fill_row_cell
+
+        self.assertEqual(
+            _fill_row_cell('{{row:amount}}', {'amount': Decimal('1234.50')}, None),
+            1234.5,
+        )
+
+    def test_single_value_amount_is_numeric(self):
+        from decimal import Decimal
+
+        from core.template_engine import _replace_placeholders
+
+        self.assertEqual(
+            _replace_placeholders('{{total_amount}}', {'total_amount': Decimal('88.80')}),
+            88.8,
+        )
+
+    def test_mixed_text_still_renders_string(self):
+        from core.template_engine import _replace_placeholders
+
+        self.assertEqual(
+            _replace_placeholders('合计：{{total}} 元', {'total': 100}),
+            '合计：100 元',
+        )
+
+
+class DocumentLinkScopeTests(FixBaseTests):
+    """文件不能挂到范围外的项目上"""
+
+    def test_cannot_link_out_of_scope_project(self):
+        mine = self._user('fix_doc_mine')
+        other = self._user('fix_doc_other')
+        CarProject.objects.create(project_id='DS1', project_name='我的', owner=mine)
+        CarProject.objects.create(project_id='DS2', project_name='别人的', owner=other)
+        self._assign(mine, self._role('fix_r18', {
+            'documents.view': 'own',
+            'documents.create': 'own',
+            'car_projects.view': 'all',
+        }))
+
+        response = self._as(mine).post('/api/project-documents/', {
+            'document_name': '越界文件',
+            'project_links_input': [{'business_line': 'car', 'project_id': 'DS2'}],
+        }, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        from core.models import ProjectDocumentMain
+        self.assertFalse(ProjectDocumentMain.objects.filter(document_name='越界文件').exists())
+
+
+class ContractEnumTests(FixBaseTests):
+    """批量接口不能绕过枚举约束"""
+
+    def setUp(self):
+        self.user = self._user('fix_enum')
+        self._assign(self.user, self._role('fix_r19', {
+            'car_contracts.view': 'all',
+            'car_contracts.create': 'all',
+            'car_contracts.update': 'all',
+            'car_projects.view': 'all',
+        }))
+        CarProject.objects.create(project_id='EN1', project_name='枚举小区')
+        CarContract.objects.create(
+            project_id='EN1', contract_code='EN-1', status='运营中',
+        )
+
+    def test_batch_update_rejects_invalid_status(self):
+        response = self._as(self.user).put('/api/car-contracts/batch-update/', {
+            'contract_code': 'EN-1',
+            'update_all': True,
+            'data': {'status': '进行中'},
+        }, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            CarContract.objects.get(contract_code='EN-1').status, '运营中',
+        )
+
+    def test_batch_create_rejects_invalid_status(self):
+        response = self._as(self.user).post('/api/car-contracts/batch-create/', {
+            'contract_code': 'EN-2',
+            'project_ids': ['EN1'],
+            'status': '已到期',
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(CarContract.objects.filter(contract_code='EN-2').exists())
+
+
+class ProjectUnsetFieldTests(FixBaseTests):
+    """标识/合作模式留空应存 NULL，而不是空字符串"""
+
+    def test_blank_tag_stored_as_null(self):
+        user = self._user('fix_unset')
+        self._assign(user, self._role('fix_r20', {
+            'car_projects.view': 'all',
+            'car_projects.create': 'all',
+        }))
+
+        response = self._as(user).post('/api/car-projects/', {
+            'project_id': 'UN1',
+            'project_name': '空标识小区',
+            'platform_tag': '',
+            'cooperation_mode': '',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        project = CarProject.objects.get(project_id='UN1')
+        self.assertIsNone(project.platform_tag)
+        self.assertIsNone(project.cooperation_mode)
+
+
+class ImportDateTests(FixBaseTests):
+    """导入日期应兼容斜杠/点号写法，非法值要报错而不是静默丢弃"""
+
+    HEADERS = [
+        '小区ID', '合同编号', '签订日期', '开始日期', '结束日期', '设备数量',
+    ]
+
+    def _upload(self, rows):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.append(self.HEADERS)
+        for row in rows:
+            sheet.append(row)
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        buffer.seek(0)
+        return SimpleUploadedFile(
+            'd.xlsx', buffer.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+
+    def _importer(self):
+        user = self._user('fix_date_imp')
+        self._assign(user, self._role('fix_r21', {
+            'car_contracts.view': 'all',
+            'car_contracts.import': 'all',
+            'car_projects.view': 'all',
+        }))
+        CarProject.objects.create(project_id='DT1', project_name='日期小区')
+        return user
+
+    def test_slash_date_is_parsed(self):
+        user = self._importer()
+        response = self._as(user).post('/api/car-contracts/import/', {
+            'file': self._upload([['DT1', 'DT-1', '2026/7/1', '2026/7/1', '2027/6/30', 5]]),
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['success_count'], 1, response.data.get('errors'))
+        contract = CarContract.objects.get(contract_code='DT-1')
+        self.assertEqual(str(contract.sign_date), '2026-07-01')
+
+    def test_invalid_date_reports_row_error(self):
+        user = self._importer()
+        response = self._as(user).post('/api/car-contracts/import/', {
+            'file': self._upload([['DT1', 'DT-2', '不是日期', '', '', 5]]),
+        }, format='multipart')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['success_count'], 0)
+        self.assertIn('日期格式不正确', response.data['errors'][0])
+
+
+class ResetPasswordCommandTests(FixBaseTests):
+    """运维重置密码后，旧令牌必须失效"""
+
+    def test_reset_invalidates_existing_token(self):
+        from django.core.management import call_command
+        from rest_framework.authtoken.models import Token
+
+        user = self._user('fix_reset')
+        Token.objects.create(user=user)
+
+        call_command('reset_admin_password', 'fix_reset', 'NewPass!2345', verbosity=0)
+
+        self.assertFalse(Token.objects.filter(user=user).exists())
+        user.refresh_from_db()
+        self.assertTrue(user.check_password('NewPass!2345'))
 
 
 class ApiMetadataTests(FixBaseTests):

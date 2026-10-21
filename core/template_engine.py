@@ -24,6 +24,20 @@ import openpyxl
 # 占位符正则
 _SINGLE_PATTERN = re.compile(r'\{\{(\w+)\}\}')
 _ROW_PATTERN = re.compile(r'\{\{row:(\w+)(?:\|(\w+):([\w.]+))?\}\}')
+# 整格只有一个占位符时，写入原始类型（数字/日期），而不是转成字符串
+_SINGLE_ONLY_PATTERN = re.compile(r'^\s*\{\{(\w+)\}\}\s*$')
+_ROW_ONLY_PATTERN = re.compile(r'^\s*\{\{row:(\w+)(?:\|(\w+):([\w.]+))?\}\}\s*$')
+
+
+def _excel_value(value):
+    """把数据转成 openpyxl 能写入的类型
+
+    Decimal 直接写会抛异常，转 float 后才是真正的数值单元格 ——
+    否则金额列是文本，财务拿到结算单也没法求和。
+    """
+    if isinstance(value, Decimal):
+        return float(value)
+    return value
 
 
 def _format_value(value, fmt_type=None, fmt_arg=None):
@@ -42,11 +56,20 @@ def _format_value(value, fmt_type=None, fmt_arg=None):
 
 
 def _replace_placeholders(cell_value, data_map):
-    """替换单值占位符 {{field}}"""
+    """替换单值占位符 {{field}}
+
+    整格只有占位符时返回原始类型，日期与金额才能保持可计算；
+    与文字混排（如「合计：{{total}} 元」）才退化为字符串拼接。
+    """
     if cell_value is None:
         return None
     if not isinstance(cell_value, str):
         return cell_value
+
+    only = _SINGLE_ONLY_PATTERN.match(cell_value)
+    if only:
+        value = data_map.get(only.group(1))
+        return '' if value is None else _excel_value(value)
 
     def replacer(m):
         key = m.group(1)
@@ -68,9 +91,20 @@ def _extract_row_fields(cell_value):
 
 
 def _fill_row_cell(cell_value, record, fields):
-    """填充行单元格"""
+    """填充行单元格
+
+    整格只有一个 row 占位符时写入原始类型：金额保持数值、日期保持日期，
+    这样结算单里的金额列可以直接求和，也不会被 Excel 当成文本左对齐。
+    """
     if cell_value is None or not isinstance(cell_value, str):
         return cell_value
+
+    only = _ROW_ONLY_PATTERN.match(cell_value)
+    if only:
+        value = record.get(only.group(1))
+        if value is None:
+            return ''
+        return _excel_value(_format_value(value, only.group(2), only.group(3)))
 
     def replacer(m):
         field_name = m.group(1)

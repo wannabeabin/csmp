@@ -7,6 +7,7 @@ from drf_spectacular.utils import (
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -33,29 +34,42 @@ PERMISSION_FIELDS = _permission_fields()
 def _apply_roles(profile, role_ids, operator):
     """分配角色
 
-    非超级管理员不能分配带「用户管理」权限的角色，否则可借角色
+    非超级管理员不能**新增**带「用户管理」权限的角色，否则可借角色
     把账号提升为同级管理员，绕过「只有超管能管用户」的限制。
+
+    注意两个容易踩的坑：
+    1. 不能静默丢弃越权角色 —— 前端编辑用户时会原样回传 role_ids，
+       静默过滤等于把对方的管理员角色悄悄摘掉；这里直接 403。
+    2. 用户身上已有的越权角色允许保留，只是不能再授予别人。
     """
     if role_ids is None:
         return
     try:
-        ids = [int(rid) for rid in role_ids]
+        ids = {int(rid) for rid in role_ids}
     except (TypeError, ValueError):
         return
 
-    queryset = Role.objects.filter(id__in=ids)
-    if not operator.is_superuser:
-        # 角色数量很少，在内存里过滤比依赖 JSON has_key 更稳妥。
-        # 这里必须拦住任何 users.* 键，而不只是 users.view：
-        # 只带 users.update 的角色同样能改别人的密码，等于提权。
-        queryset = Role.objects.filter(
-            id__in=[
-                r.id for r in queryset
-                if not any(key.startswith('users.') for key in (r.permissions or {}))
-            ]
-        )
+    requested = list(Role.objects.filter(id__in=ids))
+    if operator.is_superuser:
+        chosen = requested
+    else:
+        owned = set(profile.roles.values_list('id', flat=True)) if profile.pk else set()
+        chosen = []
+        blocked = []
+        for role in requested:
+            has_user_perm = any(
+                key.startswith('users.') for key in (role.permissions or {})
+            )
+            if not has_user_perm or role.id in owned:
+                chosen.append(role)
+            else:
+                blocked.append(role)
+        if blocked:
+            raise PermissionDenied(
+                f'不能分配包含用户管理权限的角色：{"、".join(r.name for r in blocked)}'
+            )
 
-    profile.roles.set(queryset)
+    profile.roles.set(chosen)
     profile.rbac_enabled = True
     profile.save(update_fields=['rbac_enabled'])
 
@@ -250,28 +264,31 @@ class UserViewSet(viewsets.ViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user = User.objects.create_user(
-            username=username,
-            password=password,
-            email=email,
-        )
-        profile = UserProfile.objects.create(
-            user=user,
-            real_name=real_name,
-            phone=phone,
-            department=department,
-        )
+        # 建号与授权放在同一事务里：角色分配被拒时要整体回滚，
+        # 否则会留下一个没有 profile、也没有角色的半成品账号。
+        with transaction.atomic():
+            user = User.objects.create_user(
+                username=username,
+                password=password,
+                email=email,
+            )
+            profile = UserProfile.objects.create(
+                user=user,
+                real_name=real_name,
+                phone=phone,
+                department=department,
+            )
 
-        # 角色优先；未指定角色也未传旧权限位时，默认只读，避免新账号默认全开
-        role_ids = request.data.get('role_ids')
-        perms = request.data.get('permissions')
-        if role_ids is not None:
-            _apply_roles(profile, role_ids, request.user)
-        elif perms is not None:
-            _apply_permissions(profile, _filter_grantable(request.user, perms))
-        else:
-            _apply_roles(profile, _default_role_ids(), request.user)
-        profile.save()
+            # 角色优先；未指定角色也未传旧权限位时，默认只读，避免新账号默认全开
+            role_ids = request.data.get('role_ids')
+            perms = request.data.get('permissions')
+            if role_ids is not None:
+                _apply_roles(profile, role_ids, request.user)
+            elif perms is not None:
+                _apply_permissions(profile, _filter_grantable(request.user, perms))
+            else:
+                _apply_roles(profile, _default_role_ids(), request.user)
+            profile.save()
 
         OperationLog.log(
             request, 'create', 'user_profiles', user.id,

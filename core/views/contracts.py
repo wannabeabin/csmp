@@ -1,5 +1,7 @@
 """合同视图"""
 
+import posixpath
+
 from .common import (
     BikeContract,
     BikeContractSerializer,
@@ -80,9 +82,12 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
     MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
 
     def _get_contract_type_dir(self):
-        """返回车型子目录名: car / bike"""
-        qs = self.get_queryset()
-        model = qs.model
+        """返回车型子目录名: car / bike
+
+        直接用 self.queryset.model，不用 get_queryset()：后者会执行一次
+        数据范围过滤，只为取模型名不值得多发一条查询。
+        """
+        model = self.queryset.model
         if model.__name__ == 'CarContract':
             return 'car'
         return 'bike'
@@ -114,27 +119,27 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
         stored_name = f'{uuid.uuid4().hex}{ext}'
 
         # 目录: contracts/car/ 或 contracts/bike/
+        # 存库路径统一用 POSIX 分隔符，避免 Windows 录入的数据在 Linux 上失效
         type_dir = self._get_contract_type_dir()
-        rel_dir = os.path.join('contracts', type_dir)
+        rel_dir = posixpath.join('contracts', type_dir)
         abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
         os.makedirs(abs_dir, exist_ok=True)
 
-        rel_path = os.path.join(rel_dir, stored_name)
+        rel_path = posixpath.join(rel_dir, stored_name)
         abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
 
-        # 如果替换文件，删除旧文件
+        # 先落新文件，再删旧文件：顺序反了会把附件弄丢
+        with open(abs_path, 'wb') as f:
+            for chunk in file.chunks():
+                f.write(chunk)
+
         if contract.contract_file_path:
             old_abs = os.path.join(settings.MEDIA_ROOT, contract.contract_file_path)
-            if os.path.exists(old_abs):
+            if os.path.exists(old_abs) and os.path.abspath(old_abs) != os.path.abspath(abs_path):
                 try:
                     os.remove(old_abs)
                 except OSError:
                     pass
-
-        # 保存新文件
-        with open(abs_path, 'wb') as f:
-            for chunk in file.chunks():
-                f.write(chunk)
 
         # 更新合同记录
         contract.contract_file_name = file.name
@@ -323,10 +328,10 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             stored_name = f'{uuid.uuid4().hex}{ext}'
-            rel_dir = os.path.join('contracts', self._get_contract_type_dir())
+            rel_dir = posixpath.join('contracts', self._get_contract_type_dir())
             abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
             os.makedirs(abs_dir, exist_ok=True)
-            rel_path = os.path.join(rel_dir, stored_name)
+            rel_path = posixpath.join(rel_dir, stored_name)
             abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
 
             with open(abs_path, 'wb') as f:
@@ -418,6 +423,19 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
                 cleaned[name] = field.to_python(value)
             except Exception as exc:
                 field_errors[name] = str(exc)
+
+        # 枚举值校验：queryset.update() 绕过模型层的 choices，
+        # 不拦的话「进行中」这类废弃状态会被重新写进库里
+        choices_map = {
+            f.name: [choice[0] for choice in f.choices]
+            for f in model_class._meta.concrete_fields
+            if getattr(f, 'choices', None)
+        }
+        for name, value in cleaned.items():
+            allowed_values = choices_map.get(name)
+            if allowed_values and value not in (None, '') and value not in allowed_values:
+                field_errors[name] = f'只能是：{"、".join(allowed_values)}'
+
         if field_errors:
             return Response(
                 {'error': '字段值非法', 'detail': field_errors},
