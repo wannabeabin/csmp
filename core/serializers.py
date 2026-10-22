@@ -100,6 +100,14 @@ class BaseProjectSerializer(serializers.ModelSerializer):
         abstract = True
         fields = '__all__'
         read_only_fields = ['created_at', 'updated_at']
+        extra_kwargs = {
+            'project_id': {
+                'error_messages': {
+                    'required': '请填写小区ID',
+                    'blank': '小区ID不能为空',
+                },
+            },
+        }
 
     def get_owner_name(self, obj) -> str:
         if not obj.owner:
@@ -140,10 +148,14 @@ class BaseProjectSerializer(serializers.ModelSerializer):
         return attrs
 
     def validate_project_id(self, value):
-        """小区ID 全局唯一，空串统一转 NULL（否则第二条空值会撞唯一约束）"""
-        if value is None or not str(value).strip():
-            return None
-        value = str(value).strip()
+        """小区ID 必填且全局唯一
+
+        它是业务主键：合同、结算、投入、文件都通过 project_id 关联项目，
+        允许为空会造出永远挂不上业务的孤立项目。
+        """
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('请填写小区ID')
         queryset = self.Meta.model.objects.filter(project_id=value)
         if self.instance is not None:
             queryset = queryset.exclude(pk=self.instance.pk)

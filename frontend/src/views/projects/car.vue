@@ -353,6 +353,7 @@ const loadOwnerOptions = async () => {
 }
 
 const formRules = {
+  project_id: [{ required: true, message: '请输入小区ID', trigger: 'blur' }],
   project_name: [{ required: true, message: '请输入小区名称', trigger: 'blur' }],
 }
 

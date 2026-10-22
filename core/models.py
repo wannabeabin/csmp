@@ -67,8 +67,8 @@ class BaseProject(models.Model):
 
     # 平台信息
     project_id = models.CharField(
-        '小区ID', max_length=50, unique=True, null=True, blank=True,
-        help_text='平台建站生成的小区ID，纯数字；未接入平台的临时项目留空',
+        '小区ID', max_length=50, unique=True,
+        help_text='平台建站生成的小区ID，纯数字；合同/结算/投入都靠它关联，所以必填',
     )
     project_name = models.CharField('小区名称', max_length=100)
 

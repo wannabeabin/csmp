@@ -42,12 +42,16 @@ class ProjectApiTests(APITestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn('project_id', r.data)
 
-    def test_blank_project_id_stored_as_null(self):
-        r1 = self._create(project_id='', project_name='A')
-        r2 = self._create(project_id='', project_name='B')
-        self.assertEqual(r1.status_code, 201)
-        self.assertEqual(r2.status_code, 201)
-        self.assertIsNone(CarProject.objects.get(pk=r1.data['id']).project_id)
+    def test_blank_project_id_rejected(self):
+        """小区ID 是业务主键，必填且不能为空串
+
+        合同/结算/投入/文件全靠 project_id 关联项目，允许为空会造出
+        永远挂不上业务数据的孤立项目。
+        """
+        r = self._create(project_id='', project_name='A')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('project_id', r.data)
+        self.assertFalse(CarProject.objects.filter(project_name='A').exists())
 
     def test_unset_fields_roundtrip(self):
         r = self._create(project_id='P002', platform_tag='未设置', cooperation_mode='自营')
