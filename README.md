@@ -21,7 +21,7 @@
 | 首页看板 | 数据概览、费用分布、状态分布、合同到期预警（60天） |
 | 项目管理 | 汽车/单车项目（小区）主数据，合同、结算、投入统一关联，支持 Excel 批量导入平台数据 |
 | 合同管理 | 汽车/单车合同、批量新增（一份合同多个项目）、筛选搜索、Excel 导入导出、合同文件上传/下载 |
-| 结算管理 | 汽车/单车结算、收付双方信息、结算单生成、Excel 导入导出 |
+| 结算管理 | 汽车/单车结算、收付双方信息、Excel 导入导出 |
 | 项目投入 | 汽车/单车固定成本登记（设备采购/安装施工/运维维修等），用于回本分析 |
 | 项目文件 | 文件上传、多小区关联、快速查询码 |
 | 杂项备查 | 杂项记录管理 |
@@ -58,8 +58,6 @@
 │   ├── auth_api.py              # 认证 API
 │   ├── warning_api.py           # 合同到期预警
 │   ├── import_export_api.py     # Excel 导入导出
-│   ├── settlement_sheet_api.py  # 结算单生成
-│   ├── template_engine.py       # 结算单模板引擎
 │   ├── user_api.py              # 用户管理
 │   ├── password_reset_api.py    # 密码重置
 │   ├── admin.py                 # Admin 后台
@@ -190,8 +188,6 @@ pnpm dev
 | 首页看板 | `/api/dashboard/` | 统计数据 |
 | 到期预警 | `/api/warning/contract-expiry/` | 60天内到期合同 |
 | 导入导出 | `/api/{type}/template/` `/import/` `/export/` | 模板下载、导入、导出 |
-| 结算单 | `/api/{type}/settlement-sheet/` | 生成项目结算单 Excel |
-| 结算模板 | `/api/settlement-templates/` | 获取可用结算单模板列表 |
 | Excel 导出 | `/api/{endpoint}/export-excel/` | 查询结果导出 Excel（全部列表 API 通用） |
 | 用户管理 | `/api/users/` | 用户 CRUD、权限配置 |
 | 密码重置 | `/api/password-reset/` | 申请、列表、处理 |

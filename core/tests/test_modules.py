@@ -1,22 +1,10 @@
-"""密码重置、结算单生成、模板引擎三组用例"""
-import io
-import os
-
+"""密码重置相关用例"""
 from django.contrib.auth.models import User
 from django.core.cache import cache
-from openpyxl import load_workbook
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from core import template_engine
-from core.models import (
-    CarProject,
-    CarSettlement,
-    PasswordResetRequest,
-    Role,
-    UserProfile,
-)
-from core.settlement_sheet_api import META_PATH
+from core.models import PasswordResetRequest, UserProfile
 
 
 class PasswordResetTests(APITestCase):
@@ -107,121 +95,3 @@ class PasswordResetTests(APITestCase):
             format='json',
         )
         self.assertEqual(r.status_code, 403)
-
-
-class SettlementSheetTests(APITestCase):
-    def setUp(self):
-        self.user = User.objects.create_superuser('ss_admin', 'a@a.com', 'Passw0rd!x')
-        self.project = CarProject.objects.create(
-            project_id='SS1', project_name='结算单测试小区',
-        )
-        CarSettlement.objects.create(
-            project_id='SS1', period_start='2026-01-01', period_end='2026-01-31',
-            fee_type='电费', amount='1000.00',
-            previous_reading='100', current_reading='200', usage_amount='100',
-            electricity_unit_price='0.8', electricity_amount='800.00',
-        )
-        self.client.force_authenticate(user=self.user)
-
-    def test_generate_settlement_sheet(self):
-        r = self.client.get(
-            '/api/car-settlements/settlement-sheet/',
-            {'project_id': 'SS1', 'template_id': 'electricity_meter'},
-        )
-        self.assertEqual(r.status_code, 200)
-        self.assertIn(
-            'spreadsheetml', r.get('Content-Type', ''),
-        )
-        self.assertGreater(len(r.content), 1000)
-
-    def test_invalid_template_rejected(self):
-        r = self.client.get(
-            '/api/car-settlements/settlement-sheet/',
-            {'project_id': 'SS1', 'template_id': 'not_exists'},
-        )
-        self.assertEqual(r.status_code, 400)
-
-    def test_missing_project_rejected(self):
-        r = self.client.get(
-            '/api/car-settlements/settlement-sheet/',
-            {'template_id': 'electricity_meter'},
-        )
-        self.assertEqual(r.status_code, 400)
-
-    def test_scope_outside_project_rejected(self):
-        """范围外的项目不能导出结算单"""
-        Role.objects.create(
-            code='ss_limited', name='空范围',
-            permissions={'car_settlements.view': 'none'},
-        )
-        role = Role.objects.get(code='ss_limited')
-        limited = User.objects.create_user('ss_limited_user', password='Passw0rd!x')
-        profile = UserProfile.objects.create(user=limited, rbac_enabled=True)
-        profile.roles.set([role])
-
-        self.client.force_authenticate(user=limited)
-        r = self.client.get(
-            '/api/car-settlements/settlement-sheet/',
-            {'project_id': 'SS1', 'template_id': 'electricity_meter'},
-        )
-        self.assertEqual(r.status_code, 403)
-
-
-class TemplateEngineTests(APITestCase):
-    def test_replace_single_placeholder(self):
-        result = template_engine._replace_placeholders(
-            '项目：{{project_name}}，日期：{{send_date}}',
-            {'project_name': '测试小区', 'send_date': '2026-01-01'},
-        )
-        self.assertEqual(result, '项目：测试小区，日期：2026-01-01')
-
-    def test_missing_value_becomes_empty(self):
-        result = template_engine._replace_placeholders('名称：{{unknown}}', {})
-        self.assertEqual(result, '名称：')
-
-    def test_list_templates(self):
-        templates = template_engine.list_templates(META_PATH)
-        self.assertGreaterEqual(len(templates), 4)
-        ids = [t['id'] for t in templates]
-        self.assertIn('electricity_meter', ids)
-
-    def test_get_template_path(self):
-        path = template_engine.get_template_path('electricity_meter', META_PATH)
-        self.assertTrue(path)
-        self.assertTrue(os.path.exists(path))
-
-    def test_unknown_template_returns_none(self):
-        self.assertIsNone(
-            template_engine.get_template_path('not_exists', META_PATH)
-        )
-
-    def test_fill_template_produces_clean_workbook(self):
-        path = template_engine.get_template_path('electricity_meter', META_PATH)
-        buffer = template_engine.fill_template(
-            path,
-            {'project_name': '测试小区', 'send_date': '2026-01-01', 'fee_type_label': '电费'},
-            [
-                {
-                    'previous_reading': 100,
-                    'current_reading': 200,
-                    'usage_amount': 100,
-                    'electricity_unit_price': 0.8,
-                    'electricity_amount': 800,
-                }
-            ],
-        )
-        self.assertIsInstance(buffer, io.BytesIO)
-
-        wb = load_workbook(buffer)
-        ws = wb[wb.sheetnames[0]]
-
-        texts = [
-            str(cell.value)
-            for row in ws.iter_rows()
-            for cell in row
-            if cell.value is not None
-        ]
-        joined = ' '.join(texts)
-        # 占位符应全部被替换或清理，成品里不残留 {{ }}
-        self.assertNotIn('{{', joined)
-        self.assertIn('测试小区', joined)

@@ -68,13 +68,6 @@
           >
             <el-icon><Download /></el-icon>导出
           </el-button>
-          <el-button
-            v-if="canExport"
-            type="warning"
-            @click="sheetDialogVisible = true"
-          >
-            <el-icon><Document /></el-icon>生成结算单
-          </el-button>
         </div>
         <div class="toolbar-right">
           <span class="toolbar-count">
@@ -378,11 +371,6 @@
       title="导入结算数据"
       @success="loadList"
     />
-
-    <SettlementSheetDialog
-      v-model:visible="sheetDialogVisible"
-      :settlement-type="props.settlementType"
-    />
   </div>
 </template>
 
@@ -402,7 +390,6 @@ import {
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ImportDialog from '@/components/ImportDialog.vue'
-import SettlementSheetDialog from './components/SettlementSheetDialog.vue'
 
 const props = defineProps({
   settlementType: {
@@ -737,9 +724,6 @@ const handleExportExcel = async () => {
     exportLoading.value = false
   }
 }
-
-// 生成结算单：表单与提交在 SettlementSheetDialog 内
-const sheetDialogVisible = ref(false)
 
 onMounted(() => {
   loadList()

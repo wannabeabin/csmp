@@ -425,38 +425,6 @@ class ImportScopeTests(FixBaseTests):
         self.assertTrue(CarContract.objects.filter(contract_code='IMP-001').exists())
 
 
-class TemplateEngineTests(FixBaseTests):
-    """结算单模板：数值与日期要写成原生类型，不能一律转字符串"""
-
-    def test_row_amount_is_numeric(self):
-        from decimal import Decimal
-
-        from core.template_engine import _fill_row_cell
-
-        self.assertEqual(
-            _fill_row_cell('{{row:amount}}', {'amount': Decimal('1234.50')}, None),
-            1234.5,
-        )
-
-    def test_single_value_amount_is_numeric(self):
-        from decimal import Decimal
-
-        from core.template_engine import _replace_placeholders
-
-        self.assertEqual(
-            _replace_placeholders('{{total_amount}}', {'total_amount': Decimal('88.80')}),
-            88.8,
-        )
-
-    def test_mixed_text_still_renders_string(self):
-        from core.template_engine import _replace_placeholders
-
-        self.assertEqual(
-            _replace_placeholders('合计：{{total}} 元', {'total': 100}),
-            '合计：100 元',
-        )
-
-
 class DocumentLinkScopeTests(FixBaseTests):
     """文件不能挂到范围外的项目上"""
 

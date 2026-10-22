@@ -241,34 +241,6 @@ export const exportData = (dataType, params) => {
   )
 }
 
-// 生成项目结算单
-export const generateSettlementSheet = async (dataType, params) => {
-  const token = localStorage.getItem('token')
-  const queryStr = new URLSearchParams(params || {}).toString()
-  const url = `/api/${dataType}/settlement-sheet/?${queryStr}`
-
-  const res = await fetch(url, {
-    headers: { Authorization: `Token ${token}` },
-  })
-  if (!res.ok) {
-    // 生成失败时后端返回 JSON 错误信息，尽量把它透出来
-    let message = '生成失败'
-    try {
-      const data = await res.json()
-      message = data.error || message
-    } catch (e) {
-      // 响应不是 JSON，沿用默认提示
-    }
-    throw new Error(message)
-  }
-  // 文件名以后端返回的 Content-Disposition 为准，避免前端拼错或参数改名后失效
-  const filename = parseFilename(res.headers.get('Content-Disposition'), '结算单.xlsx')
-  triggerDownload(await res.blob(), filename)
-}
-
-// 获取结算单模板列表
-export const getSettlementTemplates = () => request.get('/settlement-templates/')
-
 // ============================================================
 // 密码重置
 // ============================================================
