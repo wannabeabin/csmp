@@ -37,29 +37,37 @@ SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', _SECRET_KEY_INSECURE_DEFAULT)
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
 
-# 生产环境安全底线：默认密钥与通配主机名只允许出现在 DEBUG 模式下，
-# 否则一旦忘了改配置就会带着开发密钥和 * 主机名上线。
-# 只比较「是否等于内置默认值」不够：.env.example 里的示例值也是个弱密钥，
-# 照抄模板同样能上线。这里同时拦截 django-insecure- 前缀与明显过短的密钥。
+# 生产配置问题先收集，不在 settings 里直接抛异常。
+# settings 在每条 manage.py 命令时都会导入，在这里 raise 会让
+# migrate / collectstatic 一律失败，现场表现就是「数据库迁移失败」，
+# 真正的原因（没配密钥）反而被淹没。校验放到服务启动时做（config/startup.py）。
+CONFIG_PROBLEMS = []
+
 if not DEBUG and (
     SECRET_KEY == _SECRET_KEY_INSECURE_DEFAULT
     or SECRET_KEY.startswith('django-insecure-')
     or len(SECRET_KEY) < 50
 ):
-    raise ImproperlyConfigured(
+    CONFIG_PROBLEMS.append(
         'DEBUG=False 时必须设置足够强度的 DJANGO_SECRET_KEY（长度 >= 50，且不能使用示例值；'
         '生成命令见 .env.example 内注释）'
     )
 
 _raw_hosts = os.environ.get('ALLOWED_HOSTS', '').strip()
 if not DEBUG and not _raw_hosts:
-    raise ImproperlyConfigured(
+    CONFIG_PROBLEMS.append(
         'DEBUG=False 时必须显式设置 ALLOWED_HOSTS（逗号分隔），不再默认放行全部主机'
     )
 
-ALLOWED_HOSTS = [
-    h.strip() for h in (_raw_hosts or '*').split(',') if h.strip()
-]
+if _raw_hosts:
+    ALLOWED_HOSTS = [h.strip() for h in _raw_hosts.split(',') if h.strip()]
+elif DEBUG:
+    # 开发环境放开，方便局域网内用手机/同事电脑访问
+    ALLOWED_HOSTS = ['*']
+else:
+    # 生产环境未配置时留空：Django 只接受本机回环地址，
+    # 不会因为「配置缺失」变成放行所有主机
+    ALLOWED_HOSTS = []
 
 
 # Application definition
@@ -123,6 +131,18 @@ WSGI_APPLICATION = 'config.wsgi.application'
 _DB_ENGINE = os.environ.get('DB_ENGINE', 'sqlite').lower()
 
 if _DB_ENGINE in ('postgres', 'postgresql', 'psql'):
+    # 驱动缺失时给明确提示：Django 默认的「Error loading psycopg2 or psycopg
+    # module」看不出要装什么，新服务器部署时极易误判成迁移本身有问题
+    try:
+        import psycopg  # noqa: F401
+    except ImportError:
+        try:
+            import psycopg2  # noqa: F401
+        except ImportError:
+            raise ImproperlyConfigured(
+                'DB_ENGINE=postgres 需要 PostgreSQL 驱动：'
+                'pip install "psycopg[binary]>=3.1"（或 psycopg2-binary）'
+            )
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
@@ -137,6 +157,14 @@ if _DB_ENGINE in ('postgres', 'postgresql', 'psql'):
         }
     }
 elif _DB_ENGINE in ('mysql', 'mariadb'):
+    try:
+        import MySQLdb  # noqa: F401
+    except ImportError:
+        raise ImproperlyConfigured(
+            'DB_ENGINE=mysql 需要 MySQL 驱动：pip install mysqlclient'
+            '（Windows 可用 pip install mysqlclient 的预编译包；'
+            '若用 PyMySQL，需在 config/__init__.py 中调用 pymysql.install_as_MySQLdb()）'
+        )
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.mysql',
@@ -151,13 +179,28 @@ elif _DB_ENGINE in ('mysql', 'mariadb'):
             },
         }
     }
+elif _DB_ENGINE in ('dm', 'dameng', 'kingbase', 'ks'):
+    # 不能静默落到 SQLite：那样数据会写进本地文件，
+    # 用户以为连上了国产库，实际所有业务数据都在另一个地方
+    raise ImproperlyConfigured(
+        f'DB_ENGINE={_DB_ENGINE} 需要对应的 Django 驱动与 DATABASES 配置，当前版本未内置。'
+        '人大金仓若兼容 PG 协议请设置 DB_ENGINE=postgres 并安装 psycopg；'
+        '达梦需安装 django-dm 后在本文件中补充 DATABASES 分支。'
+    )
 else:
     # 默认 SQLite
+    _sqlite_path = os.environ.get('SQLITE_PATH') or str(BASE_DIR / 'db.sqlite3')
+    # 父目录不存在时自动创建：SQLITE_PATH 指向挂载卷时，
+    # 卷未预先建好会报「unable to open database file」，看不出是目录问题
+    try:
+        Path(_sqlite_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             # 容器部署时用 SQLITE_PATH 指向挂载卷，避免把库文件留在镜像层
-            'NAME': os.environ.get('SQLITE_PATH') or BASE_DIR / 'db.sqlite3',
+            'NAME': _sqlite_path,
         }
     }
 

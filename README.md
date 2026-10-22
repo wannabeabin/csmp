@@ -332,7 +332,11 @@ python cli.py backup
 
 ### 数据库切换
 
-无需改代码，只需在 `.env` 中修改 `DB_ENGINE` 及对应连接信息：
+无需改代码，只需在 `.env` 中修改 `DB_ENGINE` 及对应连接信息。
+
+> 切换前先装驱动：PostgreSQL 用 `pip install "psycopg[binary]>=3.1"`，
+> MySQL/MariaDB 用 `pip install mysqlclient`。`requirements.txt` 不含数据库驱动，
+> 只装默认依赖就切库，`migrate` 会因缺少驱动直接失败。
 
 ```bash
 # PostgreSQL
@@ -355,6 +359,36 @@ DB_PORT=3306
 ```
 
 改完 `.env` 后执行 `python manage.py migrate` 即可建表。SQLite 已有数据迁移到其他数据库需另行导出导入（`python manage.py dumpdata` / `loaddata`），`migrate` 只建表结构不搬运数据。
+
+### 新服务器迁移失败排查
+
+迁移链本身是自洽的（空库可完整跑通），现场失败基本都出在环境配置。按报错对号入座：
+
+| 报错 | 原因 | 处理 |
+|---|---|---|
+| `Error loading psycopg2 or psycopg module` | 切了 PostgreSQL 但没装驱动 | `pip install "psycopg[binary]>=3.1"` |
+| `Error loading MySQLdb module` | 切了 MySQL 但没装驱动 | `pip install mysqlclient`（Linux 需先装 `default-libmysqlclient-dev gcc`） |
+| `ImproperlyConfigured: 服务无法启动，生产配置不完整` | `DEBUG=False` 但缺密钥或主机名 | 只在启动服务时拦，**不影响 `migrate`**；补齐 `DJANGO_SECRET_KEY`（≥50 位）与 `ALLOWED_HOSTS` |
+| `unable to open database file` | `SQLITE_PATH` 所在目录不存在或无写权限 | 目录已会自动创建，仍失败则检查属主：`chown -R 1000:1000 ./data`（容器内 UID 视镜像而定） |
+| `permission denied for schema public` | PG 账号没有建表权限 | `GRANT ALL ON SCHEMA public TO csmp;` |
+| `InconsistentMigrationHistory` / `NodeNotFoundError` | 把旧库备份恢复到新版本上，`django_migrations` 里的记录与当前迁移文件对不上 | 查 `SELECT app, name FROM django_migrations ORDER BY id;`，不要直接 `--fake`；迁移文件被合并过的库需重建或逐条补记录 |
+| `table "xxx" already exists` | 库里有表，但没有迁移记录（如手工建表、只恢复了业务表） | 确认表结构一致后 `python manage.py migrate --fake-initial` |
+
+快速定位：
+
+```bash
+# 当前库与迁移文件的差距
+python manage.py showmigrations core
+
+# 看迁移实际执行到哪一步、报错在哪条
+python manage.py migrate --verbosity 2
+
+# 确认配置能加载（不连库）
+python manage.py check
+```
+
+> `DEBUG=False` 的密钥/主机名校验已从 `settings.py` 移到服务启动入口（`config/startup.py`），
+> 这样忘记配置时 `migrate` 仍可正常执行，启动服务时才明确报错，不会再被误判成"数据库迁移失败"。
 
 ## 运维手册
 

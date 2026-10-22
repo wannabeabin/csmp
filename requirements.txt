@@ -9,3 +9,10 @@ python-dotenv>=1.0
 gunicorn>=21.2; sys_platform != "win32"
 # OpenAPI 3 文档（/api/docs/）
 drf-spectacular>=0.30
+
+# ---------- 数据库驱动 ----------
+# SQLite 无需额外驱动（默认）。切换数据库时必须单独安装，本文件不默认安装：
+#   PostgreSQL：pip install "psycopg[binary]>=3.1"
+#   MySQL/MariaDB：pip install mysqlclient
+# 缺驱动时 manage.py 会直接提示要装哪一个，不再是 Django 原始的
+# "Error loading psycopg2 or psycopg module"。
