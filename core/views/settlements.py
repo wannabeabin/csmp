@@ -54,6 +54,8 @@ class BaseSettlementViewSet(AmountSummaryMixin, OperationLogMixin, ScopedQueryse
     search_fields = ['project__project_name', 'project__project_id', 'remark']
     ordering_fields = ['period_start', 'period_end', 'amount', 'created_at']
     LOG_DESC_FIELDS = ['project_name', 'fee_type']
+    # 日志快照默认记录外键 id，费用类型记名称才看得懂
+    SNAPSHOT_TEXT_FIELDS = {'fee_type_id': 'fee_type'}
     SUMMARY_PAID_FIELD = 'is_paid'
 
     EXPORT_COLUMNS = [
@@ -62,7 +64,7 @@ class BaseSettlementViewSet(AmountSummaryMixin, OperationLogMixin, ScopedQueryse
         ('contract_id', '关联合同ID'),
         ('period_start', '结算开始日期'),
         ('period_end', '结算结束日期'),
-        ('fee_type', '费用类型'),
+        ('fee_type_name', '费用类型'),
         ('amount', '金额'),
         ('payee_partner_name', '收款方'),
         ('payee_bank_name', '收款开户行'),

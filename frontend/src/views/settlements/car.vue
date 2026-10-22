@@ -5,7 +5,7 @@
       <el-form :inline="true" :model="filterForm" @submit.prevent>
         <el-form-item label="费用类型">
           <el-select v-model="filterForm.fee_type" placeholder="全部" clearable style="width: 120px">
-            <el-option v-for="t in feeTypeOptions" :key="t" :label="t" :value="t" />
+            <el-option v-for="t in feeTypeOptions" :key="t.id" :label="t.name" :value="t.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="付款状态">
@@ -78,9 +78,9 @@
 
       <el-table :data="tableData" stripe v-loading="loading" style="width: 100%">
         <el-table-column prop="project_name" label="小区名称" min-width="140" show-overflow-tooltip />
-        <el-table-column prop="fee_type" label="费用类型" width="90" align="center">
+        <el-table-column prop="fee_type_name" label="费用类型" width="90" align="center">
           <template #default="{ row }">
-            <el-tag :type="feeTypeTag(row.fee_type)" size="small">{{ row.fee_type }}</el-tag>
+            <el-tag :type="feeTypeTag(row.fee_type_name)" size="small">{{ row.fee_type_name }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="amount" label="金额" width="110" align="right">
@@ -195,7 +195,7 @@
           <el-col :span="12">
             <el-form-item label="费用类型" prop="fee_type">
               <el-select v-model="formData.fee_type" style="width: 100%">
-                <el-option v-for="t in feeTypeOptions" :key="t" :label="t" :value="t" />
+                <el-option v-for="t in feeTypeOptions" :key="t.id" :label="t.name" :value="t.id" />
               </el-select>
             </el-form-item>
           </el-col>
@@ -397,11 +397,15 @@ const loadPartners = async () => {
   }
 }
 
-// 费用类型选项来自后端，保证与模型 FEE_TYPE_CHOICES 一致
+// 费用类型选项来自后端字典（仅启用项）
 const loadFeeTypes = async () => {
   try {
     const res = await getSettlementFeeTypes()
     feeTypeOptions.value = res?.fee_types || []
+    // 新增时默认选中第一个类型，避免用户漏填
+    if (dialogMode.value === 'add' && !formData.fee_type && feeTypeOptions.value.length) {
+      formData.fee_type = feeTypeOptions.value[0].id
+    }
   } catch (e) {
     // 加载失败不影响主功能
   }
@@ -438,7 +442,7 @@ const selectedProjectText = computed(() => {
 })
 
 const filterForm = reactive({
-  fee_type: '',
+  fee_type: null,
   is_paid: '',
   project_name: '',
   period_range: [],
@@ -473,7 +477,7 @@ const loadList = async () => {
 }
 
 const resetFilter = () => {
-  filterForm.fee_type = ''
+  filterForm.fee_type = null
   filterForm.is_paid = ''
   filterForm.project_name = ''
   filterForm.period_range = []
@@ -505,7 +509,7 @@ const defaultFormData = () => ({
   period_start: '',
   period_end: '',
   period_range: [],
-  fee_type: '电费',
+  fee_type: null,
   amount: 0,
   payee_partner: null,
   is_paid: false,

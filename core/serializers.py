@@ -14,7 +14,6 @@ from .models import (
     MiscellaneousRecord,
     BusinessPartner,
     OperationLog,
-    SettlementFeeType,
 )
 
 
@@ -347,6 +346,7 @@ class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
         },
     )
     project_name = serializers.CharField(source='project.project_name', read_only=True)
+    fee_type_name = serializers.CharField(source='fee_type.name', read_only=True)
     created_by_name = serializers.SerializerMethodField()
     payee_partner_name = serializers.SerializerMethodField()
     payee_bank_name = serializers.SerializerMethodField()
@@ -362,6 +362,16 @@ class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
         abstract = True
         exclude = ['project']
         read_only_fields = ['created_at', 'updated_at', 'created_by']
+        extra_kwargs = {
+            'fee_type': {
+                'error_messages': {
+                    'does_not_exist': '该费用类型不存在，请先在「费用类型」中维护',
+                    'incorrect_type': '费用类型参数错误',
+                    'required': '请选择费用类型',
+                    'null': '请选择费用类型',
+                },
+            },
+        }
 
     def validate(self, attrs):
         start = attrs.get('period_start', getattr(self.instance, 'period_start', None))
@@ -372,19 +382,16 @@ class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
         return attrs
 
     def validate_fee_type(self, value):
-        """费用类型必须来自字典表且处于启用状态
+        """费用类型必须是字典里的启用项
 
         编辑历史单据时允许保留原值（即使该类型后来被停用），
         否则老单据连备注都改不了。
         """
-        value = (value or '').strip()
-        if not value:
-            raise serializers.ValidationError('请选择费用类型')
-        if self.instance is not None and self.instance.fee_type == value:
+        if self.instance is not None and self.instance.fee_type_id == value.id:
             return value
-        if not SettlementFeeType.objects.filter(name=value, is_active=True).exists():
+        if not value.is_active:
             raise serializers.ValidationError(
-                '该费用类型不存在或已停用，请先在「费用类型」中维护'
+                '该费用类型已停用，请选择其他类型或先在「费用类型」中启用'
             )
         return value
 

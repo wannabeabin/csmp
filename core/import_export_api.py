@@ -25,6 +25,7 @@ from .models import (
     CarSettlement,
     BikeSettlement,
     OperationLog,
+    SettlementFeeType,
 )
 from .permissions import user_has_perm
 
@@ -319,6 +320,23 @@ def _is_marker_row(row):
     return True
 
 
+def _resolve_fee_type(value):
+    """把导入表里的费用类型名称解析成字典外键 id
+
+    结算表已改为外键关联字典，Excel 里仍让用户填名称（比填 id 直观），
+    这里做一次转换。名称不存在或已停用时明确报错，不静默丢弃。
+    """
+    if isinstance(value, int):
+        return value
+    name = str(value).strip()
+    fee_type = SettlementFeeType.objects.filter(name=name).first()
+    if not fee_type:
+        raise ValueError(f'费用类型「{name}」不存在，请先在「费用类型」中维护')
+    if not fee_type.is_active:
+        raise ValueError(f'费用类型「{name}」已停用，请先启用或改用其他类型')
+    return fee_type.id
+
+
 def _record_desc(obj, data_type):
     """生成可读的记录描述，与各 ViewSet 的 LOG_DESC_FIELDS 保持一致"""
     if data_type.endswith('projects'):
@@ -519,6 +537,10 @@ class ImportView(APIView):
                 # 必填字段被丢弃后会由序列化器报「必填」，不会被静默写入
                 data = {k: v for k, v in data.items() if v is not None}
 
+                # 结算的「费用类型」在 Excel 里填名称，库里存的是字典外键
+                if 'fee_type' in data:
+                    data['fee_type'] = _resolve_fee_type(data['fee_type'])
+
                 # 项目表按小区ID幂等更新，便于反复导入平台数据
                 instance = None
                 if data_type in ('car-projects', 'bike-projects') and data.get('project_id'):
@@ -646,7 +668,11 @@ class ExportView(APIView):
             fee_type = request.query_params.get('fee_type')
             is_paid = request.query_params.get('is_paid')
             if fee_type:
-                queryset = queryset.filter(fee_type=fee_type)
+                # 前端传的是字典 id；兼容旧链接里的类型名称
+                try:
+                    queryset = queryset.filter(fee_type_id=int(fee_type))
+                except (TypeError, ValueError):
+                    queryset = queryset.filter(fee_type__name=fee_type)
             if is_paid is not None and is_paid != '':
                 queryset = queryset.filter(is_paid=(is_paid == 'true' or is_paid == '1'))
             # 区间语义与列表一致：与所选周期有重叠即命中

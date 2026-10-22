@@ -3,7 +3,15 @@ from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
 from core import rbac
-from core.models import CarProject, CarContract, Role, UserProfile, OperationLog
+from core.models import (
+    CarProject, CarContract, OperationLog, Role, SettlementFeeType, UserProfile,
+)
+
+def _fee(name='电费'):
+    """结算的费用类型已改为外键，测试统一从这里取字典项"""
+    obj, _ = SettlementFeeType.objects.get_or_create(name=name)
+    return obj
+
 
 
 class RbacBaseTests(APITestCase):
@@ -63,7 +71,7 @@ class ActionPermissionTests(RbacBaseTests):
             '/api/car-settlements/',
             {
                 'project_id': 'R001', 'period_start': '2026-01-01',
-                'period_end': '2026-01-31', 'fee_type': '电费', 'amount': '100.00',
+                'period_end': '2026-01-31', 'fee_type': _fee().id, 'amount': '100.00',
             },
             format='json',
         )
@@ -91,7 +99,7 @@ class ActionPermissionTests(RbacBaseTests):
             '/api/car-settlements/',
             {
                 'project_id': 'R001', 'period_start': '2026-02-01',
-                'period_end': '2026-02-28', 'fee_type': '服务费', 'amount': '10.00',
+                'period_end': '2026-02-28', 'fee_type': _fee('服务费').id, 'amount': '10.00',
             },
             format='json',
         )

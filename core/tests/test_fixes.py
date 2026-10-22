@@ -16,8 +16,15 @@ from core.models import (
     CarSettlement,
     OperationLog,
     Role,
+    SettlementFeeType,
     UserProfile,
 )
+
+def _fee(name='电费'):
+    """结算的费用类型已改为外键，测试统一从这里取字典项"""
+    obj, _ = SettlementFeeType.objects.get_or_create(name=name)
+    return obj
+
 
 
 class FixBaseTests(APITestCase):
@@ -201,7 +208,7 @@ class SettlementListTests(FixBaseTests):
                 project_id='FS1',
                 period_start=f'2026-01-{(index % 28) + 1:02d}',
                 period_end=f'2026-02-{(index % 28) + 1:02d}',
-                fee_type='电费',
+                fee_type=_fee(),
                 amount=100,
             )
 
@@ -215,7 +222,7 @@ class SettlementListTests(FixBaseTests):
     def test_period_filter_narrows_result(self):
         CarSettlement.objects.create(
             project_id='FS1', period_start='2025-01-01', period_end='2025-01-31',
-            fee_type='电费', amount=999,
+            fee_type=_fee(), amount=999,
         )
         response = self._as(self.user).get(
             '/api/car-settlements/?period_start=2025-01-01&period_end=2025-01-31'
@@ -284,7 +291,7 @@ class ExcelExportValueTests(FixBaseTests):
         CarProject.objects.create(project_id='FX1', project_name='导出小区')
         CarSettlement.objects.create(
             project_id='FX1', period_start='2026-03-01', period_end='2026-03-31',
-            fee_type='电费', amount=1234.56,
+            fee_type=_fee(), amount=1234.56,
         )
 
         response = self._as(user).get('/api/car-settlements/export-excel/')
@@ -605,7 +612,7 @@ class ContractLinkTests(FixBaseTests):
             'project_id': 'LK1',
             'period_start': '2026-01-01',
             'period_end': '2026-01-31',
-            'fee_type': '电费',
+            'fee_type': _fee().id,
             'amount': 100,
             'contract_id': contract_id,
         }

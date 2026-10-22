@@ -239,10 +239,16 @@ class OperationLogMixin(ExcelExportMixin):
         「从哪个小区改到了哪个小区」。自动维护的时间戳不参与比对。
         """
         clean = {}
+        text_fields = getattr(self, 'SNAPSHOT_TEXT_FIELDS', {})
         for field in instance._meta.concrete_fields:
             if getattr(field, 'auto_now', False) or getattr(field, 'auto_now_add', False):
                 continue
             attr = field.attname if field.is_relation else field.name
+            if field.attname in text_fields:
+                # 外键默认记 id，日志里看不出含义；按约定改记名称
+                related = getattr(instance, text_fields[field.attname], None)
+                clean[field.attname] = str(related) if related is not None else None
+                continue
             value = getattr(instance, attr, None)
             if isinstance(value, (list, dict)):
                 clean[field.attname] = str(value)

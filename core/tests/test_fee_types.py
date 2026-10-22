@@ -1,4 +1,7 @@
-"""费用类型字典：可配置、停用、删除保护"""
+"""费用类型字典：可配置、可改名、停用、删除保护
+
+结算表通过外键引用字典，测试要点是「传 id、展示名称、改名自动跟随」。
+"""
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
@@ -29,12 +32,15 @@ class FeeTypeBaseTests(APITestCase):
         self.client.force_authenticate(user=user)
         return self.client
 
-    def _settlement_payload(self, fee_type):
+    def _fee(self, name):
+        return SettlementFeeType.objects.get(name=name)
+
+    def _settlement_payload(self, fee_type_id):
         return {
             'project_id': 'FT1',
             'period_start': '2026-01-01',
             'period_end': '2026-01-31',
-            'fee_type': fee_type,
+            'fee_type': fee_type_id,
             'amount': 100,
         }
 
@@ -51,37 +57,40 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
             '/api/fee-types/', {'name': '水费', 'sort_order': 70}, format='json',
         )
         self.assertEqual(response.status_code, 201, response.data)
+        fee_id = response.data['id']
 
         response = client.post(
-            '/api/car-settlements/', self._settlement_payload('水费'), format='json',
+            '/api/car-settlements/', self._settlement_payload(fee_id), format='json',
         )
         self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(CarSettlement.objects.get().fee_type, '水费')
+        self.assertEqual(response.data['fee_type'], fee_id)
+        self.assertEqual(response.data['fee_type_name'], '水费')
+        self.assertEqual(CarSettlement.objects.get().fee_type.name, '水费')
 
     def test_unknown_type_rejected(self):
         response = self._as(self.admin).post(
-            '/api/car-settlements/', self._settlement_payload('不存在的费用'), format='json',
+            '/api/car-settlements/', self._settlement_payload(999999), format='json',
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn('fee_type', response.data)
 
     def test_inactive_type_rejected_for_new_record(self):
-        fee = SettlementFeeType.objects.get(name='押金')
+        fee = self._fee('押金')
         fee.is_active = False
         fee.save(update_fields=['is_active'])
 
         response = self._as(self.admin).post(
-            '/api/car-settlements/', self._settlement_payload('押金'), format='json',
+            '/api/car-settlements/', self._settlement_payload(fee.id), format='json',
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn('fee_type', response.data)
 
     def test_existing_record_keeps_inactive_type(self):
         """停用后，历史单据仍可编辑（不能因此锁死）"""
-        fee = SettlementFeeType.objects.get(name='押金')
+        fee = self._fee('押金')
         settlement = CarSettlement.objects.create(
             project_id='FT1', period_start='2026-01-01', period_end='2026-01-31',
-            fee_type='押金', amount=100,
+            fee_type=fee, amount=100,
         )
         fee.is_active = False
         fee.save(update_fields=['is_active'])
@@ -91,14 +100,39 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
         )
         self.assertEqual(response.status_code, 200, response.data)
 
+    def test_rename_applies_to_history(self):
+        """改名后历史单据自动跟随：结算表存的是外键，不是名称"""
+        fee = self._fee('电费')
+        settlement = CarSettlement.objects.create(
+            project_id='FT1', period_start='2026-01-01', period_end='2026-01-31',
+            fee_type=fee, amount=100,
+        )
+
+        response = self._as(self.admin).patch(
+            f'/api/fee-types/{fee.id}/', {'name': '电费（含损耗）'}, format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+        response = self._as(self.admin).get(f'/api/car-settlements/{settlement.id}/')
+        self.assertEqual(response.data['fee_type_name'], '电费（含损耗）')
+
+    def test_rename_to_existing_name_rejected(self):
+        fee = self._fee('分成')
+        response = self._as(self.admin).patch(
+            f'/api/fee-types/{fee.id}/', {'name': '电费'}, format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        fee.refresh_from_db()
+        self.assertEqual(fee.name, '分成')
+
     def test_used_type_cannot_be_deleted(self):
         settlement = CarSettlement.objects.create(
             project_id='FT1', period_start='2026-01-01', period_end='2026-01-31',
-            fee_type='电费', amount=100,
+            fee_type=self._fee('电费'), amount=100,
         )
         self.assertTrue(settlement.id)
 
-        fee = SettlementFeeType.objects.get(name='电费')
+        fee = self._fee('电费')
         response = self._as(self.admin).delete(f'/api/fee-types/{fee.id}/')
         self.assertEqual(response.status_code, 400)
         self.assertTrue(SettlementFeeType.objects.filter(id=fee.id).exists())
@@ -109,24 +143,19 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
         self.assertEqual(response.status_code, 204)
         self.assertFalse(SettlementFeeType.objects.filter(id=fee.id).exists())
 
-    def test_name_cannot_be_changed(self):
-        fee = SettlementFeeType.objects.get(name='分成')
-        response = self._as(self.admin).patch(
-            f'/api/fee-types/{fee.id}/', {'name': '分成（旧）'}, format='json',
-        )
-        self.assertEqual(response.status_code, 400)
-        fee.refresh_from_db()
-        self.assertEqual(fee.name, '分成')
-
     def test_options_endpoint_only_returns_active(self):
-        fee = SettlementFeeType.objects.get(name='场地费')
+        fee = self._fee('场地费')
         fee.is_active = False
         fee.save(update_fields=['is_active'])
 
         response = self._as(self.admin).get('/api/meta/settlement-fee-types/')
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn('场地费', response.data['fee_types'])
-        self.assertIn('电费', response.data['fee_types'])
+        items = response.data['fee_types']
+        names = [item['name'] for item in items]
+        self.assertNotIn('场地费', names)
+        self.assertIn('电费', names)
+        # 表单要用 id 提交
+        self.assertTrue(all('id' in item for item in items))
 
 
 class FeeTypePermissionTests(FeeTypeBaseTests):

@@ -110,18 +110,21 @@ class DashboardViewSet(viewsets.ViewSet):
         bike_settlements = {k: (v or 0) for k, v in bike_agg.items()}
 
         # —— 汽车费用类型分布 ——
-        car_fee_breakdown = list(
-            car(CarSettlement.objects).values('fee_type')
+        # 输出键仍是 fee_type（值为类型名称），前端图表无需改动
+        car_fee_breakdown = [
+            {'fee_type': row['fee_type__name'], 'amount': row['amount'] or 0}
+            for row in car(CarSettlement.objects).values('fee_type__name')
             .annotate(amount=Sum('amount'))
             .order_by('-amount')
-        )
+        ]
 
         # —— 单车费用类型分布 ——
-        bike_fee_breakdown = list(
-            bike(BikeSettlement.objects).values('fee_type')
+        bike_fee_breakdown = [
+            {'fee_type': row['fee_type__name'], 'amount': row['amount'] or 0}
+            for row in bike(BikeSettlement.objects).values('fee_type__name')
             .annotate(amount=Sum('amount'))
             .order_by('-amount')
-        )
+        ]
 
         # —— 汽车合同状态分布 ——
         # 按合同编号去重，与顶部「合同数」口径一致：

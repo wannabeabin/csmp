@@ -363,9 +363,9 @@ class BikeContract(BaseContract):
 class SettlementFeeType(models.Model):
     """结算费用类型字典
 
-    结算表仍以名称存储 fee_type（历史数据无需迁移），本表负责「有哪些
-    可选值、是否启用、排序」。名称一旦使用就不允许修改 —— 改名会让历史
-    单据的类型对不上，需要改名时请停用旧项、新增新项。
+    结算表通过外键引用本表，只存 id 不存名称：改名后历史单据自动跟随，
+    也不会出现「电费 / 电费 」这类同义异写把统计拆成两项。
+    本表负责「有哪些可选值、是否启用、排序」。
     """
 
     name = models.CharField('名称', max_length=30, unique=True)
@@ -396,8 +396,13 @@ class BaseSettlement(models.Model):
     contract_id = models.IntegerField('关联合同ID', blank=True, null=True)
     period_start = models.DateField('结算开始日期')
     period_end = models.DateField('结算结束日期')
-    # 可选值由 SettlementFeeType 字典维护，不再硬编码 choices
-    fee_type = models.CharField('费用类型', max_length=30)
+    # 外键关联费用类型字典：改名不会影响历史单据，删除受 PROTECT 保护
+    fee_type = models.ForeignKey(
+        SettlementFeeType,
+        on_delete=models.PROTECT,
+        related_name='%(class)s_settlements',
+        verbose_name='费用类型',
+    )
 
     # 金额（通用字段，用于统计汇总）
     amount = models.DecimalField(
@@ -459,12 +464,11 @@ class BaseSettlement(models.Model):
         abstract = True
         ordering = ['-period_end', '-created_at']
         indexes = [
-            models.Index(fields=['fee_type']),
+            # fee_type / payee_partner / payer_partner 是外键，Django 已自动建索引，
+            # 这里不再重复声明，避免同一列挂两条索引白占空间
             models.Index(fields=['period_start']),
             models.Index(fields=['is_paid']),
             models.Index(fields=['contract_id']),
-            models.Index(fields=['payee_partner']),
-            models.Index(fields=['payer_partner']),
         ]
 
     @property
@@ -496,14 +500,6 @@ class CarSettlement(BaseSettlement):
         db_table = 'car_settlements'
         verbose_name = '汽车结算'
         verbose_name_plural = '汽车结算'
-        indexes = [
-            models.Index(fields=['fee_type']),
-            models.Index(fields=['period_start']),
-            models.Index(fields=['is_paid']),
-            models.Index(fields=['contract_id']),
-            models.Index(fields=['payee_partner']),
-            models.Index(fields=['payer_partner']),
-        ]
 
 
 class BikeSettlement(BaseSettlement):
@@ -522,14 +518,6 @@ class BikeSettlement(BaseSettlement):
         db_table = 'bike_settlements'
         verbose_name = '单车结算'
         verbose_name_plural = '单车结算'
-        indexes = [
-            models.Index(fields=['fee_type']),
-            models.Index(fields=['period_start']),
-            models.Index(fields=['is_paid']),
-            models.Index(fields=['contract_id']),
-            models.Index(fields=['payee_partner']),
-            models.Index(fields=['payer_partner']),
-        ]
 
 
 # ============================================================

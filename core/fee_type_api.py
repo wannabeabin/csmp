@@ -1,8 +1,8 @@
 """费用类型字典 API
 
-结算表的 `fee_type` 按名称存储，可选值由本模块维护：
-新增类型、调整排序、停用（不再出现在下拉里，历史单据仍可查看）。
-名称创建后不允许修改 —— 改名会让历史单据的类型对不上。
+结算表通过外键引用本表，可选值由本模块维护：新增、改名、排序、停用。
+改名后历史单据自动跟随（结算表只存 id）；停用只是不再出现在新建下拉里，
+历史单据仍可查看与编辑。
 """
 from rest_framework import serializers, status, viewsets
 from rest_framework.permissions import IsAuthenticated
@@ -22,23 +22,29 @@ class SettlementFeeTypeSerializer(serializers.ModelSerializer):
             'used_count', 'created_at', 'updated_at',
         ]
         read_only_fields = ['created_at', 'updated_at', 'used_count']
+        extra_kwargs = {
+            'name': {
+                'error_messages': {
+                    'unique': '该费用类型已存在',
+                    'blank': '名称不能为空',
+                    'required': '请输入名称',
+                },
+            },
+        }
 
     def get_used_count(self, obj) -> int:
         """已被多少条结算记录使用，用于提示「不能直接删」"""
-        return (
-            CarSettlement.objects.filter(fee_type=obj.name).count()
-            + BikeSettlement.objects.filter(fee_type=obj.name).count()
-        )
+        return _used_count(obj)
 
     def validate_name(self, value):
-        value = (value or '').strip()
-        if not value:
-            raise serializers.ValidationError('名称不能为空')
-        if self.instance is not None and self.instance.name != value:
-            raise serializers.ValidationError(
-                '费用类型名称创建后不可修改；如需调整，请停用后新增一个'
-            )
-        return value
+        return (value or '').strip()
+
+
+def _used_count(fee_type):
+    return (
+        CarSettlement.objects.filter(fee_type=fee_type).count()
+        + BikeSettlement.objects.filter(fee_type=fee_type).count()
+    )
 
 
 class SettlementFeeTypeViewSet(viewsets.ModelViewSet):
@@ -56,12 +62,6 @@ class SettlementFeeTypeViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(is_active=True)
         return queryset
 
-    def _used_count(self, name):
-        return (
-            CarSettlement.objects.filter(fee_type=name).count()
-            + BikeSettlement.objects.filter(fee_type=name).count()
-        )
-
     def perform_create(self, serializer):
         instance = serializer.save()
         OperationLog.log(
@@ -70,21 +70,27 @@ class SettlementFeeTypeViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
+        old_name = serializer.instance.name
+        old_active = serializer.instance.is_active
         instance = serializer.save()
+        changes = {}
+        if old_name != instance.name:
+            changes['name'] = {'old': old_name, 'new': instance.name}
+        if old_active != instance.is_active:
+            changes['is_active'] = {'old': old_active, 'new': instance.is_active}
         OperationLog.log(
             self.request, 'update', 'settlement_fee_types',
             instance.id, instance.name,
-            {'is_active': instance.is_active, 'sort_order': instance.sort_order},
+            changes or {'sort_order': instance.sort_order},
         )
 
     def destroy(self, request, *args, **kwargs):
         """已被结算引用时只能停用，不能删除
 
-        物理删除会让历史单据的 fee_type 变成字典里的孤儿值，
-        下拉、筛选、统计都会出现「查得到但解释不了」的项。
+        外键是 PROTECT，硬删会直接抛 ProtectedError；这里先给出可读提示。
         """
         instance = self.get_object()
-        used = self._used_count(instance.name)
+        used = _used_count(instance)
         if used:
             return Response(
                 {'error': f'该类型已被 {used} 条结算记录使用，请改为停用'},

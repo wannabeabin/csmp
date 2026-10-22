@@ -4,7 +4,16 @@ import json
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
-from core.models import CarProject, CarContract, CarSettlement, CarProjectInvestment, OperationLog
+from core.models import (
+    CarProject, CarContract, CarSettlement, CarProjectInvestment,
+    OperationLog, SettlementFeeType,
+)
+
+def _fee(name='电费'):
+    """结算的费用类型已改为外键，测试统一从这里取字典项"""
+    obj, _ = SettlementFeeType.objects.get_or_create(name=name)
+    return obj
+
 
 
 class ContractApiTests(APITestCase):
@@ -133,7 +142,7 @@ class SettlementApiTests(APITestCase):
             'project_id': 'P200',
             'period_start': '2024-01-01',
             'period_end': '2024-01-31',
-            'fee_type': '电费',
+            'fee_type': _fee().id,
             'amount': '100.00',
         }
         payload.update(kwargs)
@@ -168,7 +177,7 @@ class SettlementApiTests(APITestCase):
     def test_search_by_project_name(self):
         CarSettlement.objects.create(
             project_id='P200', period_start='2024-01-01', period_end='2024-01-31',
-            fee_type='电费', amount='10.00',
+            fee_type=_fee(), amount='10.00',
         )
         r = self.client.get('/api/car-settlements/?search=结算小区')
         self.assertEqual(r.status_code, 200)
@@ -190,7 +199,7 @@ class ContractDeleteGuardTests(APITestCase):
         CarSettlement.objects.create(
             project_id='CDG1', contract_id=self.contract.id,
             period_start='2026-01-01', period_end='2026-01-31',
-            fee_type='电费', amount='100.00',
+            fee_type=_fee(), amount='100.00',
         )
 
         r = self.client.delete(f'/api/car-contracts/{self.contract.id}/')
@@ -219,7 +228,7 @@ class ContractDeleteGuardTests(APITestCase):
         CarSettlement.objects.create(
             project_id='CDG1', contract_id=self.contract.id,
             period_start='2026-01-01', period_end='2026-01-31',
-            fee_type='电费', amount='100.00',
+            fee_type=_fee(), amount='100.00',
         )
 
         self.client.delete(f'/api/car-contracts/{self.contract.id}/')

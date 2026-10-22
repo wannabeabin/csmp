@@ -45,17 +45,20 @@ def permission_groups():
 
 
 class SettlementFeeTypeOptionsView(APIView):
-    """结算费用类型选项 —— 数据源为费用类型字典（仅启用项）"""
+    """结算费用类型选项 —— 数据源为费用类型字典（仅启用项）
+
+    返回 id 与名称：结算表已改为外键，表单提交 id，展示用名称。
+    """
     permission_classes = [IsAuthenticated]
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        names = list(
+        items = list(
             SettlementFeeType.objects.filter(is_active=True)
             .order_by('sort_order', 'id')
-            .values_list('name', flat=True)
+            .values('id', 'name')
         )
-        return Response({'fee_types': names})
+        return Response({'fee_types': items})
 
 class PermissionMetaView(APIView):
     """权限位元数据 —— 前端按此动态渲染用户权限配置表单"""

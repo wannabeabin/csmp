@@ -58,11 +58,10 @@
           <el-input
             v-model="formData.name"
             maxlength="30"
-            :disabled="dialogMode === 'edit'"
             placeholder="如：水费"
           />
           <div v-if="dialogMode === 'edit'" class="form-hint">
-            名称创建后不可修改；如需调整，请停用后新增
+            改名后历史单据自动同步（结算表存的是类型 ID）
           </div>
         </el-form-item>
         <el-form-item label="排序" prop="sort_order">
