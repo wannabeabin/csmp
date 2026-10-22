@@ -173,8 +173,8 @@ class BaseContract(models.Model):
     ]
 
     STATUS_CHOICES = [
-        ('运营中', '运营中'),
-        ('已撤场', '已撤场'),
+        ('进行中', '进行中'),
+        ('已终止', '已终止'),
     ]
 
     DEPOSIT_STATUS_CHOICES = [
@@ -200,7 +200,7 @@ class BaseContract(models.Model):
         '合同类型', max_length=30, choices=CONTRACT_TYPE_CHOICES, default='项目合同'
     )
     status = models.CharField(
-        '状态', max_length=20, choices=STATUS_CHOICES, default='运营中'
+        '状态', max_length=20, choices=STATUS_CHOICES, default='进行中'
     )
 
     # 日期相关

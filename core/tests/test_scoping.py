@@ -231,7 +231,7 @@ class ImportScopeTests(ScopeBaseTests):
         ws = wb.active
         ws.append(headers)
         ws.append(['*必填'] + [''] * (len(headers) - 1))
-        ws.append(['SB1', '', '', '', '', 'HT-IMP-X', '', '项目合同', '运营中',
+        ws.append(['SB1', '', '', '', '', 'HT-IMP-X', '', '项目合同', '进行中',
                    '', '', '', '', '', '', '', ''])
         buf = io.BytesIO()
         wb.save(buf)
@@ -262,17 +262,17 @@ class WarningScopeTests(ScopeBaseTests):
 
         soon = timezone.now().date() + timedelta(days=10)
         self.c_a.end_date = soon
-        self.c_a.status = '运营中'
+        self.c_a.status = '进行中'
         self.c_a.save()
         self.c_b.end_date = soon
-        self.c_b.status = '运营中'
+        self.c_b.status = '进行中'
         self.c_b.save()
 
         self.bike_project = BikeProject.objects.create(
             project_id='SW1', project_name='单车项目', owner=self.owner_b,
         )
         self.bike_contract = BikeContract.objects.create(
-            project_id='SW1', contract_code='HT-BIKE', end_date=soon, status='运营中',
+            project_id='SW1', contract_code='HT-BIKE', end_date=soon, status='进行中',
         )
 
     def test_warning_only_returns_own_and_permitted_business_line(self):

@@ -43,7 +43,7 @@ class ContractExpiryWarningView(APIView):
                 CarContract.objects.select_related('project').filter(
                     end_date__gte=today,
                     end_date__lte=end_date,
-                    status='运营中',
+                    status='进行中',
                 ).order_by('end_date'),
                 request.user, 'car_contracts', 'view',
             )
@@ -73,7 +73,7 @@ class ContractExpiryWarningView(APIView):
                 BikeContract.objects.select_related('project').filter(
                     end_date__gte=today,
                     end_date__lte=end_date,
-                    status='运营中',
+                    status='进行中',
                 ).order_by('end_date'),
                 request.user, 'bike_contracts', 'view',
             )

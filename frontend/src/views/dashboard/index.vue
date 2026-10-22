@@ -19,7 +19,7 @@
         <el-card shadow="hover" class="stat-card card-green">
           <div class="card-icon"><el-icon><CircleCheck /></el-icon></div>
           <div class="card-content">
-            <div class="card-label">运营中合同</div>
+            <div class="card-label">进行中合同</div>
             <div class="card-value">{{ dashboard?.overview?.combined?.active_contracts || 0 }}</div>
             <div class="card-sub">
               汽车 {{ dashboard?.overview?.car?.active_contracts || 0 }} / 

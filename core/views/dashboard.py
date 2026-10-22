@@ -78,19 +78,19 @@ class DashboardViewSet(viewsets.ViewSet):
         # —— 汽车合同统计 ——
         car_total = car(CarContract.objects).values('contract_code').distinct().count()
         car_active = car(CarContract.objects).filter(
-            status='运营中'
+            status='进行中'
         ).values('contract_code').distinct().count()
         car_devices = car(CarContract.objects).filter(
-            status='运营中'
+            status='进行中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
 
         # —— 单车合同统计 ——
         bike_total = bike(BikeContract.objects).values('contract_code').distinct().count()
         bike_active = bike(BikeContract.objects).filter(
-            status='运营中'
+            status='进行中'
         ).values('contract_code').distinct().count()
         bike_devices = bike(BikeContract.objects).filter(
-            status='运营中'
+            status='进行中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
 
         # —— 汽车结算统计 ——

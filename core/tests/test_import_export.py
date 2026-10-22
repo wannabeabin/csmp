@@ -138,9 +138,9 @@ class ContractImportExportTests(APITestCase):
         f = SimpleUploadedFile('contracts.xlsx', content)
         return self.client.post('/api/car-contracts/import/', {'file': f}, format='multipart')
 
-    def test_import_rejects_deprecated_status(self):
+    def test_import_rejects_invalid_status(self):
         r = self._upload([[
-            'P800', '', '', '', '', 'HT-IMP1', '', '项目合同', '进行中',
+            'P800', '', '', '', '', 'HT-IMP1', '', '项目合同', '已到期',
             '', '', '', '', '', '', '', '', '', 0, 0, '未支付', '', '', '', '', '',
         ]])
         self.assertEqual(r.data['success_count'], 0)
@@ -148,7 +148,7 @@ class ContractImportExportTests(APITestCase):
 
     def test_import_rejects_unknown_project(self):
         r = self._upload([[
-            'P999', '', '', '', '', 'HT-IMP2', '', '项目合同', '运营中',
+            'P999', '', '', '', '', 'HT-IMP2', '', '项目合同', '进行中',
             '', '', '', '', '', '', '', '', '', 0, 0, '未支付', '', '', '', '', '',
         ]])
         self.assertEqual(r.data['success_count'], 0)

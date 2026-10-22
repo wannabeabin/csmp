@@ -42,7 +42,7 @@ class ContractApiTests(APITestCase):
         self.assertEqual(r.status_code, 201)
         self.assertEqual(r.data['project_name'], '钱江花园')
         self.assertEqual(r.data['city'], '杭州')
-        self.assertEqual(r.data['status'], '运营中')
+        self.assertEqual(r.data['status'], '进行中')
 
     def test_contract_reads_wechat_public_from_project(self):
         CarProject.objects.filter(project_id='P100').update(wechat_public='66物联')
@@ -54,10 +54,11 @@ class ContractApiTests(APITestCase):
         self.assertEqual(r.status_code, 201)
         self.assertEqual(r.data['wechat_public'], '66物联')
 
-    def test_deprecated_status_rejected(self):
+    def test_invalid_status_rejected(self):
+        """状态只接受「进行中 / 已终止」，其他值一律拒绝"""
         r = self.client.post(
             '/api/car-contracts/',
-            {'project_id': 'P100', 'contract_code': 'HT-003', 'status': '进行中'},
+            {'project_id': 'P100', 'contract_code': 'HT-003', 'status': '已到期'},
             format='json',
         )
         self.assertEqual(r.status_code, 400)

@@ -142,7 +142,7 @@ const defaultForm = () => ({
   contract_name: '',
   project_ids: [],
   contract_type: '项目合同',
-  status: '运营中',
+  status: '进行中',
   sign_date: '',
   party_a: '',
   party_b: '',

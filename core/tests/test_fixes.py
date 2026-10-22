@@ -469,19 +469,19 @@ class ContractEnumTests(FixBaseTests):
         }))
         CarProject.objects.create(project_id='EN1', project_name='枚举小区')
         CarContract.objects.create(
-            project_id='EN1', contract_code='EN-1', status='运营中',
+            project_id='EN1', contract_code='EN-1', status='进行中',
         )
 
     def test_batch_update_rejects_invalid_status(self):
         response = self._as(self.user).put('/api/car-contracts/batch-update/', {
             'contract_code': 'EN-1',
             'update_all': True,
-            'data': {'status': '进行中'},
+            'data': {'status': '已到期'},
         }, format='json')
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
-            CarContract.objects.get(contract_code='EN-1').status, '运营中',
+            CarContract.objects.get(contract_code='EN-1').status, '进行中',
         )
 
     def test_batch_create_rejects_invalid_status(self):

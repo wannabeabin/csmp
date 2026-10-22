@@ -404,10 +404,10 @@ const canEdit = computed(() =>
 const canImport = computed(() => userStore.hasPerm('can_import'))
 const canExport = computed(() => userStore.hasPerm('can_export'))
 
-const statusOptions = ['运营中', '已撤场']
+const statusOptions = ['进行中', '已终止']
 const typeOptions = ['项目合同', '框架协议', '补充协议', '施工', '借款', '通知', '撤场转让']
 
-const statusTagType = (status) => (status === '运营中' ? 'success' : 'warning')
+const statusTagType = (status) => (status === '进行中' ? 'success' : 'warning')
 
 // 列表数据
 const loading = ref(false)
@@ -506,7 +506,7 @@ const defaultFormData = () => ({
   contract_code: '',
   contract_name: '',
   contract_type: '项目合同',
-  status: '运营中',
+  status: '进行中',
   sign_date: '',
   start_date: '',
   end_date: '',

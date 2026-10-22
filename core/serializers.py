@@ -245,7 +245,7 @@ class ContractBatchCreateSerializer(serializers.Serializer):
         choices=BaseContract.CONTRACT_TYPE_CHOICES, required=False, default='项目合同',
     )
     status = serializers.ChoiceField(
-        choices=BaseContract.STATUS_CHOICES, required=False, default='运营中',
+        choices=BaseContract.STATUS_CHOICES, required=False, default='进行中',
     )
 
     sign_date = serializers.DateField(required=False, allow_null=True)
