@@ -47,9 +47,11 @@ class FeeTypeBaseTests(APITestCase):
 
 class FeeTypeCrudTests(FeeTypeBaseTests):
     def test_default_types_seeded(self):
+        """初始只给四项：电费、服务费、场地费、押金"""
         names = set(SettlementFeeType.objects.values_list('name', flat=True))
-        for name in ('电费', '服务费', '场地费', '分成', '押金', '其他'):
-            self.assertIn(name, names)
+        self.assertEqual(names, {'电费', '服务费', '场地费', '押金'})
+        for dropped in ('分成', '其他'):
+            self.assertNotIn(dropped, names)
 
     def test_new_type_can_be_created_and_used(self):
         client = self._as(self.admin)
@@ -117,13 +119,13 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
         self.assertEqual(response.data['fee_type_name'], '电费（含损耗）')
 
     def test_rename_to_existing_name_rejected(self):
-        fee = self._fee('分成')
+        fee = self._fee('押金')
         response = self._as(self.admin).patch(
             f'/api/fee-types/{fee.id}/', {'name': '电费'}, format='json',
         )
         self.assertEqual(response.status_code, 400)
         fee.refresh_from_db()
-        self.assertEqual(fee.name, '分成')
+        self.assertEqual(fee.name, '押金')
 
     def test_used_type_cannot_be_deleted(self):
         settlement = CarSettlement.objects.create(
@@ -174,4 +176,4 @@ class FeeTypePermissionTests(FeeTypeBaseTests):
         user = self._user('ft_list', {'settings.view': 'all'})
         response = self._as(user).get('/api/fee-types/')
         self.assertEqual(response.status_code, 200)
-        self.assertGreaterEqual(response.data['count'], 6)
+        self.assertEqual(response.data['count'], 4)
