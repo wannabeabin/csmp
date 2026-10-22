@@ -177,18 +177,6 @@ class BaseContract(models.Model):
         ('已撤场', '已撤场'),
     ]
 
-    SHARE_MODE_CHOICES = [
-        ('消费', '消费分成'),
-        ('固定管理费', '固定管理费'),
-        ('无', '无'),
-    ]
-
-    SHARE_FORM_CHOICES = [
-        ('线上分成', '线上分成'),
-        ('线下分成', '线下分成'),
-        ('无', '无'),
-    ]
-
     DEPOSIT_STATUS_CHOICES = [
         ('未支付', '未支付'),
         ('已支付', '已支付'),
@@ -220,24 +208,6 @@ class BaseContract(models.Model):
     start_date = models.DateField('开始日期', blank=True, null=True)
     end_date = models.DateField('结束日期', blank=True, null=True)
 
-    # 费用结算标准
-    electricity_standard = models.CharField('电费结算标准', max_length=100, blank=True, null=True)
-    site_standard = models.CharField('场地费结算标准', max_length=100, blank=True, null=True)
-    service_standard = models.CharField('服务费结算标准', max_length=100, blank=True, null=True)
-    settlement_standard = models.CharField('结算规则说明', max_length=200, blank=True, null=True)
-
-    # 分成相关
-    share_mode = models.CharField(
-        '分成模式', max_length=30, choices=SHARE_MODE_CHOICES, blank=True, null=True
-    )
-    share_form = models.CharField(
-        '分成形式', max_length=20, choices=SHARE_FORM_CHOICES, blank=True, null=True
-    )
-    share_ratio = models.DecimalField(
-        '分成比例', max_digits=8, decimal_places=4, default=Decimal('0'),
-        validators=[MinValueValidator(Decimal('0'))],
-    )
-
     # 押金相关
     deposit_amount = models.DecimalField(
         '押金金额', max_digits=12, decimal_places=2, default=Decimal('0'),
@@ -248,12 +218,6 @@ class BaseContract(models.Model):
     )
     deposit_paid_date = models.DateField('押金支付日期', blank=True, null=True)
     deposit_return_date = models.DateField('押金退还日期', blank=True, null=True)
-
-    # 人员与历史
-    department = models.CharField('部门', max_length=50, blank=True, null=True)
-    project_owner = models.CharField('项目负责人', max_length=50, blank=True, null=True)
-    salesman = models.CharField('业务员', max_length=50, blank=True, null=True)
-    history_contract = models.CharField('历史合同编号', max_length=50, blank=True, null=True)
 
     # 合同文件
     contract_file_name = models.CharField('合同文件名', max_length=255, blank=True, null=True,

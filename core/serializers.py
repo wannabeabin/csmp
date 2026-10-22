@@ -252,21 +252,6 @@ class ContractBatchCreateSerializer(serializers.Serializer):
     start_date = serializers.DateField(required=False, allow_null=True)
     end_date = serializers.DateField(required=False, allow_null=True)
 
-    electricity_standard = serializers.CharField(max_length=100, required=False, allow_null=True)
-    site_standard = serializers.CharField(max_length=100, required=False, allow_null=True)
-    service_standard = serializers.CharField(max_length=100, required=False, allow_null=True)
-    settlement_standard = serializers.CharField(max_length=200, required=False, allow_null=True)
-
-    share_mode = serializers.ChoiceField(
-        choices=BaseContract.SHARE_MODE_CHOICES, required=False, allow_null=True,
-    )
-    share_form = serializers.ChoiceField(
-        choices=BaseContract.SHARE_FORM_CHOICES, required=False, allow_null=True,
-    )
-    share_ratio = serializers.DecimalField(
-        max_digits=8, decimal_places=4, required=False, default=0
-    )
-
     deposit_amount = serializers.DecimalField(
         max_digits=12, decimal_places=2, required=False, default=0
     )
@@ -275,11 +260,6 @@ class ContractBatchCreateSerializer(serializers.Serializer):
     )
     deposit_paid_date = serializers.DateField(required=False, allow_null=True)
     deposit_return_date = serializers.DateField(required=False, allow_null=True)
-
-    department = serializers.CharField(max_length=50, required=False, allow_null=True)
-    project_owner = serializers.CharField(max_length=50, required=False, allow_null=True)
-    salesman = serializers.CharField(max_length=50, required=False, allow_null=True)
-    history_contract = serializers.CharField(max_length=50, required=False, allow_null=True)
     remark = serializers.CharField(required=False, allow_null=True)
 
 

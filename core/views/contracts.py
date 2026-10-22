@@ -47,8 +47,8 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
     """合同管理通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['status', 'contract_type', 'deposit_status', 'department', 'project']
-    search_fields = ['contract_code', 'contract_name', 'project__project_name', 'project__project_id', 'party_b', 'salesman', 'project_owner', 'department']
+    filterset_fields = ['status', 'contract_type', 'deposit_status', 'project']
+    search_fields = ['contract_code', 'contract_name', 'project__project_name', 'project__project_id', 'party_b']
     ordering_fields = ['sign_date', 'end_date', 'created_at', 'device_count']
     LOG_DESC_FIELDS = ['contract_code', 'project_name']
 
@@ -67,17 +67,12 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
         ('start_date', '开始日期'),
         ('end_date', '结束日期'),
         ('device_count', '设备数量'),
-        ('share_mode', '分成模式'),
-        ('share_ratio', '分成比例'),
         ('deposit_amount', '押金金额'),
         ('deposit_status', '押金状态'),
-        ('department', '部门'),
-        ('project_owner', '项目负责人'),
-        ('salesman', '业务员'),
         ('remark', '备注'),
     ]
     EXPORT_FILENAME = '合同导出'
-    EXPORT_NUMERIC_FIELDS = ('device_count', 'share_ratio', 'deposit_amount')
+    EXPORT_NUMERIC_FIELDS = ('device_count', 'deposit_amount')
 
     MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
 

@@ -83,8 +83,6 @@
           </template>
         </el-table-column>
         <el-table-column prop="party_b" label="乙方" width="120" show-overflow-tooltip />
-        <el-table-column prop="department" label="部门" width="100" show-overflow-tooltip />
-        <el-table-column prop="project_owner" label="项目负责人" width="100" show-overflow-tooltip />
         <el-table-column prop="device_count" label="设备数" width="80" align="center" />
         <el-table-column prop="sign_date" label="签订日期" width="110" align="center" />
         <el-table-column prop="end_date" label="到期日期" width="110" align="center" />
@@ -236,69 +234,6 @@
                   <el-date-picker v-model="formData.end_date" type="date" style="width: 100%" value-format="YYYY-MM-DD" />
                 </el-form-item>
               </el-col>
-              <el-col :span="12">
-                <el-form-item label="部门">
-                  <el-input v-model="formData.department" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="项目负责人">
-                  <el-input v-model="formData.project_owner" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="业务员">
-                  <el-input v-model="formData.salesman" />
-                </el-form-item>
-              </el-col>
-            </el-row>
-          </el-tab-pane>
-
-          <el-tab-pane label="费用与分成" name="fee">
-            <el-row :gutter="16">
-              <el-col :span="12">
-                <el-form-item label="电费标准">
-                  <el-input v-model="formData.electricity_standard" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="场地费标准">
-                  <el-input v-model="formData.site_standard" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="服务费标准">
-                  <el-input v-model="formData.service_standard" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="结算规则">
-                  <el-input v-model="formData.settlement_standard" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="分成模式">
-                  <el-select v-model="formData.share_mode" clearable style="width: 100%">
-                    <el-option label="消费分成" value="消费" />
-                    <el-option label="固定管理费" value="固定管理费" />
-                    <el-option label="无" value="无" />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="分成形式">
-                  <el-select v-model="formData.share_form" clearable style="width: 100%">
-                    <el-option label="线上分成" value="线上分成" />
-                    <el-option label="线下分成" value="线下分成" />
-                    <el-option label="无" value="无" />
-                  </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="分成比例">
-                  <el-input-number v-model="formData.share_ratio" :min="0" :max="1" :step="0.01" :precision="4" style="width: 100%" />
-                </el-form-item>
-              </el-col>
             </el-row>
           </el-tab-pane>
 
@@ -316,11 +251,6 @@
                     <el-option label="已支付" value="已支付" />
                     <el-option label="已退还" value="已退还" />
                   </el-select>
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="历史合同编号">
-                  <el-input v-model="formData.history_contract" />
                 </el-form-item>
               </el-col>
               <el-col :span="12">
@@ -580,21 +510,10 @@ const defaultFormData = () => ({
   sign_date: '',
   start_date: '',
   end_date: '',
-  electricity_standard: '',
-  site_standard: '',
-  service_standard: '',
-  settlement_standard: '',
-  share_mode: '',
-  share_form: '',
-  share_ratio: 0,
   deposit_amount: 0,
   deposit_status: '未支付',
   deposit_paid_date: '',
   deposit_return_date: '',
-  department: '',
-  project_owner: '',
-  salesman: '',
-  history_contract: '',
   remark: '',
   contract_file_name: '',
   contract_file_path: '',

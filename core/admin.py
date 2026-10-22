@@ -64,13 +64,12 @@ class BikeProjectAdmin(BaseProjectAdmin):
 class BaseContractAdmin(admin.ModelAdmin):
     """合同管理通用 Admin"""
     list_display = [
-        'contract_code', 'project', 'contract_type', 'status',
-        'department', 'project_owner', 'party_b',
+        'contract_code', 'project', 'contract_type', 'status', 'party_b',
         'sign_date', 'end_date', 'device_count',
         'contract_file_name',
     ]
-    list_filter = ['status', 'contract_type', 'project__province', 'project__city', 'deposit_status', 'department']
-    search_fields = ['contract_code', 'contract_name', 'project__project_name', 'party_b', 'salesman', 'project_owner', 'contract_file_name']
+    list_filter = ['status', 'contract_type', 'project__province', 'project__city', 'deposit_status']
+    search_fields = ['contract_code', 'contract_name', 'project__project_name', 'party_b', 'contract_file_name']
     date_hierarchy = 'sign_date'
     readonly_fields = ['created_at', 'updated_at', 'contract_file_uploaded_at']
 
@@ -96,17 +95,6 @@ class BaseContractAdmin(admin.ModelAdmin):
         ('日期信息', {
             'fields': [('sign_date', 'start_date', 'end_date')]
         }),
-        ('费用结算标准', {
-            'fields': [
-                'electricity_standard', 'site_standard',
-                'service_standard', 'settlement_standard',
-            ]
-        }),
-        ('分成相关', {
-            'fields': [
-                ('share_mode', 'share_form', 'share_ratio'),
-            ]
-        }),
         ('押金相关', {
             'fields': [
                 ('deposit_amount', 'deposit_status'),
@@ -114,7 +102,7 @@ class BaseContractAdmin(admin.ModelAdmin):
             ]
         }),
         ('其他', {
-            'fields': ['department', 'project_owner', 'salesman', 'history_contract', 'remark']
+            'fields': ['remark']
         }),
         ('合同文件', {
             'fields': [

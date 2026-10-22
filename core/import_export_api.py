@@ -78,19 +78,10 @@ CONTRACT_FIELDS = [
     ('sign_date', '签订日期', False),
     ('start_date', '开始日期', False),
     ('end_date', '结束日期', False),
-    ('electricity_standard', '电费结算标准', False),
-    ('site_standard', '场地费结算标准', False),
-    ('service_standard', '服务费结算标准', False),
-    ('settlement_standard', '结算规则说明', False),
-    ('share_mode', '分成模式', False),
-    ('share_form', '分成形式', False),
-    ('share_ratio', '分成比例', False),
     ('deposit_amount', '押金金额', False),
     ('deposit_status', '押金状态', False),
     ('deposit_paid_date', '押金支付日期', False),
     ('deposit_return_date', '押金退还日期', False),
-    ('salesman', '业务员', False),
-    ('history_contract', '历史合同编号', False),
     ('remark', '备注', False),
 ]
 
@@ -263,7 +254,7 @@ def _parse_value(value, field_name):
         except (ValueError, TypeError):
             raise ValueError(f'设备数量应为整数：{value}')
 
-    if field_name in ('share_ratio', 'deposit_amount', 'amount'):
+    if field_name in ('deposit_amount', 'amount'):
         if is_empty:
             return Decimal('0')
         try:
