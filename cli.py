@@ -129,6 +129,36 @@ def _check_python():
         return False, f'Django 未安装 ({e})'
 
 
+# requirements.txt 中的顶层导入名 → pip 包名
+# 只检查 Django 是不够的：从旧机器迁移环境、或项目升级新增依赖时，
+# Django 在、新依赖不在，cli.py 会跳过安装，直到跑 migrate 才抛
+# ModuleNotFoundError（现场看到的就是「数据库迁移失败」）。
+REQUIRED_IMPORTS = {
+    'django': 'Django',
+    'rest_framework': 'djangorestframework',
+    'drf_spectacular': 'drf-spectacular',
+    'corsheaders': 'django-cors-headers',
+    'django_filters': 'django-filter',
+    'openpyxl': 'openpyxl',
+    'psutil': 'psutil',
+    'dotenv': 'python-dotenv',
+}
+
+
+def _missing_deps():
+    """返回缺失依赖的 pip 包名列表，用于启动前补装"""
+    import importlib.util
+
+    missing = []
+    for module, package in REQUIRED_IMPORTS.items():
+        try:
+            if importlib.util.find_spec(module) is None:
+                missing.append(package)
+        except (ImportError, ValueError):
+            missing.append(package)
+    return missing
+
+
 def _get_psutil():
     """获取 psutil 模块，未安装则返回 None"""
     try:
@@ -308,6 +338,15 @@ def _run_migrations():
     )
     if result.returncode != 0:
         _err('数据库迁移失败')
+        detail = f'{result.stdout or ""}{result.stderr or ""}'
+        # 缺依赖的报错长得很像迁移失败（都在 Django 启动阶段抛出），
+        # 这里单独点出来，避免用户去翻迁移文件和数据库
+        if 'ModuleNotFoundError' in detail:
+            import re
+            match = re.search(r"No module named '([^']+)'", detail)
+            name = match.group(1) if match else '未知模块'
+            _warn(f'实际原因是缺少 Python 依赖：{name}')
+            _warn('这不是迁移脚本的问题，请先执行：pip install -r requirements.txt')
         if result.stdout:
             print(result.stdout)
         if result.stderr:
@@ -367,18 +406,17 @@ def _ensure_admin():
 
 def _prepare():
     """环境准备：检查依赖、构建前端、迁移数据库"""
-    # 检查 Django
-    ok, reason = _check_python()
-    if not ok:
-        _info(f'{reason}，开始安装依赖...')
+    # 逐个核对关键依赖，缺任意一个就整体补装一次
+    missing = _missing_deps()
+    if missing:
+        _info(f'缺少依赖：{", ".join(missing)}，开始安装...')
         if not _install_deps():
             return False
-    else:
-        # Django 已存在，但 psutil 可能缺失（老用户升级依赖时常见）
-        if _get_psutil() is None:
-            _info('缺少 psutil 依赖，正在安装...')
-            if not _install_deps():
-                return False
+
+    ok, reason = _check_python()
+    if not ok:
+        _err(f'{reason}，依赖安装后仍无法导入，请检查 Python 环境')
+        return False
 
     # 构建前端
     if not _build_frontend():

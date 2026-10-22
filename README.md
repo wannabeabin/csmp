@@ -366,6 +366,7 @@ DB_PORT=3306
 
 | 报错 | 原因 | 处理 |
 |---|---|---|
+| `ModuleNotFoundError: No module named 'drf_spectacular'`（或 `rest_framework` / `corsheaders` / `django_filters`） | 依赖没装全。常见于从旧机器搬环境、或项目升级后 requirements 新增了包 | `pip install -r requirements.txt`；`cli.py` 启动时会自动检测并补装 |
 | `Error loading psycopg2 or psycopg module` | 切了 PostgreSQL 但没装驱动 | `pip install "psycopg[binary]>=3.1"` |
 | `Error loading MySQLdb module` | 切了 MySQL 但没装驱动 | `pip install mysqlclient`（Linux 需先装 `default-libmysqlclient-dev gcc`） |
 | `ImproperlyConfigured: 服务无法启动，生产配置不完整` | `DEBUG=False` 但缺密钥或主机名 | 只在启动服务时拦，**不影响 `migrate`**；补齐 `DJANGO_SECRET_KEY`（≥50 位）与 `ALLOWED_HOSTS` |
