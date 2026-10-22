@@ -118,6 +118,7 @@ const menuList = [
   { path: '/documents', title: '项目文件', icon: 'Folder', perm: 'can_view_documents' },
   { path: '/misc', title: '杂项备查', icon: 'Collection', perm: 'can_view_misc' },
   { path: '/business-partners', title: '往来单位', icon: 'OfficeBuilding', perm: 'can_view_business_partners' },
+  { path: '/fee-types', title: '费用类型', icon: 'PriceTag', perm: 'can_view_settings' },
   { path: '/payback', title: '回本预测', icon: 'TrendCharts', perm: 'can_view_payback' },
   { path: '/roles', title: '角色管理', icon: 'Avatar', perm: 'can_manage_users' },
   { path: '/users', title: '用户管理', icon: 'User', perm: 'can_manage_users' },

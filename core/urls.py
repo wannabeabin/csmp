@@ -29,6 +29,7 @@ from drf_spectacular.views import (
 )
 from .user_api import UserViewSet
 from .role_api import RoleViewSet
+from .fee_type_api import SettlementFeeTypeViewSet
 from .password_reset_api import (
     PasswordResetRequestView,
     PasswordResetListView,
@@ -73,6 +74,9 @@ router.register(r'users', UserViewSet, basename='user')
 
 # 角色管理
 router.register(r'roles', RoleViewSet, basename='role')
+
+# 基础数据（费用类型字典）
+router.register(r'fee-types', SettlementFeeTypeViewSet, basename='fee-type')
 
 urlpatterns = [
     # 健康检查（无需认证，供探活）

@@ -14,6 +14,7 @@ from .models import (
     MiscellaneousRecord,
     BusinessPartner,
     OperationLog,
+    SettlementFeeType,
 )
 
 
@@ -369,6 +370,23 @@ class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
             raise serializers.ValidationError({'period_end': '结算结束日期不能早于开始日期'})
         _validate_contract_link(self, attrs)
         return attrs
+
+    def validate_fee_type(self, value):
+        """费用类型必须来自字典表且处于启用状态
+
+        编辑历史单据时允许保留原值（即使该类型后来被停用），
+        否则老单据连备注都改不了。
+        """
+        value = (value or '').strip()
+        if not value:
+            raise serializers.ValidationError('请选择费用类型')
+        if self.instance is not None and self.instance.fee_type == value:
+            return value
+        if not SettlementFeeType.objects.filter(name=value, is_active=True).exists():
+            raise serializers.ValidationError(
+                '该费用类型不存在或已停用，请先在「费用类型」中维护'
+            )
+        return value
 
     def validate_project_id(self, value):
         related_model = self.Meta.model._meta.get_field('project').related_model

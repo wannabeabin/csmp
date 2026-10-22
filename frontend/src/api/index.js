@@ -75,6 +75,14 @@ export const updateRole = (id, data) => request.put(`/roles/${id}/`, data)
 export const deleteRole = (id) => request.delete(`/roles/${id}/`)
 
 // ============================================================
+// 费用类型字典
+// ============================================================
+export const getFeeTypeList = (params) => request.get('/fee-types/', { params })
+export const createFeeType = (data) => request.post('/fee-types/', data)
+export const updateFeeType = (id, data) => request.put(`/fee-types/${id}/`, data)
+export const deleteFeeType = (id) => request.delete(`/fee-types/${id}/`)
+
+// ============================================================
 // 项目管理
 // ============================================================
 export const getProjectList = (type, params) => request.get(`/${type}-projects/`, { params })

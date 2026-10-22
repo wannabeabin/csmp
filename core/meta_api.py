@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
-from .models import BaseSettlement, UserProfile, OperationLog
+from .models import SettlementFeeType, UserProfile, OperationLog
 from . import rbac
 from django.db import connection
 from django.utils import timezone
@@ -45,14 +45,17 @@ def permission_groups():
 
 
 class SettlementFeeTypeOptionsView(APIView):
-    """结算费用类型选项 —— 数据源为 BaseSettlement.FEE_TYPE_CHOICES"""
+    """结算费用类型选项 —— 数据源为费用类型字典（仅启用项）"""
     permission_classes = [IsAuthenticated]
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        return Response({
-            'fee_types': [value for value, _label in BaseSettlement.FEE_TYPE_CHOICES],
-        })
+        names = list(
+            SettlementFeeType.objects.filter(is_active=True)
+            .order_by('sort_order', 'id')
+            .values_list('name', flat=True)
+        )
+        return Response({'fee_types': names})
 
 class PermissionMetaView(APIView):
     """权限位元数据 —— 前端按此动态渲染用户权限配置表单"""

@@ -13,6 +13,7 @@ from .models import (
     MiscellaneousRecord,
     BusinessPartner,
     OperationLog,
+    SettlementFeeType,
 )
 
 
@@ -416,3 +417,23 @@ class OperationLogAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return request.user.is_superuser
+
+
+# ============================================================
+# 费用类型字典 Admin
+# ============================================================
+
+@admin.register(SettlementFeeType)
+class SettlementFeeTypeAdmin(admin.ModelAdmin):
+    """费用类型 Admin —— 名称建立后不建议改名，避免历史单据对不上"""
+    list_display = ['name', 'sort_order', 'is_active', 'remark', 'updated_at']
+    list_editable = ['sort_order', 'is_active']
+    search_fields = ['name']
+    ordering = ['sort_order', 'id']
+    readonly_fields = ['created_at', 'updated_at']
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = list(super().get_readonly_fields(request, obj))
+        if obj is not None:
+            fields.append('name')
+        return fields

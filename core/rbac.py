@@ -53,6 +53,7 @@ MODULES = [
     ('partners', '往来单位', ['view', 'create', 'update', 'delete', 'export']),
     ('logs', '操作日志', ['view', 'export']),
     ('users', '用户管理', ['view', 'create', 'update', 'delete']),
+    ('settings', '基础数据', ['view', 'create', 'update', 'delete']),
 ]
 MODULE_LABELS = {code: label for code, label, _ in MODULES}
 MODULE_ACTIONS = {code: actions for code, _, actions in MODULES}
@@ -65,6 +66,7 @@ MODULE_SCOPES = {
     'partners': ['none', 'all'],
     'logs': ['none', 'all'],
     'users': ['none', 'all'],
+    'settings': ['none', 'all'],
 }
 DEFAULT_MODULE_SCOPES = ['none', 'own', 'dept', 'all']
 
@@ -86,6 +88,7 @@ LEGACY_VIEW_MAP = {
     'can_view_misc': ['misc.view'],
     'can_view_business_partners': ['partners.view'],
     'can_view_logs': ['logs.view'],
+    'can_view_settings': ['settings.view'],
 }
 
 LEGACY_EDIT_MAP = {
@@ -103,6 +106,7 @@ LEGACY_EDIT_MAP = {
     'can_edit_misc': ['misc.create', 'misc.update', 'misc.delete'],
     'can_edit_business_partners': ['partners.create', 'partners.update', 'partners.delete'],
     'can_manage_users': ['users.view', 'users.create', 'users.update', 'users.delete'],
+    'can_edit_settings': ['settings.create', 'settings.update', 'settings.delete'],
 }
 
 # 全局开关作用于所有支持该动作的模块
@@ -299,6 +303,8 @@ def _build_finance():
     _grant(m, 'misc', ['view'])
     _grant(m, 'partners', ['view'])
     _grant(m, 'logs', ['view', 'export'])
+    # 财务需要维护费用类型（不授予删除，避免误删被引用的类型）
+    _grant(m, 'settings', ['view', 'create', 'update'])
     return m
 
 

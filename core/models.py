@@ -360,22 +360,44 @@ class BikeContract(BaseContract):
 # 结算表抽象基类
 # ============================================================
 
+class SettlementFeeType(models.Model):
+    """结算费用类型字典
+
+    结算表仍以名称存储 fee_type（历史数据无需迁移），本表负责「有哪些
+    可选值、是否启用、排序」。名称一旦使用就不允许修改 —— 改名会让历史
+    单据的类型对不上，需要改名时请停用旧项、新增新项。
+    """
+
+    name = models.CharField('名称', max_length=30, unique=True)
+    sort_order = models.IntegerField('排序', default=0)
+    is_active = models.BooleanField('启用', default=True)
+    remark = models.CharField('备注', max_length=200, blank=True, null=True)
+
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        db_table = 'settlement_fee_types'
+        verbose_name = '费用类型'
+        verbose_name_plural = '费用类型'
+        ordering = ['sort_order', 'id']
+        indexes = [
+            models.Index(fields=['sort_order']),
+            models.Index(fields=['is_active']),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class BaseSettlement(models.Model):
     """结算表抽象基类 — 汽车结算、单车结算共用字段"""
-
-    FEE_TYPE_CHOICES = [
-        ('电费', '电费'),
-        ('服务费', '服务费'),
-        ('场地费', '场地费'),
-        ('分成', '分成'),
-        ('押金', '押金'),
-        ('其他', '其他'),
-    ]
 
     contract_id = models.IntegerField('关联合同ID', blank=True, null=True)
     period_start = models.DateField('结算开始日期')
     period_end = models.DateField('结算结束日期')
-    fee_type = models.CharField('费用类型', max_length=30, choices=FEE_TYPE_CHOICES)
+    # 可选值由 SettlementFeeType 字典维护，不再硬编码 choices
+    fee_type = models.CharField('费用类型', max_length=30)
 
     # 金额（通用字段，用于统计汇总）
     amount = models.DecimalField(
@@ -996,6 +1018,7 @@ class OperationLog(models.Model):
         ('business_partners', '往来单位'),
         ('user_profiles', '用户账号'),
         ('roles', '角色权限'),
+        ('settlement_fee_types', '费用类型'),
     ]
 
     user = models.ForeignKey(

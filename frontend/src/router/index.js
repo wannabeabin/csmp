@@ -87,6 +87,12 @@ const routes = [
         meta: { title: '往来单位', icon: 'OfficeBuilding', perm: 'can_view_business_partners' },
       },
       {
+        path: 'fee-types',
+        name: 'FeeTypes',
+        component: () => import('@/views/settings/fee-types.vue'),
+        meta: { title: '费用类型', icon: 'PriceTag', perm: 'can_view_settings' },
+      },
+      {
         path: 'payback',
         name: 'Payback',
         component: () => import('@/views/payback/index.vue'),

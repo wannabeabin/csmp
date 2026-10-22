@@ -538,6 +538,8 @@ const handleAdd = () => {
   Object.assign(formData, defaultFormData())
   dialogMode.value = 'add'
   dialogVisible.value = true
+  // 费用类型可能在另一个页面刚维护过，打开表单时刷新一次下拉
+  loadFeeTypes()
 }
 
 const handleEdit = (row) => {
@@ -546,6 +548,7 @@ const handleEdit = (row) => {
   })
   dialogMode.value = 'edit'
   dialogVisible.value = true
+  loadFeeTypes()
 }
 
 const handleView = (row) => {
