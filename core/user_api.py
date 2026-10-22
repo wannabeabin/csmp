@@ -8,6 +8,7 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -236,7 +237,10 @@ class UserViewSet(viewsets.ViewSet):
                 'is_active': u.is_active,
                 'is_staff': u.is_staff,
                 'is_superuser': u.is_superuser,
-                'date_joined': u.date_joined.strftime('%Y-%m-%d') if u.date_joined else '',
+                'date_joined': (
+                    timezone.localtime(u.date_joined).strftime('%Y-%m-%d')
+                    if u.date_joined else ''
+                ),
                 'permissions': rbac.legacy_permissions(u),
                 **_role_payload(profile),
             })
@@ -261,6 +265,16 @@ class UserViewSet(viewsets.ViewSet):
         if User.objects.filter(username=username).exists():
             return Response(
                 {'error': '用户名已存在'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # 新建账号同样要过密码强度校验：改密码有校验、建号没有，
+        # 等于给弱口令留了一个后门
+        try:
+            validate_password(password)
+        except DjangoValidationError as exc:
+            return Response(
+                {'error': '；'.join(exc.messages)},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

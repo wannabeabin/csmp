@@ -500,7 +500,9 @@ class ImportView(APIView):
 
         created_count = 0
         errors = []
-        log_items = []  # (record_id, record_desc, changes)，用于批量补写操作日志
+        # 按动作分组：项目表走「已存在则更新」的幂等导入，
+        # 全部记成 create 会让审计看不出哪些行是覆盖
+        log_items = {'create': [], 'update': []}
 
         for row_idx, row in enumerate(rows, start=data_start + 1):
             # 跳过真正的空行（注意别把「全 0 / False」这类有效数据行判成空行）
@@ -561,18 +563,21 @@ class ImportView(APIView):
 
                 obj = serializer.save(**save_kwargs)
                 created_count += 1
-                log_items.append((obj.id, _record_desc(obj, data_type), None))
+                action = 'update' if instance is not None else 'create'
+                log_items[action].append((obj.id, _record_desc(obj, data_type), None))
 
             except Exception as e:
                 errors.append(f'第{row_idx}行：{str(e)}')
 
         # 批量补写操作日志，保持「全表增删改自动审计」的一致性
-        if log_items:
+        for action, items in log_items.items():
+            if not items:
+                continue
             try:
                 OperationLog.log_many(
-                    request, 'create',
+                    request, action,
                     LOG_TABLE_NAMES.get(data_type, data_type),
-                    log_items,
+                    items,
                 )
             except Exception:
                 pass
@@ -725,7 +730,7 @@ class ExportView(APIView):
             'car-settlements': '汽车结算',
             'bike-settlements': '单车结算',
         }
-        today = timezone.now().strftime('%Y%m%d')
+        today = timezone.localdate().strftime('%Y%m%d')
         filename = f'{type_names.get(data_type, "数据")}导出_{today}.xlsx'
 
         response = HttpResponse(

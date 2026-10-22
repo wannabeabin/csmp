@@ -135,9 +135,12 @@ class PasswordResetListView(APIView):
                     else None
                 ),
                 'handled_by': handled_by_name,
-                'handled_at': req.handled_at.strftime('%Y-%m-%d %H:%M') if req.handled_at else '',
+                'handled_at': (
+                    timezone.localtime(req.handled_at).strftime('%Y-%m-%d %H:%M')
+                    if req.handled_at else ''
+                ),
                 'handle_remark': req.handle_remark,
-                'created_at': req.created_at.strftime('%Y-%m-%d %H:%M'),
+                'created_at': timezone.localtime(req.created_at).strftime('%Y-%m-%d %H:%M'),
             })
 
         return Response({

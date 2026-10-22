@@ -49,7 +49,9 @@ class DashboardViewSet(viewsets.ViewSet):
     def _build_payload(self):
         from ..scoping import visible_ids_by_module
 
-        today = timezone.now().date()
+        # 必须用本地日期：timezone.now() 是 UTC，北京时间每月 1 号 0-8 点
+        # 取到的还是上月最后一天，「本月已付」会整段错到上个月
+        today = timezone.localdate()
         first_day_of_month = today.replace(day=1)
 
         # 看板按自己的范围取可见项目；None 表示该业务线不限制

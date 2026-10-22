@@ -202,7 +202,7 @@ class ExcelExportMixin:
         wb.save(buffer)
         buffer.seek(0)
 
-        today = timezone.now().strftime('%Y%m%d')
+        today = timezone.localdate().strftime('%Y%m%d')
         filename = f'{self.EXPORT_FILENAME}_{today}.xlsx'
         encoded = quote(filename)
 

@@ -1,5 +1,6 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.core.exceptions import ObjectDoesNotExist
 from django.core.validators import MinValueValidator
 from decimal import Decimal
 
@@ -281,13 +282,27 @@ class BaseContract(models.Model):
 
     @property
     def project_name(self):
-        """项目名称（只读，来源于项目表，供日志描述与导出复用）"""
-        return self.project.project_name if self.project_id else ''
+        """项目名称（只读，来源于项目表，供日志描述与导出复用）
+
+        外键是 db_constraint=False 的软约束，历史脏数据可能指向已不存在的
+        项目；这里吞掉异常，避免整张列表因为一条坏数据直接 500。
+        """
+        if not self.project_id:
+            return ''
+        try:
+            return self.project.project_name
+        except ObjectDoesNotExist:
+            return ''
 
     @property
     def wechat_public(self):
         """公众号（只读，统一取自项目表）"""
-        return self.project.wechat_public if self.project_id else None
+        if not self.project_id:
+            return None
+        try:
+            return self.project.wechat_public
+        except ObjectDoesNotExist:
+            return None
 
     def __str__(self):
         return f'{self.contract_code} - {self.project_name}'
@@ -464,7 +479,12 @@ class BaseSettlement(models.Model):
 
     @property
     def project_name(self):
-        return self.project.project_name if self.project_id else ''
+        if not self.project_id:
+            return ''
+        try:
+            return self.project.project_name
+        except ObjectDoesNotExist:
+            return ''
 
     def __str__(self):
         return f'{self.project_name} - {self.fee_type} - {self.amount}'
@@ -624,7 +644,12 @@ class BaseProjectInvestment(models.Model):
 
     @property
     def project_name(self):
-        return self.project.project_name if self.project_id else ''
+        if not self.project_id:
+            return ''
+        try:
+            return self.project.project_name
+        except ObjectDoesNotExist:
+            return ''
 
     def __str__(self):
         return f'{self.project_name} - {self.investment_type} - {self.amount}'

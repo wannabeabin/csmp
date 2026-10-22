@@ -29,6 +29,10 @@ RUN pip install -r requirements.txt
 COPY . .
 COPY --from=frontend-builder /build/dist ./frontend/dist
 
+# 收集静态文件到 STATIC_ROOT：生产环境 /static/ 由这里提供，
+# 漏了这步 admin 后台会完全没有样式（只有前端 dist 的 JS/CSS）
+RUN python manage.py collectstatic --noinput
+
 RUN mkdir -p /app/data /app/media /app/logs /app/backups
 
 EXPOSE 8000

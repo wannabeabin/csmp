@@ -95,7 +95,8 @@ def _build_row_data(records):
 
 def _build_context(project_name, records, contract, payee_partner, fee_type_label=None):
     """构建单值上下文"""
-    now = timezone.now()
+    # 制单日期用本地时间：localtime 后 strftime 才是北京时间当天
+    now = timezone.localtime()
 
     # 我方公司：合同甲方（party_a）是付款方，即我方；
     # 收款方取自乙方/往来单位，两者不要混用。
@@ -189,7 +190,7 @@ def generate_settlement_excel(vehicle_type, project_id, template_id,
     # 调用模板引擎填充
     buffer = fill_template(template_path, context, row_data)
 
-    today = timezone.now().strftime('%Y%m%d')
+    today = timezone.localdate().strftime('%Y%m%d')
     filename = f'{project_name}_{fee_type_label}结算单_{today}.xlsx'
 
     return filename, buffer

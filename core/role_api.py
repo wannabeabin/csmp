@@ -109,9 +109,12 @@ class RoleViewSet(viewsets.ModelViewSet):
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
-        if instance.is_system and instance.code == 'admin' and not request.user.is_superuser:
+        # 内置角色（admin/finance/operator/viewer）只允许超管维护：
+        # 否则有 users.update 的人可以把 viewer 改成全业务权限再分配给自己，
+        # 绕过「不能授予 users.*」的限制实现提权。
+        if instance.is_system and not request.user.is_superuser:
             return Response(
-                {'error': '只有超级管理员可以修改管理员角色'},
+                {'error': '内置角色只能由超级管理员修改'},
                 status=status.HTTP_403_FORBIDDEN,
             )
         if not self._guard_escalation(request.data.get('permissions')):

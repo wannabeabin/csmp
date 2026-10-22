@@ -30,7 +30,8 @@ class ContractExpiryWarningView(APIView):
             days = settings.CONTRACT_EXPIRE_WARNING_DAYS
         # 负数会让区间倒挂（返回空列表），过大则退化成全表扫描
         days = max(0, min(days, 3650))
-        today = timezone.now().date()
+        # 本地日期，避免北京时间凌晨按 UTC 算成前一天，到期天数整体偏一天
+        today = timezone.localdate()
         end_date = today + timedelta(days=days)
 
         # 汽车合同：先看业务线权限，再按数据范围过滤

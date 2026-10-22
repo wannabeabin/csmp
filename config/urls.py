@@ -44,14 +44,24 @@ urlpatterns = [
     path('api/', include('core.urls')),
 ]
 
-# 媒体文件
+# 媒体文件（仅开发环境；生产请由 Nginx 或下载接口提供）
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
-    urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
 
-# 前端静态资源（构建后的 JS/CSS）
+# 静态资源（前端 JS/CSS + admin 样式）
+#
+# 优先用 collectstatic 的产物（STATIC_ROOT）：那里同时包含 Django admin
+# 的样式，只指向前端 dist 会让 /admin/ 变成无样式页面。
+# 没跑过 collectstatic 时回退到前端构建目录，至少业务页面能用。
 frontend_static = settings.FRONTEND_DIST / 'static'
-if frontend_static.exists():
+static_root = settings.STATIC_ROOT
+_has_collected = static_root.exists() and any(static_root.iterdir())
+
+if _has_collected:
+    urlpatterns += [
+        re_path(r'^static/(?P<path>.*)$', serve, {'document_root': str(static_root)}),
+    ]
+elif frontend_static.exists():
     urlpatterns += [
         re_path(r'^static/(?P<path>.*)$', serve, {'document_root': str(frontend_static)}),
     ]

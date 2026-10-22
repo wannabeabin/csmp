@@ -613,6 +613,98 @@ class ResetPasswordCommandTests(FixBaseTests):
         self.assertTrue(user.check_password('NewPass!2345'))
 
 
+class ContractLinkTests(FixBaseTests):
+    """结算/投入的 contract_id 是软关联，必须校验存在性与归属"""
+
+    def setUp(self):
+        self.user = self._user('fix_link')
+        self._assign(self.user, self._role('fix_r22', {
+            'car_settlements.view': 'all',
+            'car_settlements.create': 'all',
+            'car_projects.view': 'all',
+        }))
+        CarProject.objects.create(project_id='LK1', project_name='本项目')
+        CarProject.objects.create(project_id='LK2', project_name='别的项目')
+        self.contract = CarContract.objects.create(
+            project_id='LK1', contract_code='LK-C1',
+        )
+        self.other_contract = CarContract.objects.create(
+            project_id='LK2', contract_code='LK-C2',
+        )
+
+    def _payload(self, contract_id):
+        return {
+            'project_id': 'LK1',
+            'period_start': '2026-01-01',
+            'period_end': '2026-01-31',
+            'fee_type': '电费',
+            'amount': 100,
+            'contract_id': contract_id,
+        }
+
+    def test_missing_contract_rejected(self):
+        response = self._as(self.user).post(
+            '/api/car-settlements/', self._payload(999999), format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('contract_id', response.data)
+
+    def test_contract_of_other_project_rejected(self):
+        response = self._as(self.user).post(
+            '/api/car-settlements/', self._payload(self.other_contract.id), format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('contract_id', response.data)
+
+    def test_matching_contract_accepted(self):
+        response = self._as(self.user).post(
+            '/api/car-settlements/', self._payload(self.contract.id), format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+
+
+class BuiltinRoleProtectionTests(FixBaseTests):
+    """内置角色只能由超管修改，避免「改 viewer 再分配给自己」提权"""
+
+    def test_non_superuser_cannot_edit_builtin_role(self):
+        user = self._user('fix_role_mgr')
+        self._assign(user, self._role('fix_r23', {
+            'users.view': 'all',
+            'users.update': 'all',
+        }))
+        viewer = Role.objects.get(code='viewer')
+
+        response = self._as(user).patch(
+            f'/api/roles/{viewer.id}/',
+            {'permissions': {'car_contracts.create': 'all'}},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 403)
+        viewer.refresh_from_db()
+        self.assertNotIn('car_contracts.create', viewer.permissions)
+
+
+class WeakPasswordTests(FixBaseTests):
+    """新建账号也要过密码强度校验"""
+
+    def test_weak_password_rejected_on_create(self):
+        user = self._user('fix_pwd_admin')
+        self._assign(user, self._role('fix_r24', {
+            'users.view': 'all',
+            'users.create': 'all',
+        }))
+
+        response = self._as(user).post('/api/users/', {
+            'username': 'weak_user',
+            'password': '123456',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 400)
+        from django.contrib.auth.models import User as AuthUser
+        self.assertFalse(AuthUser.objects.filter(username='weak_user').exists())
+
+
 class ApiMetadataTests(FixBaseTests):
     """options 下拉不能占用 DRF 的 APIView.options"""
 

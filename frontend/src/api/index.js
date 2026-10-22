@@ -228,7 +228,13 @@ export const exportQueryExcel = (apiPath, params, defaultFilename) => {
 // 导出数据（按筛选条件，走后端模板字段）
 export const exportData = (dataType, params) => {
   const queryStr = new URLSearchParams(params || {}).toString()
-  const today = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  // 用本地日期拼文件名：toISOString 是 UTC，北京时间 8 点前会写成昨天
+  const now = new Date()
+  const today = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('')
   return downloadWithToken(
     `/api/${dataType}/export/?${queryStr}`,
     `${TYPE_NAMES[dataType] || '数据'}导出_${today}.xlsx`,

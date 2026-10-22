@@ -287,6 +287,9 @@
           <el-col :span="12">
             <el-form-item label="关联合同ID">
               <el-input-number v-model="formData.contract_id" :min="0" style="width: 100%" />
+              <div style="font-size: 12px; color: var(--el-text-color-secondary)">
+                选填；填写时须为本项目下的合同记录ID
+              </div>
             </el-form-item>
           </el-col>
           <el-col :span="12">
