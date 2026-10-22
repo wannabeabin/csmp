@@ -213,11 +213,21 @@ class BaseContractSerializer(serializers.ModelSerializer):
         return attrs
 
     def validate_project_id(self, value):
-        """强制从项目表选择：未登记或不在数据范围内的小区ID一律拒绝"""
+        """强制从项目表选择：未登记或不在数据范围内的小区ID一律拒绝
+
+        已撤场的项目不再接受新合同；但编辑历史合同不受限制 —— 否则
+        项目撤场后连把合同置为「已终止」都做不到。
+        """
         related_model = self.Meta.model._meta.get_field('project').related_model
-        if not related_model.objects.filter(project_id=value).exists():
+        project = related_model.objects.filter(project_id=value).first()
+        if not project:
             raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
+        # 先判权限再判状态，避免向无权限用户泄露项目是否已撤场
         _check_project_scope(self, value)
+        if self.instance is None and project.status == '已撤场':
+            raise serializers.ValidationError(
+                f'项目「{project.project_name}」已撤场，不能新增合同'
+            )
         return value
 
 

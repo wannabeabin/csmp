@@ -76,6 +76,50 @@ class ContractApiTests(APITestCase):
         )
         self.assertEqual(r.status_code, 400)
 
+    def test_archived_project_rejects_new_contract(self):
+        """已撤场项目不再接受新合同"""
+        self.project.status = '已撤场'
+        self.project.save(update_fields=['status'])
+
+        r = self.client.post(
+            '/api/car-contracts/',
+            {'project_id': 'P100', 'contract_code': 'HT-ARC-1'},
+            format='json',
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('已撤场', str(r.data))
+        self.assertFalse(CarContract.objects.filter(contract_code='HT-ARC-1').exists())
+
+    def test_archived_project_allows_editing_existing_contract(self):
+        """撤场后仍要把存续合同置为已终止，编辑不能被拦"""
+        r = self.client.post(
+            '/api/car-contracts/',
+            {'project_id': 'P100', 'contract_code': 'HT-ARC-2'},
+            format='json',
+        )
+        cid = r.data['id']
+        self.project.status = '已撤场'
+        self.project.save(update_fields=['status'])
+
+        r = self.client.patch(
+            f'/api/car-contracts/{cid}/', {'status': '已终止'}, format='json',
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['status'], '已终止')
+
+    def test_archived_project_rejected_in_batch_create(self):
+        """批量新增与单条新增同口径，不能成为绕过入口"""
+        self.project.status = '已撤场'
+        self.project.save(update_fields=['status'])
+
+        # 批量新增只接受 multipart（要与合同文件一起提交）
+        r = self.client.post('/api/car-contracts/batch-create/', {
+            'project_ids': json.dumps(['P100']),
+            'contract_code': 'HT-ARC-3',
+        }, format='multipart')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('已撤场', str(r.data))
+
     def test_batch_create_dedupes_projects(self):
         p2 = CarProject.objects.create(project_id='P101', project_name='西溪里')
         r = self.client.post(

@@ -141,15 +141,25 @@ class ContractImportExportTests(APITestCase):
     def test_import_rejects_invalid_status(self):
         r = self._upload([[
             'P800', '', '', '', '', 'HT-IMP1', '', '项目合同', '已到期',
-            '', '', '', '', '', '', '', '', '', 0, 0, '未支付', '', '', '', '', '',
+            '', '', '', 0, '未支付', '', '', '',
         ]])
         self.assertEqual(r.data['success_count'], 0)
         self.assertFalse(CarContract.objects.filter(contract_code='HT-IMP1').exists())
 
+    def test_import_rejects_archived_project(self):
+        """已撤场项目的行单独报错，其余行不受影响"""
+        CarProject.objects.filter(project_id='P800').update(status='已撤场')
+        r = self._upload([[
+            'P800', '', '', '', '', 'HT-ARC', '', '项目合同', '进行中',
+            '', '', '', 0, '未支付', '', '', '',
+        ]])
+        self.assertEqual(r.data['success_count'], 0)
+        self.assertFalse(CarContract.objects.filter(contract_code='HT-ARC').exists())
+
     def test_import_rejects_unknown_project(self):
         r = self._upload([[
             'P999', '', '', '', '', 'HT-IMP2', '', '项目合同', '进行中',
-            '', '', '', '', '', '', '', '', '', 0, 0, '未支付', '', '', '', '', '',
+            '', '', '', 0, '未支付', '', '', '',
         ]])
         self.assertEqual(r.data['success_count'], 0)
         self.assertFalse(CarContract.objects.filter(contract_code='HT-IMP2').exists())

@@ -306,6 +306,17 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # 已撤场项目不再接受新合同，与单条新增、导入保持同一口径
+        archived = list(
+            project_model.objects.filter(project_id__in=project_ids, status='已撤场')
+            .values_list('project_name', flat=True)
+        )
+        if archived:
+            return Response(
+                {'error': f'以下项目已撤场，不能新增合同：{"、".join(archived)}'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # 处理文件上传（先落盘，事务失败时回收，避免留下孤儿文件）
         uploaded_file = request.FILES.get('file')
         file_info = {}
