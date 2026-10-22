@@ -53,6 +53,36 @@ class ProjectApiTests(APITestCase):
         self.assertIn('project_id', r.data)
         self.assertFalse(CarProject.objects.filter(project_name='A').exists())
 
+    def test_cannot_archive_project_with_active_contracts(self):
+        """栈式退出：名下有进行中的合同，项目不能撤场"""
+        r = self._create(project_id='PA1', project_name='待撤场小区')
+        pid = r.data['id']
+        CarContract.objects.create(project_id='PA1', contract_code='HT-PA1')
+
+        r = self.client.patch(f'/api/car-projects/{pid}/', {'status': '已撤场'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('进行中的合同', str(r.data))
+        self.assertIn('HT-PA1', str(r.data))
+        # 状态不能被改掉
+        self.assertEqual(CarProject.objects.get(id=pid).status, '运营中')
+
+    def test_can_archive_project_after_terminating_contracts(self):
+        r = self._create(project_id='PA2', project_name='可撤场小区')
+        pid = r.data['id']
+        CarContract.objects.create(
+            project_id='PA2', contract_code='HT-PA2', status='已终止',
+        )
+
+        r = self.client.patch(f'/api/car-projects/{pid}/', {'status': '已撤场'}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data['status'], '已撤场')
+
+    def test_can_archive_project_without_contracts(self):
+        r = self._create(project_id='PA3', project_name='无合同小区')
+        pid = r.data['id']
+        r = self.client.patch(f'/api/car-projects/{pid}/', {'status': '已撤场'}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+
     def test_unset_fields_roundtrip(self):
         r = self._create(project_id='P002', platform_tag='未设置', cooperation_mode='自营')
         self.assertEqual(r.status_code, 201)

@@ -140,6 +140,23 @@ class BaseProjectSerializer(serializers.ModelSerializer):
         if built and end and end < built:
             raise serializers.ValidationError({'end_at': '撤场时间不能早于建站时间'})
 
+        # 栈式退出：合同后进，必须先出；项目才能撤场
+        new_status = attrs.get('status', getattr(self.instance, 'status', None))
+        if (self.instance is not None
+                and new_status == '已撤场'
+                and self.instance.status != '已撤场'):
+            active = self.instance.contracts.filter(status='进行中')
+            count = active.count()
+            if count:
+                codes = list(active.values_list('contract_code', flat=True)[:5])
+                suffix = ' 等' if count > len(codes) else ''
+                raise serializers.ValidationError({
+                    'status': (
+                        f'该项目还有 {count} 份进行中的合同'
+                        f'（{"、".join(codes)}{suffix}），请先全部终止后再撤场'
+                    ),
+                })
+
         # 新建项目默认由创建人负责：否则范围是「本人」的用户建完自己都看不到
         if self.instance is None and not attrs.get('owner'):
             request = self.context.get('request')
@@ -210,6 +227,21 @@ class BaseContractSerializer(serializers.ModelSerializer):
         end = attrs.get('end_date', getattr(self.instance, 'end_date', None))
         if start and end and end < start:
             raise serializers.ValidationError({'end_date': '结束日期不能早于开始日期'})
+
+        # 项目已撤场是终态：合同不能从「已终止」恢复为「进行中」，
+        # 否则会绕过「项目撤场前必须终止全部合同」的约束
+        if (self.instance is not None
+                and attrs.get('status') == '进行中'
+                and self.instance.status == '已终止'
+                and self.instance.project_id):
+            project_model = self.Meta.model._meta.get_field('project').related_model
+            project = project_model.objects.filter(
+                project_id=self.instance.project_id
+            ).first()
+            if project is not None and project.status == '已撤场':
+                raise serializers.ValidationError({
+                    'status': '项目已撤场，合同不能恢复为「进行中」',
+                })
         return attrs
 
     def validate_project_id(self, value):

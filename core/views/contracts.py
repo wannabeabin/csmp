@@ -482,6 +482,21 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        # 项目已撤场是终态：批量也不能把合同改回「进行中」
+        if cleaned.get('status') == '进行中':
+            project_model = model_class._meta.get_field('project').related_model
+            live_pids = {obj.project_id for obj in targets if obj.project_id}
+            archived = list(
+                project_model.objects
+                .filter(project_id__in=live_pids, status='已撤场')
+                .values_list('project_name', flat=True)
+            )
+            if archived:
+                return Response(
+                    {'error': f'项目已撤场，合同不能恢复为「进行中」：{"、".join(archived)}'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         old_snapshots = {obj.id: self._snapshot(obj) for obj in targets}
 
         # auto_now 不会被 update() 触发，必须显式写入 updated_at

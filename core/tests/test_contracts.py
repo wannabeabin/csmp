@@ -120,6 +120,43 @@ class ContractApiTests(APITestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn('已撤场', str(r.data))
 
+    def test_cannot_reopen_contract_in_archived_project(self):
+        """项目已撤场是终态，合同不能从「已终止」恢复为「进行中」"""
+        r = self.client.post(
+            '/api/car-contracts/',
+            {'project_id': 'P100', 'contract_code': 'HT-RE-1'},
+            format='json',
+        )
+        cid = r.data['id']
+        self.client.patch(f'/api/car-contracts/{cid}/', {'status': '已终止'}, format='json')
+        self.project.status = '已撤场'
+        self.project.save(update_fields=['status'])
+
+        r = self.client.patch(
+            f'/api/car-contracts/{cid}/', {'status': '进行中'}, format='json',
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('已撤场', str(r.data))
+        self.assertEqual(CarContract.objects.get(id=cid).status, '已终止')
+
+    def test_batch_update_cannot_reopen_contract_in_archived_project(self):
+        """批量更新不能成为绕过栈式约束的入口"""
+        self.client.post(
+            '/api/car-contracts/',
+            {'project_id': 'P100', 'contract_code': 'HT-RE-2', 'status': '已终止'},
+            format='json',
+        )
+        self.project.status = '已撤场'
+        self.project.save(update_fields=['status'])
+
+        r = self.client.put('/api/car-contracts/batch-update/', {
+            'contract_code': 'HT-RE-2',
+            'update_all': True,
+            'data': {'status': '进行中'},
+        }, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('已撤场', str(r.data))
+
     def test_batch_create_dedupes_projects(self):
         p2 = CarProject.objects.create(project_id='P101', project_name='西溪里')
         r = self.client.post(
