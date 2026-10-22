@@ -179,25 +179,6 @@ class BaseSettlementAdmin(admin.ModelAdmin):
                 ('is_paid', 'paid_date'),
             ]
         }),
-        ('电表读数', {
-            'fields': [
-                ('previous_reading', 'current_reading', 'usage_amount'),
-            ],
-            'classes': ['collapse'],
-            'description': '按电表读数结算时填写，其他方式留空',
-        }),
-        ('电费明细', {
-            'fields': [
-                ('electricity_unit_price', 'electricity_amount'),
-            ],
-            'classes': ['collapse'],
-        }),
-        ('服务费明细', {
-            'fields': [
-                ('service_unit_price', 'service_amount', 'service_share_amount'),
-            ],
-            'classes': ['collapse'],
-        }),
         ('备注', {
             'fields': ['remark']
         }),

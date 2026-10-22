@@ -383,38 +383,6 @@ class BaseSettlement(models.Model):
         validators=[MinValueValidator(Decimal('0'))],
     )
 
-    # ---- 计算过程字段（全部可选，按项目结算方式选用）----
-    previous_reading = models.DecimalField(
-        '上期读数', max_digits=12, decimal_places=2, blank=True, null=True,
-    )
-    current_reading = models.DecimalField(
-        '本期读数', max_digits=12, decimal_places=2, blank=True, null=True,
-    )
-    usage_amount = models.DecimalField(
-        '用量', max_digits=12, decimal_places=2, blank=True, null=True,
-        help_text='用电量/使用量，可由本期读数-上期读数自动计算',
-    )
-    electricity_unit_price = models.DecimalField(
-        '电费单价', max_digits=8, decimal_places=4, blank=True, null=True,
-        validators=[MinValueValidator(Decimal('0'))],
-    )
-    electricity_amount = models.DecimalField(
-        '电费金额', max_digits=12, decimal_places=2, blank=True, null=True,
-        validators=[MinValueValidator(Decimal('0'))],
-    )
-    service_unit_price = models.DecimalField(
-        '服务费单价', max_digits=8, decimal_places=4, blank=True, null=True,
-        validators=[MinValueValidator(Decimal('0'))],
-    )
-    service_amount = models.DecimalField(
-        '服务费金额', max_digits=12, decimal_places=2, blank=True, null=True,
-        validators=[MinValueValidator(Decimal('0'))],
-    )
-    service_share_amount = models.DecimalField(
-        '服务费分成金额', max_digits=12, decimal_places=2, blank=True, null=True,
-        validators=[MinValueValidator(Decimal('0'))],
-    )
-
     payee_partner = models.ForeignKey(
         BusinessPartner,
         on_delete=models.SET_NULL,

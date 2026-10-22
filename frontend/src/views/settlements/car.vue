@@ -298,58 +298,6 @@
           <el-input v-model="formData.remark" type="textarea" :rows="3" />
         </el-form-item>
 
-        <!-- 电表读数与明细（可选） -->
-        <el-collapse style="margin-top: 8px">
-          <el-collapse-item title="电表读数与费用明细（选填）" name="detail">
-            <el-row :gutter="16">
-              <el-col :span="8">
-                <el-form-item label="上期读数">
-                  <el-input-number v-model="formData.previous_reading" :precision="2" :controls="false" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="本期读数">
-                  <el-input-number v-model="formData.current_reading" :precision="2" :controls="false" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="用电量">
-                  <el-input-number v-model="formData.usage_amount" :precision="2" :controls="false" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-            </el-row>
-            <el-row :gutter="16">
-              <el-col :span="8">
-                <el-form-item label="电费单价">
-                  <el-input-number v-model="formData.electricity_unit_price" :precision="4" :controls="false" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="电费金额">
-                  <el-input-number v-model="formData.electricity_amount" :precision="2" :controls="false" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-            </el-row>
-            <el-row :gutter="16">
-              <el-col :span="8">
-                <el-form-item label="服务费单价">
-                  <el-input-number v-model="formData.service_unit_price" :precision="4" :controls="false" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="服务费金额">
-                  <el-input-number v-model="formData.service_amount" :precision="2" :controls="false" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="8">
-                <el-form-item label="服务费分成">
-                  <el-input-number v-model="formData.service_share_amount" :precision="2" :controls="false" style="width: 100%" />
-                </el-form-item>
-              </el-col>
-            </el-row>
-          </el-collapse-item>
-        </el-collapse>
-
         <el-form-item v-if="dialogMode !== 'add'" label="录入人">
           <span>{{ formData.created_by_name || '-' }}</span>
         </el-form-item>
@@ -559,14 +507,6 @@ const defaultFormData = () => ({
   period_range: [],
   fee_type: '电费',
   amount: 0,
-  previous_reading: null,
-  current_reading: null,
-  usage_amount: null,
-  electricity_unit_price: null,
-  electricity_amount: null,
-  service_unit_price: null,
-  service_amount: null,
-  service_share_amount: null,
   payee_partner: null,
   is_paid: false,
   paid_date: '',
