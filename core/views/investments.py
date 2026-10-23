@@ -25,10 +25,9 @@ from .common import (
 # ============================================================
 
 class CarInvestmentFilter(django_filters.FilterSet):
-    """投入筛选：日期区间用 investment_date__gte / __lte
+    """投入筛选：日期区间用 paid_date__gte / __lte
 
-    前端一直按这个参数名传，但 Meta.fields 里没登记日期，
-    后端会静默忽略，筛选点了等于没点。
+    投入表只保留付款日期（回本起点取项目建站时间），日期筛选按它来。
     """
 
     class Meta:
@@ -36,7 +35,7 @@ class CarInvestmentFilter(django_filters.FilterSet):
         fields = {
             'investment_type': ['exact'],
             'project': ['exact'],
-            'investment_date': ['gte', 'lte'],
+            'paid_date': ['gte', 'lte'],
         }
 
 
@@ -46,7 +45,7 @@ class BikeInvestmentFilter(django_filters.FilterSet):
         fields = {
             'investment_type': ['exact'],
             'project': ['exact'],
-            'investment_date': ['gte', 'lte'],
+            'paid_date': ['gte', 'lte'],
         }
 
 
@@ -55,7 +54,7 @@ class BaseProjectInvestmentViewSet(AmountSummaryMixin, OperationLogMixin, Scoped
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     search_fields = ['project__project_name', 'project__project_id', 'remark', 'payment_reference']
-    ordering_fields = ['investment_date', 'paid_date', 'amount', 'created_at']
+    ordering_fields = ['paid_date', 'amount', 'created_at']
     LOG_DESC_FIELDS = ['project_name', 'investment_type']
 
     EXPORT_COLUMNS = [
@@ -63,7 +62,6 @@ class BaseProjectInvestmentViewSet(AmountSummaryMixin, OperationLogMixin, Scoped
         ('project_id', '小区ID'),
         ('investment_type', '投入类型'),
         ('amount', '金额'),
-        ('investment_date', '投入发生日期'),
         ('paid_date', '付款日期'),
         ('payee_partner_name', '收款方'),
         ('payee_bank_name', '收款开户行'),

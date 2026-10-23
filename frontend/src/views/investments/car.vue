@@ -79,7 +79,6 @@
             {{ row.payer_partner_name || '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="investment_date" label="投入日期" width="110" align="center" />
         <el-table-column prop="paid_date" label="付款日期" width="110" align="center">
           <template #default="{ row }">
             {{ row.paid_date || '-' }}
@@ -177,11 +176,6 @@
           </el-col>
         </el-row>
         <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="投入日期">
-              <el-date-picker v-model="formData.investment_date" type="date" style="width: 100%" value-format="YYYY-MM-DD" />
-            </el-form-item>
-          </el-col>
           <el-col :span="12">
             <el-form-item label="付款日期">
               <el-date-picker v-model="formData.paid_date" type="date" style="width: 100%" value-format="YYYY-MM-DD" />
@@ -379,8 +373,8 @@ const loadList = async () => {
     if (filterForm.investment_type) params.investment_type = filterForm.investment_type
     if (filterForm.project_name) params.search = filterForm.project_name
     if (filterForm.date_range && filterForm.date_range.length === 2) {
-      params.investment_date__gte = filterForm.date_range[0]
-      params.investment_date__lte = filterForm.date_range[1]
+      params.paid_date__gte = filterForm.date_range[0]
+      params.paid_date__lte = filterForm.date_range[1]
     }
 
     const res = await getInvestmentList(props.investmentType, params)
@@ -426,7 +420,6 @@ const defaultFormData = () => ({
   project_id: '',
   investment_type: '设备采购',
   amount: 0,
-  investment_date: '',
   paid_date: '',
   payee_partner: null,
   payer_partner: null,
@@ -518,8 +511,8 @@ const handleExport = async () => {
     if (filterForm.investment_type) params.investment_type = filterForm.investment_type
     if (filterForm.project_name) params.search = filterForm.project_name
     if (filterForm.date_range && filterForm.date_range.length === 2) {
-      params.investment_date__gte = filterForm.date_range[0]
-      params.investment_date__lte = filterForm.date_range[1]
+      params.paid_date__gte = filterForm.date_range[0]
+      params.paid_date__lte = filterForm.date_range[1]
     }
     const typeLabel = props.investmentType === 'car' ? '汽车' : '单车'
     await exportQueryExcel(`${props.investmentType}-investments`, params, `${typeLabel}项目投入导出`)

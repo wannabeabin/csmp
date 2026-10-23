@@ -293,7 +293,7 @@ class ContractDeleteGuardTests(APITestCase):
         CarProjectInvestment.objects.create(
             project_id='CDG1', contract_id=self.contract.id,
             investment_type='设备', amount='5000.00',
-            investment_date='2026-01-01',
+            paid_date='2026-01-01',
         )
 
         r = self.client.delete(f'/api/car-contracts/{self.contract.id}/')

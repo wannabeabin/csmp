@@ -514,11 +514,10 @@ class BaseProjectInvestment(models.Model):
         validators=[MinValueValidator(Decimal('0'))],
     )
 
-    # 日期
-    investment_date = models.DateField('投入发生日期', blank=True, null=True,
-                                      help_text='到货/完工日期，用于确定回本计算起点')
+    # 日期：回本的起点是项目建站时间（开始产生收入），不是某笔支出的到货日，
+    # 因此这里只记付款日期，用于现金流与对账
     paid_date = models.DateField('付款日期', blank=True, null=True,
-                                 help_text='实际付款日期，历史数据可空')
+                                 help_text='实际付款日期，历史数据可空；回本起点取项目建站时间')
 
     # 收款方
     payee_partner = models.ForeignKey(
@@ -576,11 +575,9 @@ class BaseProjectInvestment(models.Model):
 
     class Meta:
         abstract = True
-        ordering = ['-investment_date', '-created_at']
+        ordering = ['-paid_date', '-created_at']
         indexes = [
             models.Index(fields=['investment_type']),
-            models.Index(fields=['payee_partner']),
-            models.Index(fields=['payer_partner']),
             models.Index(fields=['contract_id']),
         ]
 
@@ -613,12 +610,6 @@ class CarProjectInvestment(BaseProjectInvestment):
         db_table = 'car_project_investments'
         verbose_name = '汽车项目投入'
         verbose_name_plural = '汽车项目投入'
-        indexes = [
-            models.Index(fields=['investment_type']),
-            models.Index(fields=['payee_partner']),
-            models.Index(fields=['payer_partner']),
-            models.Index(fields=['contract_id']),
-        ]
 
 
 class BikeProjectInvestment(BaseProjectInvestment):
@@ -637,12 +628,6 @@ class BikeProjectInvestment(BaseProjectInvestment):
         db_table = 'bike_project_investments'
         verbose_name = '单车项目投入'
         verbose_name_plural = '单车项目投入'
-        indexes = [
-            models.Index(fields=['investment_type']),
-            models.Index(fields=['payee_partner']),
-            models.Index(fields=['payer_partner']),
-            models.Index(fields=['contract_id']),
-        ]
 
 
 # ============================================================

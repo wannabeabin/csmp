@@ -337,17 +337,17 @@ class InvestmentFilterTests(FixBaseTests):
         CarProject.objects.create(project_id='FI1', project_name='投入小区')
         CarProjectInvestment.objects.create(
             project_id='FI1', investment_type='设备采购', amount=1000,
-            investment_date='2025-06-01',
+            paid_date='2025-06-01',
         )
         CarProjectInvestment.objects.create(
             project_id='FI1', investment_type='安装施工', amount=500,
-            investment_date='2026-06-01',
+            paid_date='2026-06-01',
         )
 
     def test_date_range_filter_applies(self):
         response = self._as(self.user).get(
-            '/api/car-investments/?investment_date__gte=2026-01-01'
-            '&investment_date__lte=2026-12-31'
+            '/api/car-investments/?paid_date__gte=2026-01-01'
+            '&paid_date__lte=2026-12-31'
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['count'], 1)

@@ -199,12 +199,11 @@ class BaseProjectInvestmentAdmin(admin.ModelAdmin):
     list_display = [
         'project', 'investment_type', 'amount',
         'payee_partner', 'payer_partner',
-        'investment_date', 'paid_date',
-        'contract_id',
+        'paid_date', 'contract_id',
     ]
-    list_filter = ['investment_type', 'investment_date', 'paid_date']
+    list_filter = ['investment_type', 'paid_date']
     search_fields = ['project__project_id', 'project__project_name', 'remark', 'payment_reference']
-    date_hierarchy = 'investment_date'
+    date_hierarchy = 'paid_date'
     readonly_fields = ['created_at', 'updated_at']
 
     fieldsets = [
@@ -217,7 +216,7 @@ class BaseProjectInvestmentAdmin(admin.ModelAdmin):
         ('金额与日期', {
             'fields': [
                 'amount',
-                ('investment_date', 'paid_date'),
+                'paid_date',
             ]
         }),
         ('收款方', {
