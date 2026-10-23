@@ -294,7 +294,7 @@ class ContractDeleteGuardTests(APITestCase):
     def test_delete_blocked_by_investment(self):
         CarProjectInvestment.objects.create(
             project_id='CDG1', contract_id=self.contract.id,
-            investment_type=_fee('设备采购', 'investment'), amount='5000.00',
+            investment_type=_fee('施工费', 'investment'), amount='5000.00',
             paid_date='2026-01-01',
         )
 

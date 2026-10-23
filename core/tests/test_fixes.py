@@ -338,11 +338,11 @@ class InvestmentFilterTests(FixBaseTests):
         }))
         CarProject.objects.create(project_id='FI1', project_name='投入小区')
         CarProjectInvestment.objects.create(
-            project_id='FI1', investment_type=_fee('设备采购', 'investment'), amount=1000,
+            project_id='FI1', investment_type=_fee('施工费', 'investment'), amount=1000,
             paid_date='2025-06-01',
         )
         CarProjectInvestment.objects.create(
-            project_id='FI1', investment_type=_fee('安装施工', 'investment'), amount=500,
+            project_id='FI1', investment_type=_fee('资源费', 'investment'), amount=500,
             paid_date='2026-06-01',
         )
 
