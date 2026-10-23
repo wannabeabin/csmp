@@ -4,7 +4,13 @@
     <el-card class="filter-card" shadow="never">
       <el-form :inline="true" :model="filterForm" @submit.prevent>
         <el-form-item label="投入类型">
-          <el-select v-model="filterForm.investment_type" placeholder="全部" clearable style="width: 130px">
+          <el-select
+            v-model="filterForm.investment_type"
+            placeholder="全部"
+            clearable
+            no-data-text="暂无投入类型"
+            style="width: 130px"
+          >
             <el-option v-for="t in investmentTypeOptions" :key="t.id" :label="t.name" :value="t.id" />
           </el-select>
         </el-form-item>
@@ -132,6 +138,15 @@
         :rules="formRules"
         label-width="110px"
       >
+        <el-alert
+          v-if="dialogMode === 'add' && !investmentTypeOptions.length"
+          type="warning"
+          :closable="false"
+          show-icon
+          title="还没有可用的投入类型"
+          description="请先到「费用类型」页面新增，适用范围选「投入」；未维护类型时无法保存投入记录。"
+          style="margin-bottom: 16px"
+        />
         <el-row :gutter="16">
           <el-col :span="16">
             <el-form-item label="所属项目" prop="project_id">
@@ -164,7 +179,12 @@
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="投入类型" prop="investment_type">
-              <el-select v-model="formData.investment_type" style="width: 100%">
+              <el-select
+                v-model="formData.investment_type"
+                placeholder="请选择投入类型"
+                no-data-text="暂无投入类型，请先在「费用类型」中维护"
+                style="width: 100%"
+              >
                 <el-option v-for="t in investmentTypeOptions" :key="t.id" :label="t.name" :value="t.id" />
               </el-select>
             </el-form-item>

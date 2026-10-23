@@ -34,7 +34,11 @@ class FeeTypeBaseTests(APITestCase):
         return self.client
 
     def _fee(self, name, scope='settlement'):
-        return SettlementFeeType.objects.get(name=name, scope=scope)
+        # 投入类型不再预置，测试里按需创建；结算项命中迁移写入的初始数据
+        obj, _ = SettlementFeeType.objects.get_or_create(
+            name=name, scope=scope, defaults={'sort_order': 900},
+        )
+        return obj
 
     def _settlement_payload(self, fee_type_id):
         return {
@@ -48,23 +52,14 @@ class FeeTypeBaseTests(APITestCase):
 
 class FeeTypeCrudTests(FeeTypeBaseTests):
     def test_default_types_seeded(self):
-        """结算四项、投入七项，各自独立"""
+        """结算预置四项，投入初始为空，由管理员按自己的科目维护"""
         settlement = set(
             SettlementFeeType.objects.filter(scope='settlement')
             .values_list('name', flat=True)
         )
-        investment = set(
-            SettlementFeeType.objects.filter(scope='investment')
-            .values_list('name', flat=True)
-        )
         self.assertEqual(settlement, {'电费', '服务费', '场地费', '押金'})
-        self.assertEqual(investment, {
-            '设备采购', '设备扩容', '安装施工', '报批报建',
-            '配电改造', '运维维修', '其他',
-        })
-        # 两边都有「其他」，靠 scope 区分，不是全局唯一
-        self.assertEqual(
-            SettlementFeeType.objects.filter(name='其他').count(), 1,
+        self.assertFalse(
+            SettlementFeeType.objects.filter(scope='investment').exists()
         )
 
     def test_new_type_can_be_created_and_used(self):
@@ -191,9 +186,19 @@ class InvestmentTypeTests(FeeTypeBaseTests):
         investment = client.get('/api/meta/settlement-fee-types/?scope=investment').data['fee_types']
 
         self.assertEqual([x['name'] for x in settlement], ['电费', '服务费', '场地费', '押金'])
-        self.assertEqual(len(investment), 7)
-        self.assertIn('设备采购', [x['name'] for x in investment])
-        self.assertNotIn('电费', [x['name'] for x in investment])
+        # 投入初始无预置项，两个范围不会互相串台
+        self.assertEqual(investment, [])
+
+    def test_investment_blocked_without_types(self):
+        """没有任何投入类型时无法建投入，错误提示要指路到费用类型页"""
+        response = self._as(self.admin).post(
+            '/api/car-investments/', {
+                'project_id': 'FT1', 'investment_type': 999999, 'amount': 100,
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('费用类型', str(response.data))
 
     def test_investment_rejects_settlement_type(self):
         """结算类型不能用在投入上，否则两个下拉会串台"""
@@ -262,4 +267,4 @@ class FeeTypePermissionTests(FeeTypeBaseTests):
         user = self._user('ft_list', {'settings.view': 'all'})
         response = self._as(user).get('/api/fee-types/')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['count'], 11)  # 结算 4 + 投入 7
+        self.assertEqual(response.data['count'], 4)  # 结算 4 项，投入初始为空

@@ -14,6 +14,7 @@ from .models import (
     MiscellaneousRecord,
     BusinessPartner,
     OperationLog,
+    SettlementFeeType,
 )
 
 
@@ -505,6 +506,12 @@ class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSeriali
         if self.instance is not None and self.instance.investment_type_id == value.id:
             return value
         if value.scope != 'investment':
+            # 投入类型初始为空，此时传任何 id 都不对；直接说清该去维护字典，
+            # 比「该类型不适用于投入」更容易定位
+            if not SettlementFeeType.objects.filter(scope='investment').exists():
+                raise serializers.ValidationError(
+                    '还没有可用的投入类型，请先在「费用类型」中新增（适用范围选「投入」）'
+                )
             raise serializers.ValidationError('该类型不适用于投入')
         if not value.is_active:
             raise serializers.ValidationError(
