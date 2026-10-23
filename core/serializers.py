@@ -467,6 +467,9 @@ class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSeriali
         },
     )
     project_name = serializers.CharField(source='project.project_name', read_only=True)
+    investment_type_name = serializers.CharField(
+        source='investment_type.name', read_only=True,
+    )
     payee_partner_name = serializers.SerializerMethodField()
     payee_bank_name = serializers.SerializerMethodField()
     payee_bank_account = serializers.SerializerMethodField()
@@ -482,10 +485,32 @@ class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSeriali
         abstract = True
         exclude = ['project']
         read_only_fields = ['created_at', 'updated_at', 'created_by']
+        extra_kwargs = {
+            'investment_type': {
+                'error_messages': {
+                    'does_not_exist': '该投入类型不存在，请先在「费用类型」中维护',
+                    'incorrect_type': '投入类型参数错误',
+                    'required': '请选择投入类型',
+                    'null': '请选择投入类型',
+                },
+            },
+        }
 
     def validate(self, attrs):
         _validate_contract_link(self, attrs)
         return attrs
+
+    def validate_investment_type(self, value):
+        """只能选「投入」范围的类型；编辑历史记录时允许保留已停用的类型"""
+        if self.instance is not None and self.instance.investment_type_id == value.id:
+            return value
+        if value.scope != 'investment':
+            raise serializers.ValidationError('该类型不适用于投入')
+        if not value.is_active:
+            raise serializers.ValidationError(
+                '该投入类型已停用，请选择其他类型或先在「费用类型」中启用'
+            )
+        return value
 
     def validate_project_id(self, value):
         related_model = self.Meta.model._meta.get_field('project').related_model

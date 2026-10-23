@@ -9,9 +9,11 @@ from core.models import (
     OperationLog, SettlementFeeType,
 )
 
-def _fee(name='电费'):
-    """结算的费用类型已改为外键，测试统一从这里取字典项"""
-    obj, _ = SettlementFeeType.objects.get_or_create(name=name)
+def _fee(name='电费', scope='settlement'):
+    """费用类型与投入类型都从字典取，scope 区分适用范围"""
+    obj, _ = SettlementFeeType.objects.get_or_create(
+        name=name, scope=scope, defaults={'sort_order': 900},
+    )
     return obj
 
 
@@ -292,7 +294,7 @@ class ContractDeleteGuardTests(APITestCase):
     def test_delete_blocked_by_investment(self):
         CarProjectInvestment.objects.create(
             project_id='CDG1', contract_id=self.contract.id,
-            investment_type='设备', amount='5000.00',
+            investment_type=_fee('设备采购', 'investment'), amount='5000.00',
             paid_date='2026-01-01',
         )
 

@@ -5,7 +5,7 @@
       <el-form :inline="true" :model="filterForm" @submit.prevent>
         <el-form-item label="投入类型">
           <el-select v-model="filterForm.investment_type" placeholder="全部" clearable style="width: 130px">
-            <el-option v-for="t in investmentTypeOptions" :key="t" :label="t" :value="t" />
+            <el-option v-for="t in investmentTypeOptions" :key="t.id" :label="t.name" :value="t.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="小区名称">
@@ -59,9 +59,9 @@
 
       <el-table :data="tableData" stripe v-loading="loading" style="width: 100%">
         <el-table-column prop="project_name" label="小区名称" min-width="140" show-overflow-tooltip />
-        <el-table-column prop="investment_type" label="投入类型" width="100" align="center">
+        <el-table-column prop="investment_type_name" label="投入类型" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="investmentTypeTag(row.investment_type)" size="small">{{ row.investment_type }}</el-tag>
+            <el-tag :type="investmentTypeTag(row.investment_type_name)" size="small">{{ row.investment_type_name }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="amount" label="金额" width="120" align="right">
@@ -165,7 +165,7 @@
           <el-col :span="12">
             <el-form-item label="投入类型" prop="investment_type">
               <el-select v-model="formData.investment_type" style="width: 100%">
-                <el-option v-for="t in investmentTypeOptions" :key="t" :label="t" :value="t" />
+                <el-option v-for="t in investmentTypeOptions" :key="t.id" :label="t.name" :value="t.id" />
               </el-select>
             </el-form-item>
           </el-col>
@@ -278,6 +278,7 @@ import {
   updateInvestment,
   deleteInvestment,
   getActiveBusinessPartners,
+  getSettlementFeeTypes,
   exportQueryExcel,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -292,7 +293,20 @@ const props = defineProps({
 const userStore = useUserStore()
 const canEdit = computed(() => userStore.hasPerm('can_edit_investments'))
 
-const investmentTypeOptions = ['设备采购', '设备扩容', '安装施工', '报批报建', '配电改造', '运维维修', '其他']
+const investmentTypeOptions = ref([])
+
+// 投入类型走费用类型字典（scope=investment），与结算共用一套维护界面
+const loadInvestmentTypes = async () => {
+  try {
+    const res = await getSettlementFeeTypes({ scope: 'investment' })
+    investmentTypeOptions.value = res?.fee_types || []
+    if (dialogMode.value === 'add' && !formData.investment_type && investmentTypeOptions.value.length) {
+      formData.investment_type = investmentTypeOptions.value[0].id
+    }
+  } catch (e) {
+    // 加载失败不影响主功能
+  }
+}
 const paymentMethodOptions = ['银行转账', '微信', '支付宝', '现金', '其他']
 
 const investmentTypeTag = (t) => {
@@ -418,7 +432,7 @@ const submitLoading = ref(false)
 const defaultFormData = () => ({
   id: null,
   project_id: '',
-  investment_type: '设备采购',
+  investment_type: null,
   amount: 0,
   paid_date: '',
   payee_partner: null,
@@ -452,12 +466,25 @@ const handleAdd = () => {
   Object.assign(formData, defaultFormData())
   dialogMode.value = 'add'
   dialogVisible.value = true
+  loadInvestmentTypes()
 }
 
 const handleEdit = (row) => {
   Object.assign(formData, defaultFormData(), row)
   dialogMode.value = 'edit'
   dialogVisible.value = true
+  loadInvestmentTypes().then(() => {
+    // 历史记录的类型可能已停用，补进选项避免下拉显示为空
+    if (
+      row.investment_type &&
+      !investmentTypeOptions.value.some((t) => t.id === row.investment_type)
+    ) {
+      investmentTypeOptions.value.push({
+        id: row.investment_type,
+        name: row.investment_type_name,
+      })
+    }
+  })
 }
 
 const handleSubmit = async () => {
@@ -528,5 +555,6 @@ onMounted(() => {
   loadList()
   loadProjectOptions()
   loadPartners()
+  loadInvestmentTypes()
 })
 </script>

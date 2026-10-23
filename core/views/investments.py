@@ -60,7 +60,7 @@ class BaseProjectInvestmentViewSet(AmountSummaryMixin, OperationLogMixin, Scoped
     EXPORT_COLUMNS = [
         ('project_name', '小区名称'),
         ('project_id', '小区ID'),
-        ('investment_type', '投入类型'),
+        ('investment_type_name', '投入类型'),
         ('amount', '金额'),
         ('paid_date', '付款日期'),
         ('payee_partner_name', '收款方'),

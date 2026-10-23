@@ -13,7 +13,14 @@
       </div>
 
       <el-table :data="tableData" stripe v-loading="loading" style="width: 100%">
-        <el-table-column prop="name" label="费用类型" min-width="140" />
+        <el-table-column prop="name" label="名称" min-width="140" />
+        <el-table-column label="适用范围" width="110" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.scope === 'investment' ? 'warning' : 'primary'" size="small">
+              {{ row.scope === 'investment' ? '投入' : '结算' }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column prop="sort_order" label="排序" width="90" align="center" />
         <el-table-column label="状态" width="100" align="center">
           <template #default="{ row }">
@@ -54,6 +61,15 @@
       width="440px"
     >
       <el-form ref="formRef" :model="formData" :rules="rules" label-width="90px">
+        <el-form-item label="适用范围" prop="scope">
+          <el-select v-model="formData.scope" :disabled="dialogMode === 'edit'" style="width: 100%">
+            <el-option label="结算（电费/服务费等）" value="settlement" />
+            <el-option label="投入（设备采购/施工等）" value="investment" />
+          </el-select>
+          <div v-if="dialogMode === 'edit'" class="form-hint">
+            适用范围创建后不可修改
+          </div>
+        </el-form-item>
         <el-form-item label="名称" prop="name">
           <el-input
             v-model="formData.name"
@@ -115,6 +131,7 @@ const submitLoading = ref(false)
 const formData = reactive({
   id: null,
   name: '',
+  scope: 'settlement',
   sort_order: 0,
   is_active: true,
   remark: '',
@@ -129,6 +146,7 @@ const resetForm = () => {
   Object.assign(formData, {
     id: null,
     name: '',
+    scope: 'settlement',
     sort_order: 0,
     is_active: true,
     remark: '',
@@ -145,6 +163,7 @@ const handleEdit = (row) => {
   Object.assign(formData, {
     id: row.id,
     name: row.name,
+    scope: row.scope || 'settlement',
     sort_order: row.sort_order,
     is_active: row.is_active,
     remark: row.remark || '',
@@ -168,11 +187,11 @@ const handleSubmit = async () => {
       remark: formData.remark,
     }
     if (dialogMode.value === 'add') {
+      payload.scope = formData.scope
       await createFeeType(payload)
       ElMessage.success('已新增')
     } else {
-      // 名称不可改，避免后端「名称创建后不可修改」的校验报错
-      delete payload.name
+      // 适用范围不可改，编辑时只提交名称与展示属性（名称可改，历史单据自动跟随）
       await updateFeeType(formData.id, payload)
       ElMessage.success('已保存')
     }

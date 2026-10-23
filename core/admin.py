@@ -413,8 +413,9 @@ class OperationLogAdmin(admin.ModelAdmin):
 @admin.register(SettlementFeeType)
 class SettlementFeeTypeAdmin(admin.ModelAdmin):
     """费用类型 Admin —— 结算表存的是外键，改名后历史单据自动同步"""
-    list_display = ['name', 'sort_order', 'is_active', 'remark', 'updated_at']
+    list_display = ['name', 'scope', 'sort_order', 'is_active', 'remark', 'updated_at']
     list_editable = ['sort_order', 'is_active']
+    list_filter = ['scope', 'is_active']
     search_fields = ['name']
-    ordering = ['sort_order', 'id']
+    ordering = ['scope', 'sort_order', 'id']
     readonly_fields = ['created_at', 'updated_at']

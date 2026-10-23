@@ -20,9 +20,11 @@ from core.models import (
     UserProfile,
 )
 
-def _fee(name='电费'):
-    """结算的费用类型已改为外键，测试统一从这里取字典项"""
-    obj, _ = SettlementFeeType.objects.get_or_create(name=name)
+def _fee(name='电费', scope='settlement'):
+    """费用类型与投入类型都从字典取，scope 区分适用范围"""
+    obj, _ = SettlementFeeType.objects.get_or_create(
+        name=name, scope=scope, defaults={'sort_order': 900},
+    )
     return obj
 
 
@@ -336,11 +338,11 @@ class InvestmentFilterTests(FixBaseTests):
         }))
         CarProject.objects.create(project_id='FI1', project_name='投入小区')
         CarProjectInvestment.objects.create(
-            project_id='FI1', investment_type='设备采购', amount=1000,
+            project_id='FI1', investment_type=_fee('设备采购', 'investment'), amount=1000,
             paid_date='2025-06-01',
         )
         CarProjectInvestment.objects.create(
-            project_id='FI1', investment_type='安装施工', amount=500,
+            project_id='FI1', investment_type=_fee('安装施工', 'investment'), amount=500,
             paid_date='2026-06-01',
         )
 

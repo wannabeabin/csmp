@@ -53,12 +53,16 @@ class SettlementFeeTypeOptionsView(APIView):
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
+        # scope 决定取哪一组：结算下拉只要 settlement，投入下拉只要 investment
+        scope = request.query_params.get('scope', 'settlement')
+        if scope not in ('settlement', 'investment'):
+            scope = 'settlement'
         items = list(
-            SettlementFeeType.objects.filter(is_active=True)
+            SettlementFeeType.objects.filter(is_active=True, scope=scope)
             .order_by('sort_order', 'id')
             .values('id', 'name')
         )
-        return Response({'fee_types': items})
+        return Response({'fee_types': items, 'scope': scope})
 
 class PermissionMetaView(APIView):
     """权限位元数据 —— 前端按此动态渲染用户权限配置表单"""

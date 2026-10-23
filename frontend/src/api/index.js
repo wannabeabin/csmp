@@ -189,7 +189,8 @@ export const getExpiryWarning = (days) =>
 // ============================================================
 // 选项字典
 // ============================================================
-export const getSettlementFeeTypes = () => request.get('/meta/settlement-fee-types/')
+export const getSettlementFeeTypes = (params) =>
+  request.get('/meta/settlement-fee-types/', { params })
 
 // 权限位元数据（旧版布尔开关，保留兼容）
 

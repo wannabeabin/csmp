@@ -7,6 +7,7 @@ from rest_framework.test import APITestCase
 
 from core.models import (
     CarProject,
+    CarProjectInvestment,
     CarSettlement,
     Role,
     SettlementFeeType,
@@ -32,8 +33,8 @@ class FeeTypeBaseTests(APITestCase):
         self.client.force_authenticate(user=user)
         return self.client
 
-    def _fee(self, name):
-        return SettlementFeeType.objects.get(name=name)
+    def _fee(self, name, scope='settlement'):
+        return SettlementFeeType.objects.get(name=name, scope=scope)
 
     def _settlement_payload(self, fee_type_id):
         return {
@@ -47,11 +48,24 @@ class FeeTypeBaseTests(APITestCase):
 
 class FeeTypeCrudTests(FeeTypeBaseTests):
     def test_default_types_seeded(self):
-        """初始只给四项：电费、服务费、场地费、押金"""
-        names = set(SettlementFeeType.objects.values_list('name', flat=True))
-        self.assertEqual(names, {'电费', '服务费', '场地费', '押金'})
-        for dropped in ('分成', '其他'):
-            self.assertNotIn(dropped, names)
+        """结算四项、投入七项，各自独立"""
+        settlement = set(
+            SettlementFeeType.objects.filter(scope='settlement')
+            .values_list('name', flat=True)
+        )
+        investment = set(
+            SettlementFeeType.objects.filter(scope='investment')
+            .values_list('name', flat=True)
+        )
+        self.assertEqual(settlement, {'电费', '服务费', '场地费', '押金'})
+        self.assertEqual(investment, {
+            '设备采购', '设备扩容', '安装施工', '报批报建',
+            '配电改造', '运维维修', '其他',
+        })
+        # 两边都有「其他」，靠 scope 区分，不是全局唯一
+        self.assertEqual(
+            SettlementFeeType.objects.filter(name='其他').count(), 1,
+        )
 
     def test_new_type_can_be_created_and_used(self):
         client = self._as(self.admin)
@@ -160,6 +174,78 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
         self.assertTrue(all('id' in item for item in items))
 
 
+class InvestmentTypeTests(FeeTypeBaseTests):
+    """投入类型与结算费用类型共用字典，靠 scope 隔离"""
+
+    def _investment_payload(self, type_id, amount=1000):
+        return {
+            'project_id': 'FT1',
+            'investment_type': type_id,
+            'amount': amount,
+            'paid_date': '2026-03-01',
+        }
+
+    def test_options_split_by_scope(self):
+        client = self._as(self.admin)
+        settlement = client.get('/api/meta/settlement-fee-types/').data['fee_types']
+        investment = client.get('/api/meta/settlement-fee-types/?scope=investment').data['fee_types']
+
+        self.assertEqual([x['name'] for x in settlement], ['电费', '服务费', '场地费', '押金'])
+        self.assertEqual(len(investment), 7)
+        self.assertIn('设备采购', [x['name'] for x in investment])
+        self.assertNotIn('电费', [x['name'] for x in investment])
+
+    def test_investment_rejects_settlement_type(self):
+        """结算类型不能用在投入上，否则两个下拉会串台"""
+        response = self._as(self.admin).post(
+            '/api/car-investments/', self._investment_payload(self._fee('电费').id),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('investment_type', response.data)
+
+    def test_investment_uses_dict_and_returns_name(self):
+        fee = self._fee('设备采购', 'investment')
+        response = self._as(self.admin).post(
+            '/api/car-investments/', self._investment_payload(fee.id), format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['investment_type'], fee.id)
+        self.assertEqual(response.data['investment_type_name'], '设备采购')
+
+    def test_rename_investment_type_applies_to_records(self):
+        fee = self._fee('安装施工', 'investment')
+        investment = CarProjectInvestment.objects.create(
+            project_id='FT1', investment_type=fee, amount=1000,
+        )
+
+        response = self._as(self.admin).patch(
+            f'/api/fee-types/{fee.id}/', {'name': '安装施工（含改造）'}, format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+        response = self._as(self.admin).get(f'/api/car-investments/{investment.id}/')
+        self.assertEqual(response.data['investment_type_name'], '安装施工（含改造）')
+
+    def test_type_used_by_investment_cannot_be_deleted(self):
+        fee = self._fee('运维维修', 'investment')
+        CarProjectInvestment.objects.create(
+            project_id='FT1', investment_type=fee, amount=500,
+        )
+        response = self._as(self.admin).delete(f'/api/fee-types/{fee.id}/')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('已被', str(response.data))
+
+    def test_scope_cannot_be_changed(self):
+        fee = self._fee('配电改造', 'investment')
+        response = self._as(self.admin).patch(
+            f'/api/fee-types/{fee.id}/', {'scope': 'settlement'}, format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        fee.refresh_from_db()
+        self.assertEqual(fee.scope, 'investment')
+
+
 class FeeTypePermissionTests(FeeTypeBaseTests):
     def test_create_requires_settings_permission(self):
         user = self._user('ft_viewer', {
@@ -176,4 +262,4 @@ class FeeTypePermissionTests(FeeTypeBaseTests):
         user = self._user('ft_list', {'settings.view': 'all'})
         response = self._as(user).get('/api/fee-types/')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['count'], 4)
+        self.assertEqual(response.data['count'], 11)  # 结算 4 + 投入 7

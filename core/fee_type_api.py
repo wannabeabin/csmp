@@ -8,7 +8,14 @@ from rest_framework import serializers, status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .models import BikeSettlement, CarSettlement, OperationLog, SettlementFeeType
+from .models import (
+    BikeProjectInvestment,
+    BikeSettlement,
+    CarProjectInvestment,
+    CarSettlement,
+    OperationLog,
+    SettlementFeeType,
+)
 from .permissions import HasActionPermission
 
 
@@ -18,14 +25,13 @@ class SettlementFeeTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = SettlementFeeType
         fields = [
-            'id', 'name', 'sort_order', 'is_active', 'remark',
+            'id', 'name', 'scope', 'sort_order', 'is_active', 'remark',
             'used_count', 'created_at', 'updated_at',
         ]
         read_only_fields = ['created_at', 'updated_at', 'used_count']
         extra_kwargs = {
             'name': {
                 'error_messages': {
-                    'unique': '该费用类型已存在',
                     'blank': '名称不能为空',
                     'required': '请输入名称',
                 },
@@ -39,11 +45,36 @@ class SettlementFeeTypeSerializer(serializers.ModelSerializer):
     def validate_name(self, value):
         return (value or '').strip()
 
+    def validate(self, attrs):
+        """名称在「适用范围内」唯一：结算和投入各可以有一个「其他」"""
+        name = attrs.get('name', getattr(self.instance, 'name', ''))
+        scope = attrs.get('scope', getattr(self.instance, 'scope', 'settlement'))
+        queryset = SettlementFeeType.objects.filter(name=name, scope=scope)
+        if self.instance is not None:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if queryset.exists():
+            label = dict(SettlementFeeType.SCOPE_CHOICES).get(scope, scope)
+            raise serializers.ValidationError(
+                {'name': f'「{label}」范围内已存在同名类型'}
+            )
+        if (
+            self.instance is not None
+            and 'scope' in attrs
+            and attrs['scope'] != self.instance.scope
+        ):
+            raise serializers.ValidationError(
+                {'scope': '适用范围创建后不可修改；如需调整请新建一条'}
+            )
+        return attrs
+
 
 def _used_count(fee_type):
+    """被结算或投入引用的总次数，停用/删除前提示用"""
     return (
         CarSettlement.objects.filter(fee_type=fee_type).count()
         + BikeSettlement.objects.filter(fee_type=fee_type).count()
+        + CarProjectInvestment.objects.filter(investment_type=fee_type).count()
+        + BikeProjectInvestment.objects.filter(investment_type=fee_type).count()
     )
 
 
@@ -57,6 +88,9 @@ class SettlementFeeTypeViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        scope = self.request.query_params.get('scope')
+        if scope in ('settlement', 'investment'):
+            queryset = queryset.filter(scope=scope)
         active = self.request.query_params.get('active')
         if active in ('1', 'true', 'True'):
             queryset = queryset.filter(is_active=True)

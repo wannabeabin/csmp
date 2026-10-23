@@ -325,14 +325,25 @@ class BikeContract(BaseContract):
 # ============================================================
 
 class SettlementFeeType(models.Model):
-    """结算费用类型字典
+    """业务类型字典 —— 结算费用类型 + 投入类型共用
 
-    结算表通过外键引用本表，只存 id 不存名称：改名后历史单据自动跟随，
-    也不会出现「电费 / 电费 」这类同义异写把统计拆成两项。
-    本表负责「有哪些可选值、是否启用、排序」。
+    结算表与投入表都通过外键引用本表，只存 id 不存名称：改名后历史单据
+    自动跟随，也不会出现「电费 / 电费 」这类同义异写把统计拆成两项。
+
+    scope 区分适用范围：结算下拉只看 settlement，投入下拉只看 investment，
+    互不串台。两边都有「其他」，因此唯一约束是（名称 + 适用范围），
+    而不是名称全局唯一。
     """
 
-    name = models.CharField('名称', max_length=30, unique=True)
+    SCOPE_CHOICES = [
+        ('settlement', '结算'),
+        ('investment', '投入'),
+    ]
+
+    name = models.CharField('名称', max_length=30)
+    scope = models.CharField(
+        '适用范围', max_length=20, choices=SCOPE_CHOICES, default='settlement',
+    )
     sort_order = models.IntegerField('排序', default=0)
     is_active = models.BooleanField('启用', default=True)
     remark = models.CharField('备注', max_length=200, blank=True, null=True)
@@ -344,7 +355,12 @@ class SettlementFeeType(models.Model):
         db_table = 'settlement_fee_types'
         verbose_name = '费用类型'
         verbose_name_plural = '费用类型'
-        ordering = ['sort_order', 'id']
+        ordering = ['scope', 'sort_order', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['name', 'scope'], name='uniq_fee_type_name_scope',
+            ),
+        ]
         indexes = [
             models.Index(fields=['sort_order']),
             models.Index(fields=['is_active']),
@@ -495,18 +511,13 @@ class BaseProjectInvestment(models.Model):
     与结算表（每期变动成本）分开存储，用于回本分析。
     """
 
-    INVESTMENT_TYPE_CHOICES = [
-        ('设备采购', '设备采购'),
-        ('设备扩容', '设备扩容'),
-        ('安装施工', '安装施工'),
-        ('报批报建', '报批报建'),
-        ('配电改造', '配电改造'),
-        ('运维维修', '运维维修'),
-        ('其他', '其他'),
-    ]
-
-    # 项目信息（小区名称由项目表带出）
-    investment_type = models.CharField('投入类型', max_length=30, choices=INVESTMENT_TYPE_CHOICES)
+    # 投入类型走费用类型字典（scope=investment），改名后历史记录自动同步
+    investment_type = models.ForeignKey(
+        SettlementFeeType,
+        on_delete=models.PROTECT,
+        related_name='%(class)s_investments',
+        verbose_name='投入类型',
+    )
 
     # 金额
     amount = models.DecimalField(
@@ -577,7 +588,7 @@ class BaseProjectInvestment(models.Model):
         abstract = True
         ordering = ['-paid_date', '-created_at']
         indexes = [
-            models.Index(fields=['investment_type']),
+            # investment_type 是外键，Django 自动建索引，这里只声明普通列
             models.Index(fields=['contract_id']),
         ]
 
