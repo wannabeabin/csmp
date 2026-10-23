@@ -11,7 +11,7 @@
         <el-form-item label="关键词">
           <el-input
             v-model="filterForm.search"
-            placeholder="公司名称/简称/账户标签/信用代码"
+            placeholder="公司名称/账号/信用代码"
             clearable
             style="width: 240px"
             @keyup.enter="loadList"
@@ -20,7 +20,12 @@
         <el-form-item>
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
-          <el-button type="success" :loading="exportLoading" @click="handleExport">
+          <el-button
+            v-if="userStore.hasPerm('can_export')"
+            type="success"
+            :loading="exportLoading"
+            @click="handleExport"
+          >
             <el-icon><Download /></el-icon>导出Excel
           </el-button>
         </el-form-item>
@@ -41,8 +46,6 @@
 
       <el-table :data="tableData" stripe v-loading="loading">
         <el-table-column prop="name" label="公司名称" min-width="220" show-overflow-tooltip />
-        <el-table-column prop="short_name" label="简称" width="100" show-overflow-tooltip />
-        <el-table-column prop="account_label" label="账户标签" width="110" show-overflow-tooltip />
         <el-table-column prop="bank_name" label="开户行" min-width="180" show-overflow-tooltip />
         <el-table-column prop="bank_account" label="账号" width="180" show-overflow-tooltip />
         <el-table-column prop="contact_person" label="联系人" width="100" />
@@ -54,10 +57,9 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160" fixed="right" align="center">
+        <el-table-column label="操作" width="90" fixed="right" align="center">
           <template #default="{ row }">
             <el-button v-if="canEdit" link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="canEdit" link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -85,18 +87,6 @@
         <el-form-item label="公司名称" required>
           <el-input v-model="formData.name" placeholder="请输入公司全称" />
         </el-form-item>
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="简称">
-              <el-input v-model="formData.short_name" placeholder="选填" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="账户标签">
-              <el-input v-model="formData.account_label" placeholder="如：基本户、一般户" />
-            </el-form-item>
-          </el-col>
-        </el-row>
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="统一社会信用代码">
@@ -153,10 +143,9 @@ import {
   getBusinessPartnerList,
   createBusinessPartner,
   updateBusinessPartner,
-  deleteBusinessPartner,
   exportQueryExcel,
 } from '@/api'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 
 const userStore = useUserStore()
 const canEdit = computed(() => userStore.hasPerm('can_edit_business_partners'))
@@ -207,8 +196,6 @@ const submitLoading = ref(false)
 const defaultForm = () => ({
   id: null,
   name: '',
-  short_name: '',
-  account_label: '',
   credit_code: '',
   bank_name: '',
   bank_account: '',
@@ -251,16 +238,6 @@ const handleSubmit = async () => {
   } finally {
     submitLoading.value = false
   }
-}
-
-const handleDelete = (row) => {
-  ElMessageBox.confirm(`确定要删除「${row.name}」吗？`, '提示', { type: 'warning' })
-    .then(async () => {
-      await deleteBusinessPartner(row.id)
-      ElMessage.success('删除成功')
-      loadList()
-    })
-    .catch(() => {})
 }
 
 // 导出Excel

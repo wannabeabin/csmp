@@ -365,17 +365,15 @@ const feeTypeTag = (type) => {
     电费: 'primary',
     服务费: 'success',
     场地费: 'warning',
-    分成: 'danger',
     押金: 'info',
-    其他: 'info',
   }
   return map[type] || 'info'
 }
 
 const partnerOptionLabel = (p) => {
-  const label = p.account_label ? `（${p.account_label}）` : ''
-  if (p.short_name) return `${p.short_name}${label} - ${p.name}`
-  return `${p.name}${label}`
+  // 公司名允许重名，下拉里用账号后四位区分同一公司的不同账户
+  const tail = p.bank_account ? String(p.bank_account).slice(-4) : ''
+  return tail ? `${p.name}（尾号${tail}）` : p.name
 }
 
 const selectedPartner = computed(() => {

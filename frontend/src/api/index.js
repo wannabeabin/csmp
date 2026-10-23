@@ -172,7 +172,6 @@ export const removeMiscFile = (id) => request.post(`/misc-records/${id}/remove-f
 export const getBusinessPartnerList = (params) => request.get('/business-partners/', { params })
 export const createBusinessPartner = (data) => request.post('/business-partners/', data)
 export const updateBusinessPartner = (id, data) => request.put(`/business-partners/${id}/`, data)
-export const deleteBusinessPartner = (id) => request.delete(`/business-partners/${id}/`)
 export const getActiveBusinessPartners = () => request.get('/business-partners/active/')
 
 // ============================================================

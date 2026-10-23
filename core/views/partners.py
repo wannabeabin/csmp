@@ -13,6 +13,7 @@ from .common import (
     SearchFilter,
     action,
     extend_schema,
+    status,
     viewsets,
 )
 
@@ -30,7 +31,7 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
     serializer_class = BusinessPartnerSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     filterset_fields = ['is_active']
-    search_fields = ['name', 'short_name', 'credit_code']
+    search_fields = ['name', 'credit_code', 'bank_account']
     ordering_fields = ['name', 'created_at']
     ordering = ['name']
     LOG_TABLE_NAME = 'business_partners'
@@ -38,8 +39,6 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
 
     EXPORT_COLUMNS = [
         ('name', '公司名称'),
-        ('short_name', '简称'),
-        ('account_label', '账户标签'),
         ('credit_code', '统一社会信用代码'),
         ('bank_name', '开户行'),
         ('bank_account', '账号'),
@@ -50,6 +49,19 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
         ('remark', '备注'),
     ]
     EXPORT_FILENAME = '往来单位导出'
+
+    def destroy(self, request, *args, **kwargs):
+        """往来单位是主数据，只允许停用，不提供删除
+
+        8 张业务表通过 SET_NULL 引用本表：删掉一条单位记录，
+        历史结算与投入的收款方/支付方会被静默清空，已付款单据
+        再也查不到付给了谁。这里直接拒绝删除，停用即可达到
+        「新单不可选」的目的。
+        """
+        return Response(
+            {'error': '往来单位不允许删除；如不再合作，请编辑并停用'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     def get_permissions(self):
         """除下拉接口外，全部动作统一走细粒度权限校验
@@ -80,8 +92,6 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
             item = {
                 'id': partner.id,
                 'name': partner.name,
-                'short_name': partner.short_name,
-                'account_label': partner.account_label,
             }
             if show_bank:
                 item['bank_name'] = partner.bank_name

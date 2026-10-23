@@ -338,17 +338,20 @@ class MiscellaneousRecordAdmin(admin.ModelAdmin):
 class BusinessPartnerAdmin(admin.ModelAdmin):
     """往来单位 Admin"""
     list_display = [
-        'name', 'short_name', 'account_label',
-        'bank_name', 'bank_account', 'is_active',
+        'name', 'bank_name', 'bank_account', 'is_active',
     ]
     list_filter = ['is_active']
-    search_fields = ['name', 'short_name', 'account_label', 'credit_code', 'bank_account']
+    search_fields = ['name', 'credit_code', 'bank_account']
     readonly_fields = ['created_at', 'updated_at']
+
+    def has_delete_permission(self, request, obj=None):
+        """往来单位只允许停用，不允许删除（历史单据依赖这些引用）"""
+        return False
 
     fieldsets = [
         ('基本信息', {
             'fields': [
-                'name', 'short_name', 'account_label',
+                'name',
                 ('is_active',),
                 'credit_code',
             ]

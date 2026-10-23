@@ -6,7 +6,7 @@ import io
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from rest_framework.test import APITestCase
 
 from core.models import (
@@ -153,6 +153,115 @@ class PartnerDropdownTests(FixBaseTests):
         self._assign(user, self._role('fix_r6', {'misc.view': 'all'}))
         response = self._as(user).get('/api/business-partners/')
         self.assertEqual(response.status_code, 403)
+
+
+class PartnerMasterDataTests(FixBaseTests):
+    """往来单位：不可删除、公司名+账号唯一、停用不可被新单引用"""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(
+            'fix_bp_admin', 'a@a.com', 'Passw0rd!x',
+        )
+        CarProject.objects.create(project_id='BPX', project_name='往来测试')
+
+    def _post_partner(self, **payload):
+        return self._as(self.admin).post(
+            '/api/business-partners/', payload, format='json',
+        )
+
+    def _settlement_payload(self, partner_id, **extra):
+        payload = {
+            'project_id': 'BPX',
+            'period_start': '2026-01-01',
+            'period_end': '2026-01-31',
+            'fee_type': _fee().id,
+            'amount': 100,
+            'payee_partner': partner_id,
+        }
+        payload.update(extra)
+        return payload
+
+    def test_delete_is_forbidden(self):
+        """往来单位只允许停用：删除会把历史单据的收付方清空"""
+        partner = BusinessPartner.objects.create(
+            name='不可删公司', bank_account='6222001',
+        )
+        response = self._as(self.admin).delete(
+            f'/api/business-partners/{partner.id}/',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('不允许删除', str(response.data))
+        self.assertTrue(BusinessPartner.objects.filter(id=partner.id).exists())
+
+    def test_same_name_different_account_allowed(self):
+        """同一公司可以有多个账户"""
+        first = self._post_partner(name='某某物业', bank_account='6222001')
+        second = self._post_partner(name='某某物业', bank_account='6222002')
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 201, second.data)
+
+    def test_same_name_same_account_rejected(self):
+        self._post_partner(name='某某物业', bank_account='6222001')
+        response = self._post_partner(name='某某物业', bank_account='6222001')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('同一公司下该账号已存在', str(response.data))
+
+    def test_same_name_without_account_rejected(self):
+        """都不填账号时无法区分，只允许一条"""
+        self._post_partner(name='无账号公司')
+        response = self._post_partner(name='无账号公司')
+        self.assertEqual(response.status_code, 400)
+
+    def test_inactive_partner_rejected_in_new_settlement(self):
+        partner = BusinessPartner.objects.create(name='已停用公司', is_active=False)
+        response = self._as(self.admin).post(
+            '/api/car-settlements/', self._settlement_payload(partner.id),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('已停用', str(response.data))
+
+    def test_inactive_partner_kept_on_existing_settlement(self):
+        """历史单据仍要能编辑：原单位后来停用，保存不能被拦"""
+        partner = BusinessPartner.objects.create(name='先启用后停用')
+        created = self._as(self.admin).post(
+            '/api/car-settlements/', self._settlement_payload(partner.id),
+            format='json',
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+
+        partner.is_active = False
+        partner.save(update_fields=['is_active'])
+
+        response = self._as(self.admin).put(
+            f"/api/car-settlements/{created.data['id']}/",
+            self._settlement_payload(partner.id, remark='停用后备注'),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_inactive_partner_rejected_in_new_investment(self):
+        partner = BusinessPartner.objects.create(name='停用施工方', is_active=False)
+        response = self._as(self.admin).post(
+            '/api/car-investments/', {
+                'project_id': 'BPX',
+                'investment_type': _fee('施工费', 'investment').id,
+                'amount': 1000,
+                'payee_partner': partner.id,
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('已停用', str(response.data))
+
+    def test_export_excludes_removed_columns(self):
+        BusinessPartner.objects.create(name='导出公司', bank_account='6222009')
+        response = self._as(self.admin).get('/api/business-partners/export-excel/')
+        ws = load_workbook(io.BytesIO(response.content)).active
+        headers = [cell.value for cell in ws[1]]
+        self.assertNotIn('简称', headers)
+        self.assertNotIn('账户标签', headers)
+        self.assertIn('账号', headers)
 
 
 class ExportPermissionTests(FixBaseTests):

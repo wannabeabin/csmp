@@ -13,8 +13,6 @@ class BusinessPartner(models.Model):
     """往来单位 — 公司账户信息登记表，不区分收付角色，角色由引用方字段位置决定"""
 
     name = models.CharField('公司名称', max_length=200)
-    short_name = models.CharField('简称', max_length=50, blank=True, null=True)
-    account_label = models.CharField('账户标签', max_length=50, blank=True, null=True, help_text='如：基本户、一般户、农行账户等')
     credit_code = models.CharField('统一社会信用代码', max_length=50, blank=True, null=True)
     bank_name = models.CharField('开户行', max_length=200, blank=True, null=True)
     bank_account = models.CharField('账号', max_length=50, blank=True, null=True)
@@ -31,19 +29,25 @@ class BusinessPartner(models.Model):
         db_table = 'business_partners'
         verbose_name = '往来单位'
         verbose_name_plural = '往来单位'
-        ordering = ['name', 'account_label']
+        ordering = ['name']
         indexes = [
             models.Index(fields=['name']),
             models.Index(fields=['is_active']),
-            models.Index(fields=['short_name']),
             models.Index(fields=['bank_account']),
+        ]
+        constraints = [
+            # 公司名可以重名（不同分公司、同名主体），账号才是区分账户的关键。
+            # 空账号不参与唯一约束（NULL 在 SQLite/PG 中互不相等），
+            # 这类由序列化器按「同名且都未填账号」拦下。
+            models.UniqueConstraint(
+                fields=['name', 'bank_account'],
+                condition=models.Q(bank_account__isnull=False),
+                name='uniq_partner_name_account',
+            ),
         ]
 
     def __str__(self):
-        label = f'（{self.account_label}）' if self.account_label else ''
-        if self.short_name:
-            return f'{self.short_name}{label} - {self.name}'
-        return f'{self.name}{label}'
+        return self.name
 
 
 # ============================================================

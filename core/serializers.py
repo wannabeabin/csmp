@@ -1,4 +1,6 @@
+from django.db.models import Q
 from rest_framework import serializers
+
 from .models import (
     BaseContract,
     CarProject,
@@ -51,6 +53,27 @@ def _check_project_scope(serializer, project_id):
 
     if not project_in_scope(request.user, module, project_id, _scope_action(serializer)):
         raise serializers.ValidationError('该项目不在你的数据范围内')
+
+
+def _validate_partner_active(serializer, attrs):
+    """新增单据只能选启用中的往来单位
+
+    停用只代表「不再合作」，历史单据仍要能打开与保存，所以编辑时
+    如果选的就是原来那个单位，跳过校验；PATCH 不带该字段时也不会命中。
+    """
+    for field in ('payee_partner', 'payer_partner'):
+        if field not in attrs:
+            continue
+        partner = attrs[field]
+        if partner is None:
+            continue
+        if serializer.instance is not None:
+            if getattr(serializer.instance, f'{field}_id', None) == partner.id:
+                continue
+        if not partner.is_active:
+            raise serializers.ValidationError(
+                {field: '该往来单位已停用，请选择其他单位'}
+            )
 
 
 def _validate_contract_link(serializer, attrs):
@@ -414,6 +437,7 @@ class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
         if start and end and end < start:
             raise serializers.ValidationError({'period_end': '结算结束日期不能早于开始日期'})
         _validate_contract_link(self, attrs)
+        _validate_partner_active(self, attrs)
         return attrs
 
     def validate_fee_type(self, value):
@@ -499,6 +523,7 @@ class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSeriali
 
     def validate(self, attrs):
         _validate_contract_link(self, attrs)
+        _validate_partner_active(self, attrs)
         return attrs
 
     def validate_investment_type(self, value):
@@ -604,6 +629,40 @@ class BusinessPartnerSerializer(serializers.ModelSerializer):
         model = BusinessPartner
         fields = '__all__'
         read_only_fields = ['created_at', 'updated_at']
+        # 唯一性在 validate 里按「公司名 + 账号」自己判断：提示用中文，
+        # 也避免 DRF 为可空字段生成会误伤的校验器
+        validators = []
+
+    def validate(self, attrs):
+        """公司名可重名，同名 + 同账号才算重复
+
+        - 同名不同账号：允许（同一公司多个账户）
+        - 同名且都未填账号：拒绝（两条完全同名的记录无法区分）
+        """
+        name = (attrs.get('name', getattr(self.instance, 'name', '')) or '').strip()
+        if not name:
+            raise serializers.ValidationError({'name': '请输入公司名称'})
+
+        bank = attrs.get('bank_account', getattr(self.instance, 'bank_account', None))
+        bank = (bank or '').strip() or None
+
+        queryset = BusinessPartner.objects.filter(name=name)
+        if self.instance is not None:
+            queryset = queryset.exclude(pk=self.instance.pk)
+        if bank:
+            queryset = queryset.filter(bank_account=bank)
+        else:
+            queryset = queryset.filter(Q(bank_account__isnull=True) | Q(bank_account=''))
+        if queryset.exists():
+            message = (
+                '同一公司下该账号已存在' if bank
+                else '该公司已有未填账号的记录，请补充账号以区分'
+            )
+            raise serializers.ValidationError({'bank_account': message})
+
+        attrs['name'] = name
+        attrs['bank_account'] = bank
+        return attrs
 
 
 # ============================================================

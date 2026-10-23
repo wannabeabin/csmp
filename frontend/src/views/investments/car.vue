@@ -330,22 +330,15 @@ const loadInvestmentTypes = async () => {
 const paymentMethodOptions = ['银行转账', '微信', '支付宝', '现金', '其他']
 
 const investmentTypeTag = (t) => {
-  const map = {
-    设备采购: 'primary',
-    设备扩容: 'success',
-    安装施工: 'warning',
-    报批报建: 'danger',
-    配电改造: 'info',
-    运维维修: 'warning',
-    其他: 'info',
-  }
+  // 类型可在「费用类型」页自定义，已知项上色，其余用默认色
+  const map = { 施工费: 'primary', 资源费: 'success' }
   return map[t] || 'info'
 }
 
 const partnerOptionLabel = (p) => {
-  const label = p.account_label ? `（${p.account_label}）` : ''
-  if (p.short_name) return `${p.short_name}${label} - ${p.name}`
-  return `${p.name}${label}`
+  // 公司名允许重名，下拉里用账号后四位区分同一公司的不同账户
+  const tail = p.bank_account ? String(p.bank_account).slice(-4) : ''
+  return tail ? `${p.name}（尾号${tail}）` : p.name
 }
 
 const projectOptions = ref([])
