@@ -22,8 +22,10 @@
 | 项目管理 | 汽车/单车项目（小区）主数据，合同、结算、投入统一关联，支持 Excel 批量导入平台数据 |
 | 合同管理 | 汽车/单车合同、批量新增（一份合同多个项目）、筛选搜索、Excel 导入导出、合同文件上传/下载 |
 | 结算管理 | 汽车/单车结算、收付双方信息、Excel 导入导出 |
-| 基础数据 | 费用类型字典：结算可选值可新增、改名、排序、停用，无需改代码 |
-| 项目投入 | 汽车/单车固定成本登记（投入类型由费用类型字典维护），用于回本分析 |
+| 项目文件 | 汽车/单车分别建表，一条记录挂一个小区的一份资料，记录签署双方与有效期，可上传电子件 |
+| 杂项备查 | 公司级资料台账（证照、资质、保险单等），不关联小区 |
+| 类型字典 | 结算费用、投入类型、文件性质、备查类型四组可选值统一维护，改名不影响历史记录 |
+| 项目投入 | 汽车/单车固定成本登记（投入类型由类型字典维护），用于回本分析 |
 | 往来单位 | 公司账户信息登记，不区分收付角色；公司名+账号唯一，只停用不删除 |
 | 操作日志 | 全表增删改自动审计，只读，仅超管可删 |
 | Excel 导出 | 所有列表查询结果可一键导出 Excel |
@@ -42,7 +44,7 @@
 │   ├── wsgi.py
 │   └── asgi.py
 ├── core/                        # 核心业务 App
-│   ├── models.py                # 数据模型（16 张表 + 4 个抽象基类）
+│   ├── models.py                # 数据模型（17 张表 + 6 个抽象基类）
 │   ├── serializers.py           # DRF 序列化器
 │   ├── views/                   # 视图层（按业务域拆分）
 │   │   ├── common.py            # 范围过滤、审计、导出、上传下载 mixin
@@ -50,13 +52,15 @@
 │   │   ├── contracts.py         # 合同（含批量新增、文件上传）
 │   │   ├── settlements.py       # 结算
 │   │   ├── investments.py       # 投入
+│   │   ├── files.py             # 项目文件
+│   │   ├── misc.py              # 杂项备查
 │   │   ├── partners.py          # 往来单位
 │   │   ├── logs.py              # 操作日志
 │   │   └── dashboard.py         # 首页看板
 │   ├── auth_api.py              # 认证 API
 │   ├── warning_api.py           # 合同到期预警
 │   ├── import_export_api.py     # Excel 导入导出
-│   ├── fee_type_api.py          # 费用类型字典
+│   ├── type_api.py              # 类型字典（四类用途共用）
 │   ├── user_api.py              # 用户管理
 │   ├── password_reset_api.py    # 密码重置
 │   ├── admin.py                 # Admin 后台
@@ -181,8 +185,10 @@ pnpm dev
 | 单车结算 | `/api/bike-settlements/` | 同上 |
 | 汽车投入 | `/api/car-investments/` | 固定成本登记 |
 | 单车投入 | `/api/bike-investments/` | 同上 |
+| 项目文件 | `/api/car-project-files/` `/api/bike-project-files/` | 增删改查、文件上传/下载/移除 |
+| 杂项备查 | `/api/misc-records/` | 增删改查、文件上传/下载/移除 |
 | 往来单位 | `/api/business-partners/` | 公司账户信息 |
-| 费用类型 | `/api/fee-types/` | 结算费用类型字典（新增/改名/排序/停用） |
+| 类型字典 | `/api/business-types/` | 四类适用范围（新增/改名/排序/停用） |
 | 首页看板 | `/api/dashboard/` | 统计数据 |
 | 到期预警 | `/api/warning/contract-expiry/` | 60天内到期合同 |
 | 导入导出 | `/api/{type}/template/` `/import/` `/export/` | 模板下载、导入、导出 |
@@ -208,7 +214,7 @@ pnpm dev
 
 ## 数据库表
 
-共 16 张物理表 + 4 个抽象基类：
+共 17 张物理表 + 6 个抽象基类：
 
 | 表名 | 说明 |
 |------|------|
@@ -217,12 +223,32 @@ pnpm dev
 | `car_contracts` / `bike_contracts` | 汽车/单车合同 |
 | `car_settlements` / `bike_settlements` | 汽车/单车结算 |
 | `car_project_investments` / `bike_project_investments` | 汽车/单车项目投入 |
-| `project_document_links` | 文件-项目关联表（业务线 + 小区ID） |
+| `car_project_files` / `bike_project_files` | 汽车/单车项目文件 |
+| `misc_records` | 杂项备查（公司级资料） |
+| `business_types` | 类型字典（四类用途共用） |
+| `roles` | 角色与权限矩阵 |
 | `user_profiles` | 用户扩展（权限配置） |
 | `password_reset_requests` | 密码重置申请 |
 | `operation_logs` | 操作日志（审计） |
 
 详细字段说明见 [数据库设计文档 v2.0](数据库设计文档_v2.0.md)。
+
+### 项目改号
+
+`project_id` 是合同、结算、投入、项目文件关联项目的依据，界面上创建后不可修改。
+确需改号（录错、平台重新发号、项目合并）时用命令，它在同一事务里把项目表与
+四张引用表一起改：
+
+```bash
+# 先看影响面
+python3 manage.py rename_project P0010 P010 --line car --dry-run
+
+# 确认后执行
+python3 manage.py rename_project P0010 P010 --line car
+```
+
+`--line` 必须指定：汽车与单车的编号是两套独立号段，同一个号在两边可能都存在。
+命令会校验新旧编号、拒绝改到已存在的编号，并写一条操作日志。
 
 ## 权限说明
 
