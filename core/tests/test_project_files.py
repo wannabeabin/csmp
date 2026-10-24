@@ -38,10 +38,10 @@ class FileBaseTests(APITestCase):
             project_id='F001', project_name='文件小区',
         )
         self.file_type = BusinessType.objects.get(
-            name='产权证明', scope='project_file',
+            name='结算表单', scope='project_file',
         )
         self.misc_type = BusinessType.objects.get(
-            name='证照资质', scope='misc',
+            name='框架合同', scope='misc',
         )
 
     def _file_payload(self, **extra):
@@ -78,7 +78,7 @@ class ProjectFileCrudTests(FileBaseTests):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data['party_a'], '昆明市不动产登记中心')
         self.assertIsNone(response.data['party_b'])
-        self.assertEqual(response.data['file_type_name'], '产权证明')
+        self.assertEqual(response.data['file_type_name'], '结算表单')
         self.assertEqual(response.data['project_name'], '文件小区')
 
         row = CarProjectFile.objects.get()
@@ -284,7 +284,7 @@ class MiscRecordTests(FileBaseTests):
             format='json',
         )
         self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(response.data['record_type_name'], '证照资质')
+        self.assertEqual(response.data['record_type_name'], '框架合同')
         self.assertEqual(response.data['party_b'], '保险公司')
 
         row = MiscRecord.objects.get()
