@@ -212,38 +212,35 @@ class RoleApiTests(RbacBaseTests):
         )
         self.assertEqual(r.status_code, 403)
 
-    def test_users_update_is_superuser_only(self):
-        """users.update 只给超管：角色里配了也会在计算时剔除"""
+    def test_users_management_is_superuser_only(self):
+        """用户管理全部权限只给超管：角色里配满也不生效"""
         role = Role.objects.create(
             code='user_mgr', name='用户管理员',
             permissions={
-                'users.view': 'all', 'users.create': 'all', 'users.update': 'all',
+                'users.view': 'all', 'users.create': 'all',
+                'users.update': 'all', 'users.delete': 'all',
             },
         )
         user = self._make_user('rbac_umgr', [role])
         client = self._client(user)
         target = self._make_user('rbac_umgr_target', [self.role_viewer])
 
-        # 编辑用户、编辑角色都被拒
-        self.assertEqual(
-            client.put(f'/api/users/{target.id}/', {'real_name': 'x'}, format='json').status_code,
-            403,
-        )
-        self.assertEqual(
-            client.patch(f'/api/roles/{role.id}/', {'name': 'x'}, format='json').status_code,
-            403,
-        )
-        # 查看与建号仍可用；建号人没有 viewer 的查看权限，默认角色不分配
-        self.assertEqual(client.get('/api/users/').status_code, 200)
-        created = client.post(
-            '/api/users/',
-            {'username': 'umgr_new', 'password': 'Passw0rd!x9'},
-            format='json',
-        )
-        self.assertEqual(created.status_code, 201, created.data)
-        new_user = User.objects.get(username='umgr_new')
-        self.assertFalse(new_user.profile.roles.exists())
-        self.assertTrue(new_user.profile.rbac_enabled)
+        # 用户 CRUD、角色、密码重置列表全部 403
+        for method, path, data in (
+            ('get', '/api/users/', None),
+            ('post', '/api/users/', {'username': 'umgr_new', 'password': 'Passw0rd!x9'}),
+            ('put', f'/api/users/{target.id}/', {'real_name': 'x'}),
+            ('get', '/api/roles/', None),
+            ('get', '/api/password-reset/list/', None),
+        ):
+            response = getattr(client, method)(path, data, format='json') if data \
+                else getattr(client, method)(path)
+            self.assertEqual(response.status_code, 403, f'{method} {path}')
+
+        # 前端菜单与路由守卫依赖的 legacy 键同步关闭
+        self.assertFalse(rbac.legacy_permissions(user)['can_manage_users'])
+        # 负责人下拉是业务表单依赖，保持登录可用
+        self.assertEqual(client.get('/api/users/options/').status_code, 200)
 
 
 class UserRoleAssignmentTests(RbacBaseTests):

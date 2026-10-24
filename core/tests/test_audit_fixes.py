@@ -162,11 +162,12 @@ class PasswordResetPermissionTests(AuditBaseTests):
         profile.save(update_fields=['rbac_enabled'])
         return user
 
-    def test_view_only_cannot_handle(self):
+    def test_non_superuser_cannot_see_or_handle(self):
+        """用户管理权限收归超管：非超管列表、处理都拿不到"""
         viewer = self._user_with('audit_viewer', {'users.view': 'all'})
         self.client.force_authenticate(viewer)
         self.assertEqual(
-            self.client.get('/api/password-reset/list/').status_code, 200,
+            self.client.get('/api/password-reset/list/').status_code, 403,
         )
         response = self.client.post(
             f'/api/password-reset/{self.request_row.pk}/handle/',

@@ -257,10 +257,11 @@ def permission_matrix(user):
     else:
         matrix = legacy_matrix(profile)
 
-    # users.update 只留给超级管理员，无论角色矩阵里怎么配：
-    # 它同时控制「编辑用户」与「编辑角色」，把这两个入口交给非超管，
-    # 就等于把授权权（改角色、改权限矩阵、重置他人密码）交出去。
-    matrix.pop('users.update', None)
+    # 用户管理的全部权限只留给超级管理员：无论角色矩阵里怎么配。
+    # users.view/create/update/delete 同时控制用户 CRUD、角色管理与
+    # 密码重置处理，交给非超管等于把账号与授权权整个交出去。
+    for key in [k for k in matrix if k.startswith('users.')]:
+        del matrix[key]
     return matrix
 
 

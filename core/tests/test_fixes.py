@@ -681,13 +681,15 @@ class WeakPasswordTests(FixBaseTests):
     """新建账号也要过密码强度校验"""
 
     def test_weak_password_rejected_on_create(self):
+        """建号入口只有超管能进，弱密码校验同样覆盖该入口"""
         user = self._user('fix_pwd_admin')
         self._assign(user, self._role('fix_r24', {
             'users.view': 'all',
             'users.create': 'all',
         }))
+        admin = User.objects.create_superuser('fix_pwd_super', 's@s.com', 'Passw0rd!x')
 
-        response = self._as(user).post('/api/users/', {
+        response = self._as(admin).post('/api/users/', {
             'username': 'weak_user',
             'password': '123456',
         }, format='json')

@@ -55,25 +55,14 @@ class SubsetBaseTests(APITestCase):
 class RoleSubsetTests(SubsetBaseTests):
     """新建与修改角色时的上限"""
 
-    def test_cannot_create_role_beyond_own_scope(self):
+    def test_non_superuser_cannot_create_role(self):
+        """用户管理权限收归超管后，创建角色的入口一并关闭"""
         response = self._create_role('too_high', {'car_contracts.delete': 'all'})
-        self.assertEqual(response.status_code, 400)
-        self.assertIn('不能授予自己没有的权限', str(response.data))
-        self.assertIn('汽车合同', str(response.data))
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(Role.objects.filter(code='too_high').exists())
 
-    def test_cannot_widen_scope_beyond_own(self):
-        """自己有「本人」，不能授出「全部」"""
-        response = self._create_role('wider', {'car_contracts.view': 'all'})
-        self.assertEqual(response.status_code, 400)
-
-    def test_can_create_role_within_own_scope(self):
-        response = self._create_role('same_level', {'car_contracts.view': 'own'})
-        self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(
-            Role.objects.get(code='same_level').permissions,
-            {'car_contracts.view': 'own'},
-        )
+    def test_non_superuser_cannot_list_roles(self):
+        self.assertEqual(self._as(self.manager).get('/api/roles/').status_code, 403)
 
     def test_non_superuser_cannot_edit_role(self):
         """users.update 只留给超管，编辑角色一并收走"""
@@ -103,12 +92,16 @@ class RoleSubsetTests(SubsetBaseTests):
         self.assertEqual(response.status_code, 201, response.data)
 
     def test_user_management_still_stricter(self):
-        """users.* 连「子集」都不允许，即便操作者自己拥有"""
+        """users.* 连「子集」都不允许，即便操作者自己拥有
+
+        当前非超管连角色入口都进不去（403），这条保的是将来放开
+        入口时的行为。
+        """
         response = self._create_role(
             'user_perm', {'users.view': 'all'},
         )
-        self.assertEqual(response.status_code, 403)
-        self.assertIn('用户管理', str(response.data))
+        self.assertIn(response.status_code, (400, 403))
+        self.assertFalse(Role.objects.filter(code='user_perm').exists())
 
 
 class RoleAssignSubsetTests(SubsetBaseTests):
@@ -161,18 +154,14 @@ class BooleanPermissionSubsetTests(SubsetBaseTests):
         )
 
     def test_cannot_grant_bit_not_owned(self):
+        """非超管连建号入口都进不去，勾位更无从谈起"""
         response = self._create_user('bit_denied', {'can_edit_car_settlements': True})
         self.assertEqual(response.status_code, 403)
-        self.assertIn('不能授予自己没有的权限', str(response.data))
         self.assertFalse(User.objects.filter(username='bit_denied').exists())
 
-    def test_can_grant_bit_owned_at_all_scope(self):
-        role = Role.objects.create(
-            code='contract_all', name='合同全权',
-            permissions={'car_contracts.view': 'all'},
-        )
-        manager = self._user('subset_mgr_all', [self.manager_role, role])
-        response = self._as(manager).post(
+    def test_superuser_can_grant_bit(self):
+        admin = User.objects.create_superuser('bit_super', 's@s.com', 'Passw0rd!x')
+        response = self._as(admin).post(
             '/api/users/',
             {'username': 'bit_allowed', 'password': 'Passw0rd!x9',
              'permissions': {'can_view_car_contracts': True}},
@@ -182,12 +171,8 @@ class BooleanPermissionSubsetTests(SubsetBaseTests):
 
     def test_untouched_bits_default_to_false(self):
         """建号时没传的位必须关闭，不能沿用模型历史默认值"""
-        role = Role.objects.create(
-            code='contract_all2', name='合同全权',
-            permissions={'car_contracts.view': 'all'},
-        )
-        manager = self._user('subset_mgr_all2', [self.manager_role, role])
-        response = self._as(manager).post(
+        admin = User.objects.create_superuser('bit_super2', 's@s.com', 'Passw0rd!x')
+        response = self._as(admin).post(
             '/api/users/',
             {'username': 'bit_default', 'password': 'Passw0rd!x9',
              'permissions': {'can_view_car_contracts': True}},
@@ -329,3 +314,13 @@ class GrantLogicUnitTests(SubsetBaseTests):
             serializer._check_grantable({
                 'car_settlements.delete': 'all', 'misc.delete': 'all',
             })
+
+    def test_serializer_grantable_rejects_key_beyond_ceiling(self):
+        """新增键、抬高范围仍会被拒（保留逻辑不影响新增检查）"""
+        request = APIRequestFactory().put('/api/roles/1/')
+        request.user = self.manager
+        serializer = RoleSerializer(context={'request': request})
+        serializer.instance = self.high_role
+
+        with self.assertRaises(ValidationError):
+            serializer._check_grantable({'car_contracts.delete': 'all'})
