@@ -128,45 +128,6 @@ export const updateInvestment = (type, id, data) => request.put(`/${type}-invest
 export const deleteInvestment = (type, id) => request.delete(`/${type}-investments/${id}/`)
 
 // ============================================================
-// 项目文件
-// ============================================================
-export const getDocumentList = (params) => request.get('/project-documents/', { params })
-export const createDocument = (data) => request.post('/project-documents/', data)
-export const updateDocument = (id, data) => request.put(`/project-documents/${id}/`, data)
-export const deleteDocument = (id) => request.delete(`/project-documents/${id}/`)
-// 项目文件上传/下载
-export const uploadDocumentFile = (id, file) => {
-  const formData = new FormData()
-  formData.append('file', file)
-  return request.post(`/project-documents/${id}/upload-file/`, formData)
-}
-
-export const downloadDocumentFile = (id) =>
-  downloadWithToken(`/api/project-documents/${id}/download-file/`, '项目文件')
-
-export const removeDocumentFile = (id) => request.post(`/project-documents/${id}/remove-file/`)
-
-// ============================================================
-// 杂项备查
-// ============================================================
-export const getMiscList = (params) => request.get('/misc-records/', { params })
-export const createMisc = (data) => request.post('/misc-records/', data)
-export const updateMisc = (id, data) => request.put(`/misc-records/${id}/`, data)
-export const deleteMisc = (id) => request.delete(`/misc-records/${id}/`)
-
-// 杂项备查文件上传/下载
-export const uploadMiscFile = (id, file) => {
-  const formData = new FormData()
-  formData.append('file', file)
-  return request.post(`/misc-records/${id}/upload-file/`, formData)
-}
-
-export const downloadMiscFile = (id) =>
-  downloadWithToken(`/api/misc-records/${id}/download-file/`, '杂项文件')
-
-export const removeMiscFile = (id) => request.post(`/misc-records/${id}/remove-file/`)
-
-// ============================================================
 // 往来单位
 // ============================================================
 export const getBusinessPartnerList = (params) => request.get('/business-partners/', { params })

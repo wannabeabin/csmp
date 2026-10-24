@@ -22,10 +22,6 @@ from .investments import (
     CarProjectInvestmentViewSet,
     BikeProjectInvestmentViewSet,
 )
-from .documents import (
-    ProjectDocumentViewSet,
-    MiscellaneousRecordViewSet,
-)
 from .partners import BusinessPartnerViewSet
 from .logs import OperationLogViewSet
 from .dashboard import DashboardViewSet
@@ -43,8 +39,6 @@ __all__ = [
     'BaseProjectInvestmentViewSet',
     'CarProjectInvestmentViewSet',
     'BikeProjectInvestmentViewSet',
-    'ProjectDocumentViewSet',
-    'MiscellaneousRecordViewSet',
     'BusinessPartnerViewSet',
     'OperationLogViewSet',
     'DashboardViewSet',

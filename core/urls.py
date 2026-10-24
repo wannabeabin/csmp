@@ -10,8 +10,6 @@ from .views import (
     BikeSettlementViewSet,
     CarProjectInvestmentViewSet,
     BikeProjectInvestmentViewSet,
-    ProjectDocumentViewSet,
-    MiscellaneousRecordViewSet,
     DashboardViewSet,
     BusinessPartnerViewSet,
     OperationLogViewSet,
@@ -55,10 +53,8 @@ router.register(r'car-investments', CarProjectInvestmentViewSet, basename='car-i
 router.register(r'bike-investments', BikeProjectInvestmentViewSet, basename='bike-investment')
 
 # 项目文件
-router.register(r'project-documents', ProjectDocumentViewSet, basename='project-document')
 
 # 杂项备查
-router.register(r'misc-records', MiscellaneousRecordViewSet, basename='misc-record')
 
 # 往来单位
 router.register(r'business-partners', BusinessPartnerViewSet, basename='business-partner')

@@ -8,9 +8,6 @@ from .models import (
     BikeSettlement,
     CarProjectInvestment,
     BikeProjectInvestment,
-    ProjectDocumentMain,
-    ProjectDocumentLink,
-    MiscellaneousRecord,
     BusinessPartner,
     OperationLog,
     SettlementFeeType,
@@ -259,76 +256,6 @@ class BikeProjectInvestmentAdmin(BaseProjectInvestmentAdmin):
 # ============================================================
 # 项目关联文件 Admin
 # ============================================================
-
-class ProjectDocumentLinkInline(admin.TabularInline):
-    """文件-小区关联 内联编辑"""
-    model = ProjectDocumentLink
-    extra = 1
-    fields = ['project_name']
-
-
-@admin.register(ProjectDocumentMain)
-class ProjectDocumentMainAdmin(admin.ModelAdmin):
-    """项目关联文件 Admin"""
-    list_display = ['document_name', 'document_type', 'document_no', 'sign_date', 'issuing_authority', 'file_name', 'file_uploaded_at', 'quick_code']
-    list_filter = ['document_type', 'sign_date']
-    search_fields = ['document_name', 'document_no', 'quick_code', 'issuing_authority']
-    date_hierarchy = 'sign_date'
-    inlines = [ProjectDocumentLinkInline]
-    readonly_fields = ['created_at', 'updated_at', 'file_name', 'file_path', 'file_size', 'file_uploaded_at']
-
-    fieldsets = [
-        ('文件信息', {
-            'fields': [
-                'document_name', 'document_type', 'document_no',
-                'sign_date', 'issuing_authority',
-            ]
-        }),
-        ('文件存储', {
-            'fields': ['file_name', 'file_path', 'file_size', 'file_uploaded_at', 'quick_code']
-        }),
-        ('备注', {
-            'fields': ['remark']
-        }),
-        ('系统字段', {
-            'fields': [('created_at', 'updated_at')],
-            'classes': ['collapse'],
-        }),
-    ]
-
-
-# ============================================================
-# 杂项备查 Admin
-# ============================================================
-
-@admin.register(MiscellaneousRecord)
-class MiscellaneousRecordAdmin(admin.ModelAdmin):
-    """杂项备查 Admin"""
-    list_display = ['title', 'record_type', 'record_no', 'sign_date', 'counterparty', 'file_name', 'file_uploaded_at', 'quick_code']
-    list_filter = ['record_type', 'sign_date']
-    search_fields = ['title', 'record_no', 'quick_code', 'counterparty']
-    date_hierarchy = 'sign_date'
-    readonly_fields = ['created_at', 'updated_at', 'file_name', 'file_path', 'file_size', 'file_uploaded_at']
-
-    fieldsets = [
-        ('基本信息', {
-            'fields': [
-                'title', 'record_type', 'record_no',
-                'sign_date', 'counterparty',
-            ]
-        }),
-        ('文件存储', {
-            'fields': ['file_name', 'file_path', 'file_size', 'file_uploaded_at', 'quick_code']
-        }),
-        ('备注', {
-            'fields': ['remark']
-        }),
-        ('系统字段', {
-            'fields': [('created_at', 'updated_at')],
-            'classes': ['collapse'],
-        }),
-    ]
-
 
 # ============================================================
 # 往来单位 Admin

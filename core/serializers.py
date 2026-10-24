@@ -11,9 +11,6 @@ from .models import (
     BikeSettlement,
     CarProjectInvestment,
     BikeProjectInvestment,
-    ProjectDocumentMain,
-    ProjectDocumentLink,
-    MiscellaneousRecord,
     BusinessPartner,
     OperationLog,
     SettlementFeeType,
@@ -570,58 +567,6 @@ class BikeProjectInvestmentSerializer(BaseProjectInvestmentSerializer):
 
 # ============================================================
 # 项目文件 Serializers
-# ============================================================
-
-class ProjectDocumentLinkSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = ProjectDocumentLink
-        fields = '__all__'
-        read_only_fields = ['created_at']
-
-
-class ProjectDocumentMainSerializer(serializers.ModelSerializer):
-    project_links = ProjectDocumentLinkSerializer(many=True, read_only=True)
-    # 关联小区名称列表 — 写入端字段，实际落库由 ProjectDocumentViewSet 同步到
-    # project_document_links 表（原实现缺少该字段，导致前端提交的关联小区被静默丢弃）
-    project_links_input = serializers.ListField(
-        child=serializers.DictField(),
-        required=False,
-        write_only=True,
-        help_text='关联项目列表，元素形如 {business_line: car/bike, project_id: 平台小区ID}',
-    )
-
-    def validate_project_links_input(self, value):
-        """校验业务线与小区ID格式，存在性由 ViewSet 在写入时确认"""
-        cleaned = []
-        for item in value:
-            business_line = (item.get('business_line') or '').strip()
-            project_id = str(item.get('project_id') or '').strip()
-            if business_line not in ('car', 'bike'):
-                raise serializers.ValidationError('业务线只能是 car 或 bike')
-            if not project_id:
-                raise serializers.ValidationError('关联项目缺少小区ID')
-            cleaned.append({'business_line': business_line, 'project_id': project_id})
-        return cleaned
-
-    class Meta:
-        model = ProjectDocumentMain
-        fields = '__all__'
-        read_only_fields = ['created_at', 'updated_at', 'file_path', 'file_uploaded_at']
-
-
-# ============================================================
-# 杂项备查 Serializers
-# ============================================================
-
-class MiscellaneousRecordSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = MiscellaneousRecord
-        fields = '__all__'
-        read_only_fields = ['created_at', 'updated_at', 'file_path', 'file_uploaded_at']
-
-
-# ============================================================
-# 往来单位 Serializers
 # ============================================================
 
 class BusinessPartnerSerializer(serializers.ModelSerializer):

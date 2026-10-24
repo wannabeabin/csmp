@@ -543,30 +543,6 @@ class ImportScopeTests(FixBaseTests):
         self.assertTrue(CarContract.objects.filter(contract_code='IMP-001').exists())
 
 
-class DocumentLinkScopeTests(FixBaseTests):
-    """文件不能挂到范围外的项目上"""
-
-    def test_cannot_link_out_of_scope_project(self):
-        mine = self._user('fix_doc_mine')
-        other = self._user('fix_doc_other')
-        CarProject.objects.create(project_id='DS1', project_name='我的', owner=mine)
-        CarProject.objects.create(project_id='DS2', project_name='别人的', owner=other)
-        self._assign(mine, self._role('fix_r18', {
-            'documents.view': 'own',
-            'documents.create': 'own',
-            'car_projects.view': 'all',
-        }))
-
-        response = self._as(mine).post('/api/project-documents/', {
-            'document_name': '越界文件',
-            'project_links_input': [{'business_line': 'car', 'project_id': 'DS2'}],
-        }, format='json')
-
-        self.assertEqual(response.status_code, 400)
-        from core.models import ProjectDocumentMain
-        self.assertFalse(ProjectDocumentMain.objects.filter(document_name='越界文件').exists())
-
-
 class ContractEnumTests(FixBaseTests):
     """批量接口不能绕过枚举约束"""
 

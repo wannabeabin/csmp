@@ -96,16 +96,6 @@
                     {{ permissions.can_view_bike_settlements ? '有权限' : '无权限' }}
                   </el-tag>
                 </el-descriptions-item>
-                <el-descriptions-item label="项目文件">
-                  <el-tag :type="permissions.can_view_documents ? 'success' : 'info'" size="small">
-                    {{ permissions.can_view_documents ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
-                <el-descriptions-item label="杂项备查">
-                  <el-tag :type="permissions.can_view_misc ? 'success' : 'info'" size="small">
-                    {{ permissions.can_view_misc ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
                 <el-descriptions-item label="批量导入">
                   <el-tag :type="permissions.can_import ? 'success' : 'info'" size="small">
                     {{ permissions.can_import ? '有权限' : '无权限' }}

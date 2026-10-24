@@ -10,8 +10,8 @@
 - ``none`` → 空集
 
 各模块的过滤路径不同：项目表直接按 owner 过滤，合同/结算/投入经
-``project`` 外键过滤，文件经 ``project_document_links`` 关联过滤。
-没有项目归属的模块（杂项、往来单位、日志、用户）只支持 all / none。
+``project`` 外键过滤。没有项目归属的模块（往来单位、日志、用户）
+只支持 all / none。
 
 所有查询出口（列表、详情、导出、看板、结算单、下拉、导入校验）
 都必须走本模块，任何一处漏掉都会造成越权。
@@ -19,11 +19,7 @@
 from django.db.models import Q
 
 from . import rbac
-from .models import (
-    CarProject,
-    BikeProject,
-    ProjectDocumentLink,
-)
+from .models import BikeProject, CarProject
 
 # 项目主数据模块 → 模型
 PROJECT_MODELS = {
@@ -132,16 +128,6 @@ def scope_queryset(queryset, user, module, action='view'):
     if project_model is not None:
         ids = projects_in_scope(user, project_model, scope).values('project_id')
         return queryset.filter(project_id__in=ids)
-
-    # 项目文件：一份文件可关联多业务线项目，取并集
-    if module == 'documents':
-        car_ids = projects_in_scope(user, CarProject, scope).values('project_id')
-        bike_ids = projects_in_scope(user, BikeProject, scope).values('project_id')
-        document_ids = ProjectDocumentLink.objects.filter(
-            Q(business_line='car', project_id__in=car_ids)
-            | Q(business_line='bike', project_id__in=bike_ids)
-        ).values('document_id')
-        return queryset.filter(id__in=document_ids)
 
     # 其余模块没有项目归属，own/dept 无法表达 → 空集
     return queryset.none()

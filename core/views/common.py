@@ -30,9 +30,6 @@ from ..models import (
     BikeSettlement,
     CarProjectInvestment,
     BikeProjectInvestment,
-    ProjectDocumentMain,
-    ProjectDocumentLink,
-    MiscellaneousRecord,
     BusinessPartner,
     OperationLog,
 )
@@ -45,8 +42,6 @@ from ..serializers import (
     BikeSettlementSerializer,
     CarProjectInvestmentSerializer,
     BikeProjectInvestmentSerializer,
-    ProjectDocumentMainSerializer,
-    MiscellaneousRecordSerializer,
     ContractBatchCreateSerializer,
     ContractBatchUpdateSerializer,
     BusinessPartnerSerializer,
@@ -314,7 +309,7 @@ class FileUploadDownloadMixin:
     """文件上传/下载通用 Mixin，供项目文件、杂项备查等 ViewSet 复用"""
 
     MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
-    FILE_SUB_DIR = ''  # 子类覆盖，如 'project_docs' / 'misc'
+    FILE_SUB_DIR = ''  # 子类覆盖：相对 MEDIA_ROOT 的存储子目录
 
     def _delete_stored_file(self, obj):
         """删除记录时同步清理磁盘文件，避免 media 目录堆积孤儿文件"""
@@ -511,17 +506,12 @@ __all__ = [
     'Http404',
     'HttpResponse',
     'IsAuthenticated',
-    'MiscellaneousRecord',
-    'MiscellaneousRecordSerializer',
     'MultiPartParser',
     'OpenApiTypes',
     'OperationLog',
     'OperationLogMixin',
     'OperationLogSerializer',
     'OrderingFilter',
-    'ProjectDocumentLink',
-    'ProjectDocumentMain',
-    'ProjectDocumentMainSerializer',
     'Q',
     'Response',
     'ScopedQuerysetMixin',

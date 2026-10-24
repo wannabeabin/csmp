@@ -69,18 +69,6 @@ const routes = [
         meta: { title: '单车投入', icon: 'CreditCard', perm: 'can_view_investments' },
       },
       {
-        path: 'documents',
-        name: 'Documents',
-        component: () => import('@/views/documents/index.vue'),
-        meta: { title: '项目文件', icon: 'Folder', perm: 'can_view_documents' },
-      },
-      {
-        path: 'misc',
-        name: 'Misc',
-        component: () => import('@/views/misc/index.vue'),
-        meta: { title: '杂项备查', icon: 'Collection', perm: 'can_view_misc' },
-      },
-      {
         path: 'business-partners',
         name: 'BusinessPartners',
         component: () => import('@/views/business-partners/index.vue'),

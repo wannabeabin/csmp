@@ -12,7 +12,7 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from core.models import CarProject, CarContract, ProjectDocumentMain, UserProfile
+from core.models import CarProject, CarContract, UserProfile
 
 TEST_MEDIA_ROOT = tempfile.mkdtemp(prefix='csmp-test-media-')
 
@@ -158,86 +158,3 @@ class UploadTests(APITestCase):
 
         self.client.delete(f'/api/car-contracts/{contracts[1].id}/')
         self.assertFalse(os.path.exists(abs_path))
-
-    def test_delete_document_removes_file(self):
-        doc = ProjectDocumentMain.objects.create(document_name='资料')
-        good = SimpleUploadedFile('b.pdf', b'%PDF-1.4', content_type='application/pdf')
-        self.client.post(
-            f'/api/project-documents/{doc.id}/upload-file/',
-            {'file': good}, format='multipart',
-        )
-        doc.refresh_from_db()
-        abs_path = os.path.join(TEST_MEDIA_ROOT, doc.file_path)
-        self.assertTrue(os.path.exists(abs_path))
-
-        r = self.client.delete(f'/api/project-documents/{doc.id}/')
-        self.assertEqual(r.status_code, 204)
-        self.assertFalse(os.path.exists(abs_path))
-
-
-class DocumentLinkTests(APITestCase):
-    def setUp(self):
-        self.user = User.objects.create_superuser('doc_admin', 'a@a.com', 'Passw0rd!x')
-        self.client.force_authenticate(self.user)
-        CarProject.objects.create(project_id='P400', project_name='汽车小区')
-        CarProject.objects.create(project_id='P401', project_name='另一个汽车小区')
-
-    def test_link_requires_existing_project(self):
-        r = self.client.post(
-            '/api/project-documents/',
-            {
-                'document_name': '合同扫描件',
-                'project_links_input': [
-                    {'business_line': 'car', 'project_id': 'P400'},
-                    {'business_line': 'car', 'project_id': 'P404'},
-                ],
-            },
-            format='json',
-        )
-        self.assertEqual(r.status_code, 400)
-
-    def test_link_dedupes_and_backfills_name(self):
-        r = self.client.post(
-            '/api/project-documents/',
-            {
-                'document_name': '合同扫描件',
-                'project_links_input': [
-                    {'business_line': 'car', 'project_id': 'P400'},
-                    {'business_line': 'car', 'project_id': 'P400'},
-                ],
-            },
-            format='json',
-        )
-        self.assertEqual(r.status_code, 201)
-        self.assertEqual(len(r.data['project_links']), 1)
-        self.assertEqual(r.data['project_links'][0]['project_name'], '汽车小区')
-        self.assertEqual(r.data['project_links'][0]['business_line'], 'car')
-
-    def test_query_documents_by_project(self):
-        created = self.client.post(
-            '/api/project-documents/',
-            {
-                'document_name': '按项目查',
-                'project_links_input': [{'business_line': 'car', 'project_id': 'P400'}],
-            },
-            format='json',
-        )
-        doc_id = created.data['id']
-
-        r = self.client.get('/api/project-documents/by-project/?business_line=car&project_id=P400')
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual([d['id'] for d in r.data], [doc_id])
-
-        r = self.client.get('/api/project-documents/by-project/')
-        self.assertEqual(r.status_code, 400)
-
-    def test_invalid_business_line_rejected(self):
-        r = self.client.post(
-            '/api/project-documents/',
-            {
-                'document_name': '合同扫描件',
-                'project_links_input': [{'business_line': 'train', 'project_id': 'P400'}],
-            },
-            format='json',
-        )
-        self.assertEqual(r.status_code, 400)

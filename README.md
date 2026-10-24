@@ -24,8 +24,6 @@
 | 结算管理 | 汽车/单车结算、收付双方信息、Excel 导入导出 |
 | 基础数据 | 费用类型字典：结算可选值可新增、改名、排序、停用，无需改代码 |
 | 项目投入 | 汽车/单车固定成本登记（投入类型由费用类型字典维护），用于回本分析 |
-| 项目文件 | 文件上传、多小区关联、快速查询码 |
-| 杂项备查 | 杂项记录管理 |
 | 往来单位 | 公司账户信息登记，不区分收付角色；公司名+账号唯一，只停用不删除 |
 | 操作日志 | 全表增删改自动审计，只读，仅超管可删 |
 | Excel 导出 | 所有列表查询结果可一键导出 Excel |
@@ -52,7 +50,6 @@
 │   │   ├── contracts.py         # 合同（含批量新增、文件上传）
 │   │   ├── settlements.py       # 结算
 │   │   ├── investments.py       # 投入
-│   │   ├── documents.py         # 项目文件与杂项
 │   │   ├── partners.py          # 往来单位
 │   │   ├── logs.py              # 操作日志
 │   │   └── dashboard.py         # 首页看板
@@ -184,8 +181,6 @@ pnpm dev
 | 单车结算 | `/api/bike-settlements/` | 同上 |
 | 汽车投入 | `/api/car-investments/` | 固定成本登记 |
 | 单车投入 | `/api/bike-investments/` | 同上 |
-| 项目文件 | `/api/project-documents/` | 文件上传/下载/移除、按小区查询 |
-| 杂项备查 | `/api/misc-records/` | 杂项管理、文件上传/下载/移除 |
 | 往来单位 | `/api/business-partners/` | 公司账户信息 |
 | 费用类型 | `/api/fee-types/` | 结算费用类型字典（新增/改名/排序/停用） |
 | 首页看板 | `/api/dashboard/` | 统计数据 |
@@ -222,9 +217,7 @@ pnpm dev
 | `car_contracts` / `bike_contracts` | 汽车/单车合同 |
 | `car_settlements` / `bike_settlements` | 汽车/单车结算 |
 | `car_project_investments` / `bike_project_investments` | 汽车/单车项目投入 |
-| `project_documents_main` | 项目文件主表 |
 | `project_document_links` | 文件-项目关联表（业务线 + 小区ID） |
-| `miscellaneous_records` | 杂项备查 |
 | `user_profiles` | 用户扩展（权限配置） |
 | `password_reset_requests` | 密码重置申请 |
 | `operation_logs` | 操作日志（审计） |
@@ -254,7 +247,7 @@ pnpm dev
 
 过滤覆盖列表、详情、写入、批量新增、导出、下拉选项、看板、导入八个出口，统一由 `core/scoping.py` 处理。往来单位、日志、用户、基础数据等没有项目归属的模块只支持 `none` / `all`。
 
-**模块（14 个）**：首页看板、汽车/单车项目、汽车/单车合同、汽车/单车结算、汽车/单车投入、项目文件、杂项备查、往来单位、操作日志、用户管理
+**模块（12 个）**：首页看板、汽车/单车项目、汽车/单车合同、汽车/单车结算、汽车/单车投入、往来单位、费用类型、操作日志、用户管理
 
 内置 4 个角色：
 
