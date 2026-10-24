@@ -212,6 +212,39 @@ class RoleApiTests(RbacBaseTests):
         )
         self.assertEqual(r.status_code, 403)
 
+    def test_users_update_is_superuser_only(self):
+        """users.update 只给超管：角色里配了也会在计算时剔除"""
+        role = Role.objects.create(
+            code='user_mgr', name='用户管理员',
+            permissions={
+                'users.view': 'all', 'users.create': 'all', 'users.update': 'all',
+            },
+        )
+        user = self._make_user('rbac_umgr', [role])
+        client = self._client(user)
+        target = self._make_user('rbac_umgr_target', [self.role_viewer])
+
+        # 编辑用户、编辑角色都被拒
+        self.assertEqual(
+            client.put(f'/api/users/{target.id}/', {'real_name': 'x'}, format='json').status_code,
+            403,
+        )
+        self.assertEqual(
+            client.patch(f'/api/roles/{role.id}/', {'name': 'x'}, format='json').status_code,
+            403,
+        )
+        # 查看与建号仍可用；建号人没有 viewer 的查看权限，默认角色不分配
+        self.assertEqual(client.get('/api/users/').status_code, 200)
+        created = client.post(
+            '/api/users/',
+            {'username': 'umgr_new', 'password': 'Passw0rd!x9'},
+            format='json',
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        new_user = User.objects.get(username='umgr_new')
+        self.assertFalse(new_user.profile.roles.exists())
+        self.assertTrue(new_user.profile.rbac_enabled)
+
 
 class UserRoleAssignmentTests(RbacBaseTests):
     def test_create_user_with_roles(self):

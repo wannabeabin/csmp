@@ -445,7 +445,7 @@ class InvestmentFilterTests(FixBaseTests):
 
 
 class RoleMutationTests(FixBaseTests):
-    """非超管管理员不能静默摘掉他人的管理员角色"""
+    """users.update 只留给超管：即便角色里配了也会在计算时被剔除"""
 
     def _operator(self):
         user = self._user('fix_op_admin')
@@ -456,6 +456,7 @@ class RoleMutationTests(FixBaseTests):
         return user
 
     def test_cannot_grant_user_management_role(self):
+        """非超管不能编辑用户，更谈不上把 admin 角色塞给别人"""
         operator = self._operator()
         target = self._user('fix_target')
         admin_role = Role.objects.get(code='admin')
@@ -469,7 +470,7 @@ class RoleMutationTests(FixBaseTests):
         self.assertFalse(target.profile.roles.exists())
 
     def test_editing_existing_admin_keeps_role(self):
-        """编辑资料时回传现有管理员角色，不能被静默移除"""
+        """编辑被拒时不能顺带破坏数据：已有管理员角色必须原样保留"""
         operator = self._operator()
         target = self._user('fix_target2')
         admin_role = Role.objects.get(code='admin')
@@ -482,7 +483,7 @@ class RoleMutationTests(FixBaseTests):
             'role_ids': [admin_role.id],
         }, format='json')
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 403)
         target.profile.refresh_from_db()
         self.assertEqual(
             list(target.profile.roles.values_list('code', flat=True)), ['admin'],

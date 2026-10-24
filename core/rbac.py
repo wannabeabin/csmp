@@ -249,14 +249,19 @@ def permission_matrix(user):
 
     roles = list(profile.roles.all())
     if roles:
-        return merge_permissions(*(role.permissions for role in roles))
-
+        matrix = merge_permissions(*(role.permissions for role in roles))
     # 已启用角色体系但没分配角色 → 无权限。
     # 否则「分配过角色又清空」会回退到旧的布尔位（默认全开），反而提权。
-    if profile.rbac_enabled:
-        return {}
+    elif profile.rbac_enabled:
+        matrix = {}
+    else:
+        matrix = legacy_matrix(profile)
 
-    return legacy_matrix(profile)
+    # users.update 只留给超级管理员，无论角色矩阵里怎么配：
+    # 它同时控制「编辑用户」与「编辑角色」，把这两个入口交给非超管，
+    # 就等于把授权权（改角色、改权限矩阵、重置他人密码）交出去。
+    matrix.pop('users.update', None)
+    return matrix
 
 
 def has_action(user, module, action):

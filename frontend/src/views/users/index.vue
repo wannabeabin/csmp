@@ -43,8 +43,10 @@
         <el-table-column prop="date_joined" label="创建时间" width="120" align="center" />
         <el-table-column label="操作" width="180" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
-            <el-button link type="primary" size="small" @click="handlePerm(row)">角色</el-button>
+            <template v-if="isSuperuser">
+              <el-button link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
+              <el-button link type="primary" size="small" @click="handlePerm(row)">角色</el-button>
+            </template>
             <el-button
               v-if="!row.is_superuser"
               link
@@ -105,7 +107,7 @@
             <el-table-column prop="handled_at" label="处理时间" width="150" align="center" />
             <el-table-column label="操作" width="180" fixed="right" align="center">
               <template #default="{ row }">
-                <template v-if="row.status === 'pending'">
+                <template v-if="row.status === 'pending' && isSuperuser">
                   <el-button link type="success" size="small" @click="handleApprove(row)">
                     重置密码
                   </el-button>
@@ -113,6 +115,7 @@
                     拒绝
                   </el-button>
                 </template>
+                <span v-else-if="row.status === 'pending'" class="text-disabled">仅超管可处理</span>
                 <span v-else class="text-disabled">已处理</span>
               </template>
             </el-table-column>
@@ -226,9 +229,14 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { getUserList, createUser, updateUser, deleteUser, getPasswordResetList, handlePasswordReset, getRoleList } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useUserStore } from '@/stores/user'
+
+const userStore = useUserStore()
+// users.update 收归超管：编辑用户、分配角色、处理重置申请都只有超管能做
+const isSuperuser = computed(() => !!userStore.userInfo?.is_superuser)
 
 const loading = ref(false)
 const userList = ref([])

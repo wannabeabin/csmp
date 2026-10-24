@@ -176,11 +176,8 @@ class PasswordResetPermissionTests(AuditBaseTests):
         self.request_row.refresh_from_db()
         self.assertEqual(self.request_row.status, 'pending')
 
-    def test_update_can_handle(self):
-        manager = self._user_with(
-            'audit_manager', {'users.view': 'all', 'users.update': 'all'},
-        )
-        self.client.force_authenticate(manager)
+    def test_superuser_can_handle(self):
+        """处理密码重置需要 users.update，运行时只留给超管"""
         response = self.client.post(
             f'/api/password-reset/{self.request_row.pk}/handle/',
             {'action': 'reject'}, format='json',
@@ -188,6 +185,20 @@ class PasswordResetPermissionTests(AuditBaseTests):
         self.assertEqual(response.status_code, 200, response.data)
         self.request_row.refresh_from_db()
         self.assertEqual(self.request_row.status, 'rejected')
+
+    def test_role_with_update_flag_cannot_handle(self):
+        """角色矩阵里配了 users.update 的非超管同样被拒"""
+        manager = self._user_with(
+            'audit_manager', {'users.view': 'all', 'users.update': 'all'},
+        )
+        self.client.force_authenticate(manager)
+        response = self.client.post(
+            f'/api/password-reset/{self.request_row.pk}/handle/',
+            {'action': 'approve'}, format='json',
+        )
+        self.assertEqual(response.status_code, 403)
+        self.request_row.refresh_from_db()
+        self.assertEqual(self.request_row.status, 'pending')
 
 
 class BatchUploadFilenameTests(AuditBaseTests):

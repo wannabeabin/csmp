@@ -356,7 +356,13 @@ class UserViewSet(viewsets.ViewSet):
                     profile, _filter_grantable(request.user, perms, profile),
                 )
             else:
-                _apply_roles(profile, _default_role_ids(), request.user)
+                # 默认只读角色同样要过授予上限：建号人自己没有 viewer 的
+                # 查看权限时不分配（新号启用角色体系、暂无权限，等超管配置），
+                # 而不是让整个建号请求被 403 卡死
+                try:
+                    _apply_roles(profile, _default_role_ids(), request.user)
+                except PermissionDenied:
+                    _apply_roles(profile, [], request.user)
             profile.save()
 
         OperationLog.log(

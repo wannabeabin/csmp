@@ -10,8 +10,13 @@
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.test import APIRequestFactory
+
 from core import rbac
 from core.models import Role, UserProfile
+from core.role_api import RoleSerializer
+from core.user_api import _apply_roles, _filter_grantable
 
 
 class SubsetBaseTests(APITestCase):
@@ -70,47 +75,20 @@ class RoleSubsetTests(SubsetBaseTests):
             {'car_contracts.view': 'own'},
         )
 
-    def test_can_keep_existing_high_permission_when_editing(self):
-        """既有角色里有自己无权的高位权限，改名字不能被卡住"""
+    def test_non_superuser_cannot_edit_role(self):
+        """users.update 只留给超管，编辑角色一并收走"""
         role = Role.objects.create(
             code='legacy_high', name='老角色',
             permissions={'car_settlements.delete': 'all'},
         )
         response = self._as(self.manager).patch(
             f'/api/roles/{role.id}/',
-            {'name': '改个名字', 'permissions': {'car_settlements.delete': 'all'}},
+            {'name': '改个名字'},
             format='json',
         )
-        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.status_code, 403)
         role.refresh_from_db()
-        self.assertEqual(role.name, '改个名字')
-        self.assertEqual(role.permissions, {'car_settlements.delete': 'all'})
-
-    def test_cannot_raise_existing_high_permission(self):
-        role = Role.objects.create(
-            code='legacy_raise', name='老角色',
-            permissions={'car_contracts.view': 'own'},
-        )
-        response = self._as(self.manager).patch(
-            f'/api/roles/{role.id}/',
-            {'permissions': {'car_contracts.view': 'all'}},
-            format='json',
-        )
-        self.assertEqual(response.status_code, 400)
-        role.refresh_from_db()
-        self.assertEqual(role.permissions, {'car_contracts.view': 'own'})
-
-    def test_can_lower_existing_high_permission(self):
-        role = Role.objects.create(
-            code='legacy_lower', name='老角色',
-            permissions={'car_settlements.delete': 'all'},
-        )
-        response = self._as(self.manager).patch(
-            f'/api/roles/{role.id}/',
-            {'permissions': {'car_settlements.delete': 'own'}},
-            format='json',
-        )
-        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(role.name, '老角色')
 
     def test_superuser_not_limited(self):
         admin = User.objects.create_superuser('subset_admin', 'a@a.com', 'Passw0rd!x')
@@ -147,68 +125,28 @@ class RoleAssignSubsetTests(SubsetBaseTests):
             format='json',
         )
 
-    def test_cannot_assign_role_beyond_own_scope(self):
-        high = Role.objects.create(
-            code='high_settlement', name='结算全权',
-            permissions={'car_settlements.view': 'all'},
-        )
-        response = self._assign([high])
-        self.assertEqual(response.status_code, 403)
-        self.assertIn('超出自身权限范围', str(response.data))
-        self.assertFalse(self.target.profile.roles.exists())
-
-    def test_can_assign_role_within_own_scope(self):
+    def test_non_superuser_cannot_assign_roles(self):
+        """分配角色走「编辑用户」入口，一并收归超管"""
         plain = Role.objects.create(
             code='plain_view', name='合同只读',
             permissions={'car_contracts.view': 'own'},
         )
         response = self._assign([plain])
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(
-            list(self.target.profile.roles.values_list('code', flat=True)),
-            ['plain_view'],
-        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(self.target.profile.roles.exists())
 
-    def test_cannot_assign_high_role_to_self(self):
-        """自己改自己先撞上「不能修改自己的权限」，轮不到子集检查
-
-        两层防护都在：这里断言角色确实没加上，无论被哪一层拦住。
-        """
+    def test_create_user_rejects_role_beyond_own_scope(self):
+        """建号入口仍在：显式分配超出自己权限的角色仍被子集检查拦住"""
         high = Role.objects.create(
-            code='high_self', name='高权限',
-            permissions={'car_settlements.delete': 'all'},
+            code='high_settlement', name='结算全权',
+            permissions={'car_settlements.view': 'all'},
         )
-        response = self._as(self.manager).put(
-            f'/api/users/{self.manager.id}/',
-            {'role_ids': [self.manager_role.id, high.id]},
-            format='json',
-        )
-        self.assertIn(response.status_code, (400, 403))
-        self.assertNotIn(
-            'high_self',
-            self.manager.profile.roles.values_list('code', flat=True),
-        )
-
-    def test_keeps_existing_high_role(self):
-        """编辑已有高权限用户时，原样回传不报错，也不会被悄悄摘掉"""
-        high = Role.objects.create(
-            code='existing_high', name='既有高权限',
-            permissions={'car_settlements.delete': 'all'},
-        )
-        self.target.profile.roles.set([high])
-        self.target.profile.rbac_enabled = True
-        self.target.profile.save(update_fields=['rbac_enabled'])
-
-        response = self._as(self.manager).put(
-            f'/api/users/{self.target.id}/',
-            {'real_name': '只改姓名', 'role_ids': [high.id]},
-            format='json',
-        )
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(
-            list(self.target.profile.roles.values_list('code', flat=True)),
-            ['existing_high'],
-        )
+        response = self._as(self.manager).post('/api/users/', {
+            'username': 'subset_new', 'password': 'Passw0rd!x9',
+            'role_ids': [high.id],
+        }, format='json')
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(User.objects.filter(username='subset_new').exists())
 
 
 class BooleanPermissionSubsetTests(SubsetBaseTests):
@@ -262,23 +200,9 @@ class BooleanPermissionSubsetTests(SubsetBaseTests):
         self.assertFalse(profile.can_view_car_settlements)
         self.assertFalse(profile.can_manage_users)
 
-    def test_keeps_bit_already_on(self):
-        """编辑已有用户时，原本开着的位允许原样回传"""
-        target = self._user('bit_kept')
-        UserProfile.objects.filter(user=target).update(can_edit_car_settlements=True)
-
-        response = self._as(self.manager).put(
-            f'/api/users/{target.id}/',
-            {'real_name': '改个名', 'permissions': {'can_edit_car_settlements': True}},
-            format='json',
-        )
-        self.assertEqual(response.status_code, 200, response.data)
-        target.profile.refresh_from_db()
-        self.assertTrue(target.profile.can_edit_car_settlements)
-
-    def test_turning_bit_off_is_always_allowed(self):
-        """降权不需要上限，否则管理员连收权都做不到"""
-        target = self._user('bit_off')
+    def test_non_superuser_cannot_write_boolean_perms(self):
+        """勾选旧布尔位走「编辑用户」入口，一并收归超管"""
+        target = self._user('bit_api')
         UserProfile.objects.filter(user=target).update(can_edit_car_settlements=True)
 
         response = self._as(self.manager).put(
@@ -286,18 +210,9 @@ class BooleanPermissionSubsetTests(SubsetBaseTests):
             {'permissions': {'can_edit_car_settlements': False}},
             format='json',
         )
-        self.assertEqual(response.status_code, 200, response.data)
-        target.profile.refresh_from_db()
-        self.assertFalse(target.profile.can_edit_car_settlements)
-
-    def test_cannot_turn_on_new_bit_not_owned(self):
-        target = self._user('bit_new')
-        response = self._as(self.manager).put(
-            f'/api/users/{target.id}/',
-            {'permissions': {'can_edit_bike_settlements': True}},
-            format='json',
-        )
         self.assertEqual(response.status_code, 403)
+        target.profile.refresh_from_db()
+        self.assertTrue(target.profile.can_edit_car_settlements)
 
 
 class CeilingMetaTests(SubsetBaseTests):
@@ -334,3 +249,83 @@ class SubsetHelperTests(APITestCase):
         self.assertEqual(
             rbac.describe_permission_key('car_contracts.delete'), '汽车合同·删除',
         )
+
+
+class GrantLogicUnitTests(SubsetBaseTests):
+    """授予入口收归超管后，用单元级测试锁住「保留与拒绝」规则
+
+    _apply_roles / _filter_grantable / _check_grantable 的保留与降权
+    放行逻辑，当前 API 上只有超管能触发（超管不受限），对非超管不可达。
+    规则本身保留，将来放开入口时这些用例是安全网。
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.high_role = Role.objects.create(
+            code='unit_high', name='单元高权限',
+            permissions={'car_settlements.delete': 'all'},
+        )
+        self.target = self._user('unit_target')
+        self.target.profile.roles.set([self.high_role])
+        self.target.profile.rbac_enabled = True
+        self.target.profile.save(update_fields=['rbac_enabled'])
+
+    def _fresh_profile(self, username):
+        user = User.objects.create_user(username, password='Passw0rd!x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        return profile
+
+    def test_apply_roles_keeps_owned_high_role(self):
+        """编辑时回传用户已有的高权限角色，不被静默摘掉"""
+        _apply_roles(self.target.profile, [self.high_role.id], self.manager)
+        self.assertEqual(
+            list(self.target.profile.roles.values_list('code', flat=True)),
+            ['unit_high'],
+        )
+
+    def test_apply_roles_rejects_high_role_for_fresh_user(self):
+        fresh = self._fresh_profile('unit_fresh')
+        with self.assertRaises(PermissionDenied):
+            _apply_roles(fresh, [self.high_role.id], self.manager)
+
+    def test_apply_roles_rejects_user_management_role(self):
+        fresh = self._fresh_profile('unit_fresh2')
+        with self.assertRaises(PermissionDenied):
+            _apply_roles(fresh, [self.manager_role.id], self.manager)
+
+    def test_filter_grantable_keeps_bit_already_on(self):
+        UserProfile.objects.filter(user=self.target).update(
+            can_edit_car_settlements=True,
+        )
+        self.target.profile.refresh_from_db()
+        result = _filter_grantable(
+            self.manager, {'can_edit_car_settlements': True}, self.target.profile,
+        )
+        self.assertTrue(result['can_edit_car_settlements'])
+
+    def test_filter_grantable_allows_turning_bit_off(self):
+        result = _filter_grantable(
+            self.manager, {'can_edit_car_settlements': False}, self.target.profile,
+        )
+        self.assertFalse(result['can_edit_car_settlements'])
+
+    def test_filter_grantable_rejects_new_bit_not_owned(self):
+        with self.assertRaises(PermissionDenied):
+            _filter_grantable(
+                self.manager,
+                {'can_edit_bike_settlements': True},
+                self.target.profile,
+            )
+
+    def test_serializer_grantable_keeps_existing_high_key(self):
+        request = APIRequestFactory().put('/api/roles/1/')
+        request.user = self.manager
+        serializer = RoleSerializer(context={'request': request})
+        serializer.instance = self.high_role
+
+        serializer._check_grantable({'car_settlements.delete': 'all'})
+
+        with self.assertRaises(ValidationError):
+            serializer._check_grantable({
+                'car_settlements.delete': 'all', 'misc.delete': 'all',
+            })
