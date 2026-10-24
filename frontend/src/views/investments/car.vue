@@ -143,7 +143,7 @@
           :closable="false"
           show-icon
           title="还没有可用的投入类型"
-          description="请先到「费用类型」页面新增，适用范围选「投入」；未维护类型时无法保存投入记录。"
+          description="请先到「类型字典」页面新增，适用范围选「投入」；未维护类型时无法保存投入记录。"
           style="margin-bottom: 16px"
         />
         <el-row :gutter="16">
@@ -181,7 +181,7 @@
               <el-select
                 v-model="formData.investment_type"
                 placeholder="请选择投入类型"
-                no-data-text="暂无投入类型，请先在「费用类型」中维护"
+                no-data-text="暂无投入类型，请先在「类型字典」中维护"
                 style="width: 100%"
               >
                 <el-option v-for="t in investmentTypeOptions" :key="t.id" :label="t.name" :value="t.id" />
@@ -327,7 +327,7 @@ const canEdit = computed(() => userStore.hasPerm('can_edit_investments'))
 
 const investmentTypeOptions = ref([])
 
-// 投入类型走费用类型字典（scope=investment），与结算共用一套维护界面
+// 投入类型走类型字典（scope=investment），与结算共用一套维护界面
 const loadInvestmentTypes = async () => {
   try {
     const res = await getBusinessTypeOptions('investment')
@@ -342,7 +342,7 @@ const loadInvestmentTypes = async () => {
 const paymentMethodOptions = ['银行转账', '微信', '支付宝', '现金', '其他']
 
 const investmentTypeTag = (t) => {
-  // 类型可在「费用类型」页自定义，已知项上色，其余用默认色
+  // 类型可在「类型字典」页自定义，已知项上色，其余用默认色
   const map = { 施工费: 'primary', 资源费: 'success' }
   return map[t] || 'info'
 }

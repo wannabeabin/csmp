@@ -69,7 +69,7 @@ def resolve_action(request, view):
 def user_has_perm(user, perm_name):
     """兼容旧调用：接受 ``can_*`` 键名
 
-    结算单、密码重置等非 ViewSet 入口仍在用这种方式，
+    密码重置、导入导出等非 ViewSet 入口仍在用这种方式，
     内部统一走权限矩阵，避免新旧两套判断并存。
     """
     if not user or not user.is_authenticated:

@@ -8,7 +8,7 @@
 |------|------|
 | 后端 | Django 5.2 + Django REST Framework 3.18 |
 | 前端 | Vue 3 + Vite + Element Plus |
-| 数据库 | SQLite（默认）/ PostgreSQL / MySQL / MariaDB / 达梦(DM) / 人大金仓 |
+| 数据库 | SQLite（默认）/ PostgreSQL / MySQL / MariaDB；达梦、人大金仓预留驱动接入（需自行补 `DATABASES` 配置） |
 | 状态管理 | Pinia |
 | 图表 | ECharts |
 | Excel | openpyxl + xlsx |
@@ -18,19 +18,20 @@
 | 模块 | 说明 |
 |------|------|
 | 用户系统 | Token 登录、细粒度权限控制、密码重置申请 |
-| 首页看板 | 数据概览、费用分布、状态分布、合同到期预警（60天） |
-| 项目管理 | 汽车/单车项目（小区）主数据，合同、结算、投入统一关联，支持 Excel 批量导入平台数据 |
-| 合同管理 | 汽车/单车合同、批量新增（一份合同多个项目）、筛选搜索、Excel 导入导出、合同文件上传/下载 |
+| 首页看板 | 数据概览、费用分布、状态分布、合同到期预警（默认 60 天，`CONTRACT_EXPIRE_WARNING_DAYS` 可调） |
+| 项目管理 | 汽车/单车项目（小区）主数据，合同、结算、投入、项目文件统一关联，支持 Excel 批量导入平台数据 |
+| 合同管理 | 汽车/单车合同、批量新增（一份合同多个项目）与批量更新、筛选搜索、Excel 导入导出、合同文件上传/下载 |
 | 结算管理 | 汽车/单车结算、收付双方信息、Excel 导入导出 |
 | 项目文件 | 汽车/单车分别建表，一条记录挂一个小区的一份资料，记录签署双方与有效期，可上传电子件 |
 | 杂项备查 | 公司级资料台账（证照、资质、保险单等），不关联小区 |
 | 类型字典 | 结算费用、投入类型、文件性质、备查类型四组可选值统一维护，改名不影响历史记录 |
 | 项目投入 | 汽车/单车固定成本登记（投入类型由类型字典维护），用于回本分析 |
 | 往来单位 | 公司账户信息登记，不区分收付角色；公司名+账号唯一，只停用不删除 |
-| 操作日志 | 全表增删改自动审计，只读，仅超管可删 |
-| Excel 导出 | 所有列表查询结果可一键导出 Excel |
+| 操作日志 | 全表增删改与文件上传/下载自动审计，只读，不提供删除接口 |
+| Excel 导出 | 业务列表查询结果一键导出；类型字典、用户、角色不提供导出 |
 | 回本预测 | 占位，后续完善 |
-| 用户管理 | 用户增删改查、可视化权限配置 |
+| 用户管理 | 用户增删改查、角色分配 |
+| 角色权限 | 角色 CRUD 与「模块 × 动作 × 范围」矩阵；非超管只能授出自己拥有的权限 |
 
 ## 项目结构
 
@@ -41,11 +42,15 @@
 ├── config/                      # Django 项目配置
 │   ├── settings.py
 │   ├── urls.py
+│   ├── startup.py               # 启动时的生产配置校验（不阻塞 migrate）
 │   ├── wsgi.py
 │   └── asgi.py
 ├── core/                        # 核心业务 App
 │   ├── models.py                # 数据模型（17 张表 + 6 个抽象基类）
 │   ├── serializers.py           # DRF 序列化器
+│   ├── rbac.py                  # 权限矩阵、数据范围、内置角色
+│   ├── scoping.py               # 查询层数据范围过滤
+│   ├── permissions.py           # 动作级权限类
 │   ├── views/                   # 视图层（按业务域拆分）
 │   │   ├── common.py            # 范围过滤、审计、导出、上传下载 mixin
 │   │   ├── projects.py          # 项目
@@ -74,8 +79,6 @@
 │   │   ├── layout/index.vue     # 主布局
 │   │   └── views/               # 页面组件（projects/ 为项目主数据页）
 │   └── package.json
-├── templates/                   # 结算单 Excel 模板
-│   └── settlement/
 ├── 数据库设计文档_v2.0.md        # 数据库设计文档（正式版）
 └── requirements.txt             # Python 依赖
 ```
@@ -85,7 +88,7 @@
 ### 环境要求
 
 - Python >= 3.10
-- Node.js >= 18
+- Node.js >= 20.19（Vite 8 要求；22.x 需 >= 22.12）
 
 ### 方式一：使用服务管理脚本（推荐）
 
@@ -179,25 +182,26 @@ pnpm dev
 | 模块 | 路径前缀 | 说明 |
 |------|----------|------|
 | 认证 | `/api/auth/` | 登录、登出、用户信息 |
-| 汽车合同 | `/api/car-contracts/` | 增删改查、批量新增、文件上传/下载 |
+| 项目 | `/api/car-projects/` `/api/bike-projects/` | 增删改查、下拉选项、Excel 导入导出 |
+| 汽车合同 | `/api/car-contracts/` | 增删改查、批量新增/更新、按编号查询、文件上传/下载 |
 | 单车合同 | `/api/bike-contracts/` | 同上 |
-| 汽车结算 | `/api/car-settlements/` | 增删改查、收付双方信息 |
+| 汽车结算 | `/api/car-settlements/` | 增删改查、收付双方信息、Excel 导入导出 |
 | 单车结算 | `/api/bike-settlements/` | 同上 |
 | 汽车投入 | `/api/car-investments/` | 固定成本登记 |
 | 单车投入 | `/api/bike-investments/` | 同上 |
 | 项目文件 | `/api/car-project-files/` `/api/bike-project-files/` | 增删改查、文件上传/下载/移除 |
 | 杂项备查 | `/api/misc-records/` | 增删改查、文件上传/下载/移除 |
-| 往来单位 | `/api/business-partners/` | 公司账户信息 |
+| 往来单位 | `/api/business-partners/` | 公司账户信息、启用项下拉 |
 | 类型字典 | `/api/business-types/` | 四类适用范围（新增/改名/排序/停用） |
 | 首页看板 | `/api/dashboard/` | 统计数据 |
-| 到期预警 | `/api/warning/contract-expiry/` | 60天内到期合同 |
+| 到期预警 | `/api/warning/contract-expiry/` | 默认 60 天内到期合同，可传 `days` 覆盖 |
 | 导入导出 | `/api/{type}/template/` `/import/` `/export/` | 模板下载、导入、导出 |
-| Excel 导出 | `/api/{endpoint}/export-excel/` | 查询结果导出 Excel（全部列表 API 通用） |
+| Excel 导出 | `/api/{endpoint}/export-excel/` | 业务列表导出（类型字典、用户、角色不提供） |
 | 用户管理 | `/api/users/` | 用户 CRUD、权限配置 |
 | 密码重置 | `/api/password-reset/` | 申请、列表、处理 |
-| 操作日志 | `/api/operation-logs/` | 审计日志查询 |
+| 操作日志 | `/api/operation-logs/` | 审计日志查询、按记录追溯 |
 | 角色管理 | `/api/roles/` | 角色 CRUD、权限矩阵 |
-| 权限元数据 | `/api/meta/permission-matrix/` | 模块、动作、范围定义 |
+| 权限元数据 | `/api/meta/permission-matrix/` | 模块、动作、范围定义与本人授予上限；另有 `/api/meta/permissions/`、`/api/meta/business-types/`、`/api/meta/log-tables/` |
 | 健康检查 | `/api/health/` | 探活，无需认证 |
 
 ### 在线文档
@@ -271,7 +275,7 @@ python3 manage.py rename_project P0010 P010 --line car
 | `all` | 不过滤 |
 | `none` | 空集 |
 
-过滤覆盖列表、详情、写入、批量新增、导出、下拉选项、看板、导入八个出口，统一由 `core/scoping.py` 处理。往来单位、日志、用户、基础数据等没有项目归属的模块只支持 `none` / `all`。
+过滤覆盖列表与详情、写入、批量新增、导出、下拉选项、看板、导入七类出口，统一由 `core/scoping.py` 处理。往来单位、杂项备查、类型字典、日志、用户等没有项目归属的模块只支持 `none` / `all`。
 
 **模块（16 个）**：首页看板、汽车/单车项目、汽车/单车合同、汽车/单车项目文件、汽车/单车结算、汽车/单车投入、杂项备查、往来单位、类型字典、操作日志、用户管理
 
@@ -332,7 +336,7 @@ cp .env.example .env
 
 ```bash
 cd frontend
-npm run build
+pnpm build
 ```
 
 构建产物在 `frontend/dist/`，Django 自动托管。
@@ -489,12 +493,12 @@ bash scripts/check.sh
 单独运行：
 
 ```bash
-python manage.py test          # 后端测试（45 个用例）
+python manage.py test          # 后端测试（246 个用例）
 cd frontend && pnpm lint       # 前端静态检查
 cd frontend && pnpm format     # 按 .prettierrc 格式化
 ```
 
-测试覆盖：项目主数据约束、合同/结算的字段校验、令牌生命周期、权限隔离、文件上传白名单、Excel 导入导出。
+测试覆盖：项目主数据与受控改号、合同/结算/投入字段校验、角色与权限授予上限、数据范围隔离、文件上传下载安全、Excel 导入导出、类型字典。
 
 ## 许可证
 

@@ -1,4 +1,4 @@
-"""费用类型字典：可配置、可改名、停用、删除保护
+"""类型字典：可配置、可改名、停用、删除保护
 
 结算表通过外键引用字典，测试要点是「传 id、展示名称、改名自动跟随」。
 """
@@ -191,7 +191,7 @@ class InvestmentTypeTests(FeeTypeBaseTests):
         self.assertEqual([x['name'] for x in investment], ['施工费', '资源费'])
 
     def test_investment_rejects_unknown_type(self):
-        """不存在的类型 id 要报「类型不存在」并指路到费用类型页"""
+        """不存在的类型 id 要报「类型不存在」并指路到类型字典页"""
         response = self._as(self.admin).post(
             '/api/car-investments/', {
                 'project_id': 'FT1', 'investment_type': 999999, 'amount': 100,
@@ -199,7 +199,7 @@ class InvestmentTypeTests(FeeTypeBaseTests):
             format='json',
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn('费用类型', str(response.data))
+        self.assertIn('类型字典', str(response.data))
 
     def test_investment_blocked_without_types(self):
         """类型表被清空时，报错要说清「还没有可用的投入类型」"""

@@ -5,8 +5,8 @@
 ## 开发
 
 ```bash
-npm install
-npm run dev
+pnpm install
+pnpm dev
 ```
 
 开发地址：http://localhost:5173
@@ -16,7 +16,7 @@ npm run dev
 ## 构建
 
 ```bash
-npm run build
+pnpm build
 ```
 
 构建产物在 `dist/`，由 Django 后端自动托管。

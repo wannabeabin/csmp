@@ -337,9 +337,9 @@ def _resolve_fee_type(value):
     name = str(value).strip()
     fee_type = BusinessType.objects.filter(name=name).first()
     if not fee_type:
-        raise ValueError(f'费用类型「{name}」不存在，请先在「费用类型」中维护')
+        raise ValueError(f'费用类型「{name}」不存在，请先在「类型字典」中维护')
     if not fee_type.is_active:
-        raise ValueError(f'费用类型「{name}」已停用，请先启用或改用其他类型')
+        raise ValueError(f'费用类型「{name}」已停用，请先在「类型字典」中启用或改用其他类型')
     return fee_type.id
 
 

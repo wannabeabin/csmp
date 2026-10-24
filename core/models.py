@@ -407,7 +407,7 @@ class BaseSettlement(models.Model):
 
     period_start = models.DateField('结算开始日期')
     period_end = models.DateField('结算结束日期')
-    # 外键关联费用类型字典：改名不会影响历史单据，删除受 PROTECT 保护
+    # 外键关联类型字典（scope=settlement）：改名不影响历史单据，删除受 PROTECT 保护
     fee_type = models.ForeignKey(
         BusinessType,
         on_delete=models.PROTECT,
@@ -528,7 +528,7 @@ class BaseProjectInvestment(models.Model):
     与结算表（每期变动成本）分开存储，用于回本分析。
     """
 
-    # 投入类型走费用类型字典（scope=investment），改名后历史记录自动同步
+    # 投入类型走类型字典（scope=investment），改名后历史记录自动同步
     investment_type = models.ForeignKey(
         BusinessType,
         on_delete=models.PROTECT,

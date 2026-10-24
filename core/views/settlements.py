@@ -23,8 +23,8 @@ from .common import (
 class BaseSettlementFilter(django_filters.FilterSet):
     """结算筛选：在原有字段之外补日期区间
 
-    区间语义是「与所选周期有重叠」：结算结束 >= 起始 且 结算开始 <= 结束，
-    与结算单生成的口径一致，避免跨月单据被漏掉。
+    区间语义是「与所选周期有重叠」：结算结束 >= 起始 且 结算开始 <= 结束。
+    跨月单据不会被漏掉，按单月筛选也能取到它。
     """
 
     period_start = django_filters.DateFilter(field_name='period_end', lookup_expr='gte')

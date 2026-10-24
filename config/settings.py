@@ -428,7 +428,7 @@ SPECTACULAR_SETTINGS = {
         {'name': '认证', 'description': '登录、登出、当前用户信息'},
         {'name': '项目', 'description': '汽车/单车项目（小区）主数据'},
         {'name': '合同', 'description': '汽车/单车合同'},
-        {'name': '结算', 'description': '汽车/单车结算流水与结算单'},
+        {'name': '结算', 'description': '汽车/单车结算流水'},
         {'name': '投入', 'description': '汽车/单车项目投入'},
         {'name': '文件', 'description': '项目关联文件与杂项备查'},
         {'name': '往来单位', 'description': '收付双方的公司账户信息'},

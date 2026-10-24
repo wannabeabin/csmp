@@ -1,7 +1,7 @@
 """
 系统选项字典 API
 
-把后端模型里定义的选项（如结算费用类型）暴露给前端，
+把后端定义的选项（类型字典、权限元数据、日志表名等）暴露给前端，
 使前端下拉框的数据来源唯一，避免前后端各写一份导致不一致。
 """
 from drf_spectacular.utils import extend_schema, OpenApiTypes

@@ -365,7 +365,7 @@ class BaseSettlementSerializer(AuditInfoMixin, serializers.ModelSerializer):
         extra_kwargs = {
             'fee_type': {
                 'error_messages': {
-                    'does_not_exist': '该费用类型不存在，请先在「费用类型」中维护',
+                    'does_not_exist': '该费用类型不存在，请先在「类型字典」中维护',
                     'incorrect_type': '费用类型参数错误',
                     'required': '请选择费用类型',
                     'null': '请选择费用类型',
@@ -443,7 +443,7 @@ class BaseProjectInvestmentSerializer(AuditInfoMixin, serializers.ModelSerialize
         extra_kwargs = {
             'investment_type': {
                 'error_messages': {
-                    'does_not_exist': '该投入类型不存在，请先在「费用类型」中维护',
+                    'does_not_exist': '该投入类型不存在，请先在「类型字典」中维护',
                     'incorrect_type': '投入类型参数错误',
                     'required': '请选择投入类型',
                     'null': '请选择投入类型',
