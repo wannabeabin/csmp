@@ -739,6 +739,11 @@ class ExportView(APIView):
         for obj in queryset:
             row = []
             for field_name, _, _ in fields:
+                # fee_type 是外键，直接取是模型实例，openpyxl 无法写入会 500；
+                # 导出列要的是类型名称
+                if field_name == 'fee_type':
+                    row.append(obj.fee_type.name if obj.fee_type else '')
+                    continue
                 val = getattr(obj, field_name, '')
                 if field_name in ('platform_tag', 'cooperation_mode') and not val:
                     val = '未设置'

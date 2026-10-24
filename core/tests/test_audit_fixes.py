@@ -222,3 +222,110 @@ class BatchUploadFilenameTests(AuditBaseTests):
         contract = CarContract.objects.get(contract_code='AU-HT3')
         self.assertEqual(len(contract.file_name), 255)
         self.assertTrue(contract.file_name.endswith('.pdf'))
+
+
+class LegacySettlementExportTests(AuditBaseTests):
+    """/api/{type}/export/ 旧导出接口——结算页「按筛选导出」按钮的入口"""
+
+    def setUp(self):
+        super().setUp()
+        from core.models import BikeProject, CarSettlement, BikeSettlement
+
+        CarSettlement.objects.create(
+            project=self.live, fee_type=self.settlement_type,
+            amount=88, period_start='2026-01-01', period_end='2026-01-31',
+        )
+        bike = BikeProject.objects.create(project_id='AU1', project_name='单车AU1')
+        BikeSettlement.objects.create(
+            project=bike, fee_type=self.settlement_type,
+            amount=66, period_start='2026-02-01', period_end='2026-02-28',
+        )
+
+    def _export(self, data_type):
+        import io
+
+        from openpyxl import load_workbook
+
+        response = self.client.get(f'/api/{data_type}/export/')
+        self.assertEqual(response.status_code, 200)
+        ws = load_workbook(io.BytesIO(response.content)).active
+        return [cell.value for cell in ws[1]], [cell.value for cell in ws[2]]
+
+    def test_car_settlement_export_writes_type_name(self):
+        headers, first_row = self._export('car-settlements')
+        self.assertIn('费用类型', headers)
+        # fee_type 是外键，导出列必须是类型名称而不是模型实例
+        self.assertEqual(first_row[headers.index('费用类型')], '电费')
+        self.assertEqual(first_row[headers.index('金额')], 88)
+
+    def test_bike_settlement_export_writes_type_name(self):
+        headers, first_row = self._export('bike-settlements')
+        self.assertEqual(first_row[headers.index('费用类型')], '电费')
+
+    def test_empty_queryset_export_still_ok(self):
+        from core.models import BikeSettlement
+
+        BikeSettlement.objects.all().delete()
+        response = self.client.get('/api/bike-settlements/export/')
+        self.assertEqual(response.status_code, 200)
+
+
+class ExportPermissionTests(AuditBaseTests):
+    """export-excel 与 /export/ 同口径：全局开关之外还要有模块导出权"""
+
+    def _user_with_logs_export_only(self):
+        from core.models import Role, UserProfile
+
+        role = Role.objects.create(
+            code='logs_only', name='仅日志导出',
+            permissions={'logs.view': 'all', 'logs.export': 'all'},
+        )
+        user = User.objects.create_user('logs_only', password='Passw0rd!x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.roles.set([role])
+        profile.rbac_enabled = True
+        profile.save(update_fields=['rbac_enabled'])
+        return user
+
+    def test_business_export_requires_module_permission(self):
+        """动作级权限按 export 校验，没有该模块导出权连入口都进不去"""
+        user = self._user_with_logs_export_only()
+        self.client.force_authenticate(user)
+        response = self.client.get('/api/car-contracts/export-excel/')
+        self.assertEqual(response.status_code, 403)
+
+    def test_logs_export_still_works(self):
+        user = self._user_with_logs_export_only()
+        self.client.force_authenticate(user)
+        response = self.client.get('/api/operation-logs/export-excel/')
+        self.assertEqual(response.status_code, 200)
+
+
+class BatchCreateDateTests(AuditBaseTests):
+    def test_batch_create_rejects_date_order(self):
+        """batch-create 只收 multipart，JSON 请求会 415；顺带覆盖日期校验"""
+        response = self.client.post(
+            '/api/car-contracts/batch-create/',
+            {
+                'contract_code': 'AU-HT-DATE',
+                'project_ids': '["AU1"]',
+                'start_date': '2026-06-01',
+                'end_date': '2026-01-01',
+            },
+            format='multipart',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('结束日期', str(response.data))
+
+    def test_batch_create_normal_dates_ok(self):
+        response = self.client.post(
+            '/api/car-contracts/batch-create/',
+            {
+                'contract_code': 'AU-HT-DATE2',
+                'project_ids': '["AU1"]',
+                'start_date': '2026-01-01',
+                'end_date': '2026-06-01',
+            },
+            format='multipart',
+        )
+        self.assertEqual(response.status_code, 201, response.data)

@@ -313,6 +313,17 @@ class ContractBatchCreateSerializer(serializers.Serializer):
     deposit_return_date = serializers.DateField(required=False, allow_null=True)
     remark = serializers.CharField(required=False, allow_null=True)
 
+    def validate(self, attrs):
+        # 单条序列化器有这条校验，批量入口也不能漏，
+        # 否则一次请求就能造出一批日期倒挂的合同
+        start = attrs.get('start_date')
+        end = attrs.get('end_date')
+        if start and end and end < start:
+            raise serializers.ValidationError(
+                {'end_date': '结束日期不能早于开始日期'}
+            )
+        return attrs
+
 
 class ContractBatchUpdateSerializer(serializers.Serializer):
     """批量更新合同 — 按 contract_code 更新所有副本"""

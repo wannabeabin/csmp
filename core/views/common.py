@@ -147,9 +147,19 @@ class ExcelExportMixin:
         from openpyxl.styles import Font, PatternFill
         from urllib.parse import quote
 
-        # 检查导出权限
+        # 检查导出权限：全局开关 + 模块动作，与 /export/ 旧接口同口径。
+        # 只查全局开关的话，「只有日志导出权」的用户能对任何业务线点导出，
+        # 虽有数据范围兜底（空集），报 403 比导出一张空表更明确。
         if not user_has_perm(request.user, 'can_export'):
             return Response({'error': '没有导出权限'}, status=status.HTTP_403_FORBIDDEN)
+        module = getattr(self, 'PERM_MODULE', None)
+        if module:
+            from ..rbac import has_action
+            if not has_action(request.user, module, 'export'):
+                return Response(
+                    {'error': '没有该业务线的导出权限'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         # 获取过滤后的查询集（与 list 使用相同的过滤逻辑）
         queryset = self.filter_queryset(self.get_queryset())
