@@ -4,12 +4,12 @@ from rest_framework.test import APITestCase
 
 from core import rbac
 from core.models import (
-    CarProject, CarContract, OperationLog, Role, SettlementFeeType, UserProfile,
+    CarProject, CarContract, OperationLog, Role, BusinessType, UserProfile,
 )
 
 def _fee(name='电费'):
     """结算的费用类型已改为外键，测试统一从这里取字典项"""
-    obj, _ = SettlementFeeType.objects.get_or_create(name=name)
+    obj, _ = BusinessType.objects.get_or_create(name=name)
     return obj
 
 

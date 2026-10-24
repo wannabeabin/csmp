@@ -10,6 +10,7 @@ from .common import (
     ContractBatchCreateSerializer,
     ContractBatchUpdateSerializer,
     DjangoFilterBackend,
+    FileUploadDownloadMixin,
     FileResponse,
     FormParser,
     HasModelPermission,
@@ -43,7 +44,8 @@ from .common import (
 
 
 
-class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
+class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
+                          ScopedQuerysetMixin, viewsets.ModelViewSet):
     """合同管理通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -73,129 +75,6 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
     ]
     EXPORT_FILENAME = '合同导出'
     EXPORT_NUMERIC_FIELDS = ('device_count', 'deposit_amount')
-
-    MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
-
-    def _get_contract_type_dir(self):
-        """返回车型子目录名: car / bike
-
-        直接用 self.queryset.model，不用 get_queryset()：后者会执行一次
-        数据范围过滤，只为取模型名不值得多发一条查询。
-        """
-        model = self.queryset.model
-        if model.__name__ == 'CarContract':
-            return 'car'
-        return 'bike'
-
-    @action(detail=True, methods=['post'], url_path='upload-file',
-            parser_classes=[MultiPartParser, FormParser])
-    def upload_file(self, request, pk=None):
-        """上传/替换合同文件"""
-        contract = self.get_object()
-        file = request.FILES.get('file')
-        if not file:
-            return Response({'error': '请选择文件'}, status=status.HTTP_400_BAD_REQUEST)
-
-        if file.size > self.MAX_FILE_SIZE:
-            return Response(
-                {'error': f'文件大小不能超过 66MB（当前 {file.size / 1024 / 1024:.1f}MB）'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # 扩展名白名单，避免上传可执行脚本类文件
-        ext, allowed = _check_upload_ext(file.name)
-        if not allowed:
-            return Response(
-                {'error': f'不支持的文件类型 {ext or "（无扩展名）"}，请上传文档、图片或压缩包'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # 生成 UUID 存储文件名，保留原始扩展名
-        stored_name = f'{uuid.uuid4().hex}{ext}'
-
-        # 目录: contracts/car/ 或 contracts/bike/
-        # 存库路径统一用 POSIX 分隔符，避免 Windows 录入的数据在 Linux 上失效
-        type_dir = self._get_contract_type_dir()
-        rel_dir = posixpath.join('contracts', type_dir)
-        abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
-        os.makedirs(abs_dir, exist_ok=True)
-
-        rel_path = posixpath.join(rel_dir, stored_name)
-        abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
-
-        # 先落新文件，再删旧文件：顺序反了会把附件弄丢
-        with open(abs_path, 'wb') as f:
-            for chunk in file.chunks():
-                f.write(chunk)
-
-        if contract.contract_file_path:
-            old_abs = os.path.join(settings.MEDIA_ROOT, contract.contract_file_path)
-            if os.path.exists(old_abs) and os.path.abspath(old_abs) != os.path.abspath(abs_path):
-                try:
-                    os.remove(old_abs)
-                except OSError:
-                    pass
-
-        # 更新合同记录
-        contract.contract_file_name = file.name
-        contract.contract_file_path = rel_path
-        contract.contract_file_size = file.size
-        contract.contract_file_uploaded_at = timezone.now()
-        contract.save(update_fields=[
-            'contract_file_name', 'contract_file_path',
-            'contract_file_size', 'contract_file_uploaded_at', 'updated_at',
-        ])
-
-        # 与文件/杂项模块保持一致：合同附件同样要留审计痕迹
-        try:
-            OperationLog.log(
-                request, 'upload', self.LOG_TABLE_NAME,
-                contract.id, self._get_desc(contract),
-                {'file_name': file.name, 'file_size': file.size},
-            )
-        except Exception:
-            pass
-
-        return Response({
-            'message': '文件上传成功',
-            'contract_file_name': contract.contract_file_name,
-            'contract_file_size': contract.contract_file_size,
-            'contract_file_uploaded_at': contract.contract_file_uploaded_at,
-        })
-
-    @action(detail=True, methods=['get'], url_path='download-file')
-    def download_file(self, request, pk=None):
-        """下载合同文件"""
-        contract = self.get_object()
-        if not contract.contract_file_path:
-            return Response({'error': '该合同未上传文件'},
-                            status=status.HTTP_404_NOT_FOUND)
-
-        abs_path = os.path.join(settings.MEDIA_ROOT, contract.contract_file_path)
-        if not os.path.exists(abs_path):
-            raise Http404('文件不存在')
-
-        try:
-            OperationLog.log(
-                request, 'download', self.LOG_TABLE_NAME,
-                contract.id, self._get_desc(contract),
-                {'file_name': contract.contract_file_name},
-            )
-        except Exception:
-            pass
-
-        # RFC 5987 编码中文文件名
-        filename = contract.contract_file_name or '合同文件'
-        encoded = quote(filename)
-        content_disposition = f"attachment; filename*=UTF-8''{encoded}"
-
-        response = FileResponse(
-            open(abs_path, 'rb'),
-            content_type='application/octet-stream',
-        )
-        response['Content-Disposition'] = content_disposition
-        response['Content-Length'] = str(contract.contract_file_size or os.path.getsize(abs_path))
-        return response
 
     @staticmethod
     def _parse_project_ids(raw):
@@ -334,7 +213,7 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             stored_name = f'{uuid.uuid4().hex}{ext}'
-            rel_dir = posixpath.join('contracts', self._get_contract_type_dir())
+            rel_dir = self.FILE_SUB_DIR
             abs_dir = os.path.join(settings.MEDIA_ROOT, rel_dir)
             os.makedirs(abs_dir, exist_ok=True)
             rel_path = posixpath.join(rel_dir, stored_name)
@@ -345,10 +224,10 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
                     f.write(chunk)
 
             file_info = {
-                'contract_file_name': uploaded_file.name,
-                'contract_file_path': rel_path,
-                'contract_file_size': uploaded_file.size,
-                'contract_file_uploaded_at': timezone.now(),
+                'file_name': uploaded_file.name,
+                'file_path': rel_path,
+                'file_size': uploaded_file.size,
+                'file_uploaded_at': timezone.now(),
             }
 
         try:
@@ -570,12 +449,12 @@ class BaseContractViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Model
         批量新增的多条合同共用同一份文件，必须确认没有其他记录仍引用
         该路径才能删除，否则会把别人还在用的附件一并删掉。
         """
-        file_path = instance.contract_file_path
+        file_path = instance.file_path
         model_class = type(instance)
         super().perform_destroy(instance)
         if not file_path:
             return
-        if model_class.objects.filter(contract_file_path=file_path).exists():
+        if model_class.objects.filter(file_path=file_path).exists():
             return
         abs_path = os.path.join(settings.MEDIA_ROOT, file_path)
         try:
@@ -592,6 +471,9 @@ class CarContractViewSet(BaseContractViewSet):
     serializer_class = CarContractSerializer
     LOG_TABLE_NAME = 'car_contracts'
     PERM_MODULE = 'car_contracts'
+    FILE_SUB_DIR = 'contracts/car'
+    # 批量新增的多条合同共用一份文件，删文件要先确认没人再用
+    DELETE_FILE_ON_DESTROY = False
 
 
 @extend_schema(tags=['合同'])
@@ -601,3 +483,5 @@ class BikeContractViewSet(BaseContractViewSet):
     serializer_class = BikeContractSerializer
     LOG_TABLE_NAME = 'bike_contracts'
     PERM_MODULE = 'bike_contracts'
+    FILE_SUB_DIR = 'contracts/bike'
+    DELETE_FILE_ON_DESTROY = False

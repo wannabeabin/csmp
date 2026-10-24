@@ -56,6 +56,35 @@ class BusinessPartner(models.Model):
 
 
 # ============================================================
+# 附件（合同、项目文件、杂项备查共用）
+# ============================================================
+
+class FileAttachment(models.Model):
+    """电子附件四件套 —— 原始文件名、存储路径、大小、上传时间
+
+    合同、项目文件、杂项备查都是一条记录带一个文件，字段与处理逻辑完全
+    相同，抽到一处避免三份拷贝各自漂移。路径用 POSIX 分隔符存相对
+    MEDIA_ROOT 的地址，Windows 录入的数据换到 Linux 也能打开。
+    """
+
+    file_name = models.CharField(
+        '文件名', max_length=255, blank=True, null=True,
+        help_text='用户上传时的原始文件名',
+    )
+    file_path = models.CharField(
+        '文件路径', max_length=500, blank=True, null=True,
+        help_text='存储路径（相对 MEDIA_ROOT），UUID 命名防重名',
+    )
+    file_size = models.BigIntegerField(
+        '文件大小', blank=True, null=True, help_text='文件大小（字节）',
+    )
+    file_uploaded_at = models.DateTimeField('文件上传时间', blank=True, null=True)
+
+    class Meta:
+        abstract = True
+
+
+# ============================================================
 # 项目（小区）主数据抽象基类
 # ============================================================
 
@@ -168,7 +197,7 @@ class BikeProject(BaseProject):
 # 合同表抽象基类
 # ============================================================
 
-class BaseContract(models.Model):
+class BaseContract(FileAttachment):
     """合同表抽象基类 — 汽车合同、单车合同共用字段"""
 
     CONTRACT_TYPE_CHOICES = [
@@ -227,15 +256,6 @@ class BaseContract(models.Model):
     )
     deposit_paid_date = models.DateField('押金支付日期', blank=True, null=True)
     deposit_return_date = models.DateField('押金退还日期', blank=True, null=True)
-
-    # 合同文件
-    contract_file_name = models.CharField('合同文件名', max_length=255, blank=True, null=True,
-                                         help_text='用户上传时的原始文件名')
-    contract_file_path = models.CharField('合同文件路径', max_length=500, blank=True, null=True,
-                                          help_text='存储路径（相对 MEDIA_ROOT），UUID 命名防重名')
-    contract_file_size = models.BigIntegerField('合同文件大小', blank=True, null=True,
-                                                help_text='文件大小（字节）')
-    contract_file_uploaded_at = models.DateTimeField('合同文件上传时间', blank=True, null=True)
 
     # 备注
     remark = models.TextField('备注', blank=True, null=True)
@@ -333,20 +353,23 @@ class BikeContract(BaseContract):
 # 结算表抽象基类
 # ============================================================
 
-class SettlementFeeType(models.Model):
-    """业务类型字典 —— 结算费用类型 + 投入类型共用
+class BusinessType(models.Model):
+    """业务类型字典 —— 四类用途共用一张表
 
-    结算表与投入表都通过外键引用本表，只存 id 不存名称：改名后历史单据
-    自动跟随，也不会出现「电费 / 电费 」这类同义异写把统计拆成两项。
+    结算费用、投入类型、项目文件性质、杂项备查类型都从这里选，业务表只存
+    id 不存名称：改名后历史单据自动跟随，也不会出现「电费 / 电费 」这类
+    同义异写把统计拆成两项。
 
-    scope 区分适用范围：结算下拉只看 settlement，投入下拉只看 investment，
-    互不串台。两边都有「其他」，因此唯一约束是（名称 + 适用范围），
+    scope 区分适用范围：结算下拉只看 settlement，文件性质只看 project_file，
+    互不串台。各范围都可能有「其他」，因此唯一约束是（名称 + 适用范围），
     而不是名称全局唯一。
     """
 
     SCOPE_CHOICES = [
         ('settlement', '结算'),
         ('investment', '投入'),
+        ('project_file', '项目文件'),
+        ('misc', '杂项备查'),
     ]
 
     name = models.CharField('名称', max_length=30)
@@ -361,13 +384,13 @@ class SettlementFeeType(models.Model):
     updated_at = models.DateTimeField('更新时间', auto_now=True)
 
     class Meta:
-        db_table = 'settlement_fee_types'
-        verbose_name = '费用类型'
-        verbose_name_plural = '费用类型'
+        db_table = 'business_types'
+        verbose_name = '类型字典'
+        verbose_name_plural = '类型字典'
         ordering = ['scope', 'sort_order', 'id']
         constraints = [
             models.UniqueConstraint(
-                fields=['name', 'scope'], name='uniq_fee_type_name_scope',
+                fields=['name', 'scope'], name='uniq_type_name_scope',
             ),
         ]
         indexes = [
@@ -387,7 +410,7 @@ class BaseSettlement(models.Model):
     period_end = models.DateField('结算结束日期')
     # 外键关联费用类型字典：改名不会影响历史单据，删除受 PROTECT 保护
     fee_type = models.ForeignKey(
-        SettlementFeeType,
+        BusinessType,
         on_delete=models.PROTECT,
         related_name='%(class)s_settlements',
         verbose_name='费用类型',
@@ -509,7 +532,7 @@ class BaseProjectInvestment(models.Model):
 
     # 投入类型走费用类型字典（scope=investment），改名后历史记录自动同步
     investment_type = models.ForeignKey(
-        SettlementFeeType,
+        BusinessType,
         on_delete=models.PROTECT,
         related_name='%(class)s_investments',
         verbose_name='投入类型',
@@ -618,6 +641,175 @@ class BikeProjectInvestment(BaseProjectInvestment):
         db_table = 'bike_project_investments'
         verbose_name = '单车项目投入'
         verbose_name_plural = '单车项目投入'
+
+
+# ============================================================
+# 项目文件
+# ============================================================
+
+class BaseProjectFile(FileAttachment):
+    """项目文件表抽象基类 — 汽车、单车各一张
+
+    一条记录 = 某个小区的一份文件，项目外键必填。与合同表的区别只在
+    元信息：文件性质、名称、编号、签署双方、有效期。
+
+    签署双方全部可空：租赁合同、验收单这类双方文件填甲方乙方，
+    产权证、检测报告这类单方文件只填甲方（出具单位）。
+    """
+
+    file_type = models.ForeignKey(
+        BusinessType,
+        on_delete=models.PROTECT,
+        related_name='%(class)s_files',
+        verbose_name='文件性质',
+        limit_choices_to={'scope': 'project_file'},
+    )
+    title = models.CharField('文件名称', max_length=200)
+    file_no = models.CharField('文件编号', max_length=50, blank=True, null=True)
+
+    party_a = models.CharField(
+        '甲方', max_length=100, blank=True, null=True,
+        help_text='签署双方；单方出具的文件（产权证、检测报告）填出具单位',
+    )
+    party_b = models.CharField('乙方', max_length=100, blank=True, null=True)
+    party_c = models.CharField('丙方', max_length=100, blank=True, null=True)
+
+    file_date = models.DateField('签署/出具日期', blank=True, null=True)
+    valid_until = models.DateField(
+        '有效期至', blank=True, null=True,
+        help_text='证照、租赁合同等有期限的文件填写，便于到期提醒',
+    )
+
+    remark = models.TextField('备注', blank=True, null=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        db_constraint=False,
+        verbose_name='录入人',
+    )
+
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        abstract = True
+        ordering = ['-file_date', '-created_at']
+        indexes = [
+            # file_type 是外键，Django 自动建索引，这里只声明普通列
+            models.Index(fields=['file_no']),
+            models.Index(fields=['file_date']),
+            models.Index(fields=['valid_until']),
+        ]
+
+    @property
+    def project_name(self):
+        if not self.project_id:
+            return ''
+        try:
+            return self.project.project_name
+        except ObjectDoesNotExist:
+            return ''
+
+    def __str__(self):
+        return f'{self.project_name} - {self.title}'
+
+
+class CarProjectFile(BaseProjectFile):
+    """汽车项目文件"""
+
+    project = models.ForeignKey(
+        CarProject,
+        to_field='project_id',
+        on_delete=models.PROTECT,
+        db_constraint=False,
+        related_name='files',
+        verbose_name='项目',
+    )
+
+    class Meta(BaseProjectFile.Meta):
+        db_table = 'car_project_files'
+        verbose_name = '汽车项目文件'
+        verbose_name_plural = '汽车项目文件'
+
+
+class BikeProjectFile(BaseProjectFile):
+    """单车项目文件"""
+
+    project = models.ForeignKey(
+        BikeProject,
+        to_field='project_id',
+        on_delete=models.PROTECT,
+        db_constraint=False,
+        related_name='files',
+        verbose_name='项目',
+    )
+
+    class Meta(BaseProjectFile.Meta):
+        db_table = 'bike_project_files'
+        verbose_name = '单车项目文件'
+        verbose_name_plural = '单车项目文件'
+
+
+# ============================================================
+# 杂项备查
+# ============================================================
+
+class MiscRecord(FileAttachment):
+    """杂项备查 — 公司级资料台账
+
+    不关联项目：营业执照、资质证书、保险单、办公租赁这类资料不属于任何
+    一个小区，需要挂到小区上的文件走「项目文件」两张表。
+    """
+
+    record_type = models.ForeignKey(
+        BusinessType,
+        on_delete=models.PROTECT,
+        related_name='misc_records',
+        verbose_name='类型',
+        limit_choices_to={'scope': 'misc'},
+    )
+    title = models.CharField('标题', max_length=200)
+    record_no = models.CharField('编号', max_length=50, blank=True, null=True)
+
+    party_a = models.CharField('甲方', max_length=100, blank=True, null=True)
+    party_b = models.CharField('乙方', max_length=100, blank=True, null=True)
+
+    sign_date = models.DateField('签署日期', blank=True, null=True)
+    valid_until = models.DateField(
+        '有效期至', blank=True, null=True,
+        help_text='证照、保险单等到期后需要续期，填了才能提醒',
+    )
+
+    remark = models.TextField('备注', blank=True, null=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        db_constraint=False,
+        verbose_name='录入人',
+    )
+
+    created_at = models.DateTimeField('创建时间', auto_now_add=True)
+    updated_at = models.DateTimeField('更新时间', auto_now=True)
+
+    class Meta:
+        db_table = 'misc_records'
+        verbose_name = '杂项备查'
+        verbose_name_plural = '杂项备查'
+        ordering = ['-sign_date', '-created_at']
+        indexes = [
+            models.Index(fields=['record_no']),
+            models.Index(fields=['sign_date']),
+            models.Index(fields=['valid_until']),
+        ]
+
+    def __str__(self):
+        return self.title
 
 
 # ============================================================
@@ -815,9 +1007,12 @@ class OperationLog(models.Model):
         ('car_project_investments', '汽车项目投入'),
         ('bike_project_investments', '单车项目投入'),
         ('business_partners', '往来单位'),
+        ('car_project_files', '汽车项目文件'),
+        ('bike_project_files', '单车项目文件'),
+        ('misc_records', '杂项备查'),
         ('user_profiles', '用户账号'),
         ('roles', '角色权限'),
-        ('settlement_fee_types', '费用类型'),
+        ('business_types', '类型字典'),
     ]
 
     user = models.ForeignKey(

@@ -1,16 +1,19 @@
 from django.contrib import admin
 from .models import (
-    CarProject,
-    BikeProject,
-    CarContract,
-    BikeContract,
-    CarSettlement,
-    BikeSettlement,
-    CarProjectInvestment,
-    BikeProjectInvestment,
     BusinessPartner,
+    BusinessType,
+    BikeContract,
+    BikeProject,
+    BikeProjectFile,
+    BikeProjectInvestment,
+    BikeSettlement,
+    CarContract,
+    CarProject,
+    CarProjectFile,
+    CarProjectInvestment,
+    CarSettlement,
+    MiscRecord,
     OperationLog,
-    SettlementFeeType,
 )
 
 
@@ -63,12 +66,12 @@ class BaseContractAdmin(admin.ModelAdmin):
     list_display = [
         'contract_code', 'project', 'contract_type', 'status', 'party_b',
         'sign_date', 'end_date', 'device_count',
-        'contract_file_name',
+        'file_name',
     ]
     list_filter = ['status', 'contract_type', 'project__province', 'project__city', 'deposit_status']
-    search_fields = ['contract_code', 'contract_name', 'project__project_name', 'party_b', 'contract_file_name']
+    search_fields = ['contract_code', 'contract_name', 'project__project_name', 'party_b', 'file_name']
     date_hierarchy = 'sign_date'
-    readonly_fields = ['created_at', 'updated_at', 'contract_file_uploaded_at']
+    readonly_fields = ['created_at', 'updated_at', 'file_uploaded_at']
 
     fieldsets = [
         ('基础信息', {
@@ -103,8 +106,8 @@ class BaseContractAdmin(admin.ModelAdmin):
         }),
         ('合同文件', {
             'fields': [
-                'contract_file_name', 'contract_file_path',
-                'contract_file_size', 'contract_file_uploaded_at',
+                'file_name', 'file_path',
+                'file_size', 'file_uploaded_at',
             ],
             'classes': ['collapse'],
             'description': '合同扫描件/电子版文件信息',
@@ -345,15 +348,108 @@ class OperationLogAdmin(admin.ModelAdmin):
 
 
 # ============================================================
-# 费用类型字典 Admin
+# 类型字典 Admin
 # ============================================================
 
-@admin.register(SettlementFeeType)
-class SettlementFeeTypeAdmin(admin.ModelAdmin):
-    """费用类型 Admin —— 结算表存的是外键，改名后历史单据自动同步"""
+@admin.register(BusinessType)
+class BusinessTypeAdmin(admin.ModelAdmin):
+    """类型字典 Admin —— 业务表存的是外键，改名后历史单据自动同步"""
     list_display = ['name', 'scope', 'sort_order', 'is_active', 'remark', 'updated_at']
     list_editable = ['sort_order', 'is_active']
     list_filter = ['scope', 'is_active']
     search_fields = ['name']
     ordering = ['scope', 'sort_order', 'id']
     readonly_fields = ['created_at', 'updated_at']
+
+
+# ============================================================
+# 项目文件 Admin
+# ============================================================
+
+class BaseProjectFileAdmin(admin.ModelAdmin):
+    """项目文件通用 Admin"""
+    list_display = [
+        'title', 'project', 'file_type', 'party_a', 'party_b',
+        'file_date', 'valid_until', 'file_name',
+    ]
+    list_filter = ['file_type', 'file_date']
+    search_fields = [
+        'title', 'file_no', 'party_a', 'party_b', 'party_c',
+        'project__project_name', 'project__project_id',
+    ]
+    date_hierarchy = 'file_date'
+    readonly_fields = ['created_at', 'updated_at', 'file_path', 'file_uploaded_at']
+
+    fieldsets = [
+        ('归属', {
+            'fields': ['project', 'file_type', 'title', 'file_no'],
+        }),
+        ('签署信息', {
+            'fields': [
+                ('party_a', 'party_b'),
+                'party_c',
+                ('file_date', 'valid_until'),
+            ],
+        }),
+        ('附件', {
+            'fields': ['file_name', 'file_path', 'file_size', 'file_uploaded_at'],
+        }),
+        ('备注', {
+            'fields': ['remark'],
+        }),
+        ('系统字段', {
+            'fields': [('created_at', 'updated_at')],
+            'classes': ['collapse'],
+        }),
+    ]
+
+
+@admin.register(CarProjectFile)
+class CarProjectFileAdmin(BaseProjectFileAdmin):
+    """汽车项目文件 Admin"""
+    pass
+
+
+@admin.register(BikeProjectFile)
+class BikeProjectFileAdmin(BaseProjectFileAdmin):
+    """单车项目文件 Admin"""
+    pass
+
+
+# ============================================================
+# 杂项备查 Admin
+# ============================================================
+
+@admin.register(MiscRecord)
+class MiscRecordAdmin(admin.ModelAdmin):
+    """杂项备查 Admin — 公司级资料，不关联项目"""
+    list_display = [
+        'title', 'record_type', 'record_no', 'party_a', 'party_b',
+        'sign_date', 'valid_until', 'file_name',
+    ]
+    list_filter = ['record_type', 'sign_date']
+    search_fields = ['title', 'record_no', 'party_a', 'party_b', 'remark']
+    date_hierarchy = 'sign_date'
+    readonly_fields = ['created_at', 'updated_at', 'file_path', 'file_uploaded_at']
+
+    fieldsets = [
+        ('基本信息', {
+            'fields': ['record_type', 'title', 'record_no'],
+        }),
+        ('签署信息', {
+            'fields': [
+                ('party_a', 'party_b'),
+                ('sign_date', 'valid_until'),
+            ],
+        }),
+        ('附件', {
+            'fields': ['file_name', 'file_path', 'file_size', 'file_uploaded_at'],
+        }),
+        ('备注', {
+            'fields': ['remark'],
+        }),
+        ('系统字段', {
+            'fields': [('created_at', 'updated_at')],
+            'classes': ['collapse'],
+        }),
+    ]

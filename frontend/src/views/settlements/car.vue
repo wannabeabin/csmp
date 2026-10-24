@@ -361,7 +361,7 @@ import {
   exportData,
   exportQueryExcel,
   getActiveBusinessPartners,
-  getSettlementFeeTypes,
+  getBusinessTypeOptions,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import ImportDialog from '@/components/ImportDialog.vue'
@@ -433,8 +433,8 @@ const loadPartners = async () => {
 // 费用类型选项来自后端字典（仅启用项）
 const loadFeeTypes = async () => {
   try {
-    const res = await getSettlementFeeTypes()
-    feeTypeOptions.value = res?.fee_types || []
+    const res = await getBusinessTypeOptions('settlement')
+    feeTypeOptions.value = res?.items || []
     // 新增时默认选中第一个类型，避免用户漏填
     if (dialogMode.value === 'add' && !formData.fee_type && feeTypeOptions.value.length) {
       formData.fee_type = feeTypeOptions.value[0].id

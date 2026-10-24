@@ -321,7 +321,7 @@ import {
   updateInvestment,
   deleteInvestment,
   getActiveBusinessPartners,
-  getSettlementFeeTypes,
+  getBusinessTypeOptions,
   exportQueryExcel,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -341,8 +341,8 @@ const investmentTypeOptions = ref([])
 // 投入类型走费用类型字典（scope=investment），与结算共用一套维护界面
 const loadInvestmentTypes = async () => {
   try {
-    const res = await getSettlementFeeTypes({ scope: 'investment' })
-    investmentTypeOptions.value = res?.fee_types || []
+    const res = await getBusinessTypeOptions('investment')
+    investmentTypeOptions.value = res?.items || []
     if (dialogMode.value === 'add' && !formData.investment_type && investmentTypeOptions.value.length) {
       formData.investment_type = investmentTypeOptions.value[0].id
     }

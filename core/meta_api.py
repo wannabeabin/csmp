@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
-from .models import SettlementFeeType, UserProfile, OperationLog
+from .models import BusinessType, UserProfile, OperationLog
 from . import rbac
 from django.db import connection
 from django.utils import timezone
@@ -44,25 +44,28 @@ def permission_groups():
     ]
 
 
-class SettlementFeeTypeOptionsView(APIView):
-    """结算费用类型选项 —— 数据源为费用类型字典（仅启用项）
+class BusinessTypeOptionsView(APIView):
+    """类型字典选项 —— 结算、投入、文件性质、备查类型共用（仅启用项）
 
-    返回 id 与名称：结算表已改为外键，表单提交 id，展示用名称。
+    scope 决定取哪一组，四类互不串台；业务表存的是 id，表单提交 id、
+    展示用名称，因此这里只返回 id 与名称。
     """
     permission_classes = [IsAuthenticated]
 
+    # 与 BusinessType.SCOPE_CHOICES 保持一致，避免拼错时静默回落到结算
+    SCOPES = ('settlement', 'investment', 'project_file', 'misc')
+
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        # scope 决定取哪一组：结算下拉只要 settlement，投入下拉只要 investment
         scope = request.query_params.get('scope', 'settlement')
-        if scope not in ('settlement', 'investment'):
+        if scope not in self.SCOPES:
             scope = 'settlement'
         items = list(
-            SettlementFeeType.objects.filter(is_active=True, scope=scope)
+            BusinessType.objects.filter(is_active=True, scope=scope)
             .order_by('sort_order', 'id')
             .values('id', 'name')
         )
-        return Response({'fee_types': items, 'scope': scope})
+        return Response({'items': items, 'scope': scope})
 
 class PermissionMetaView(APIView):
     """权限位元数据 —— 前端按此动态渲染用户权限配置表单"""

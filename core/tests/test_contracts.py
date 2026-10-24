@@ -6,12 +6,12 @@ from rest_framework.test import APITestCase
 
 from core.models import (
     CarProject, CarContract, CarSettlement, CarProjectInvestment,
-    OperationLog, SettlementFeeType,
+    OperationLog, BusinessType,
 )
 
 def _fee(name='电费', scope='settlement'):
     """费用类型与投入类型都从字典取，scope 区分适用范围"""
-    obj, _ = SettlementFeeType.objects.get_or_create(
+    obj, _ = BusinessType.objects.get_or_create(
         name=name, scope=scope, defaults={'sort_order': 900},
     )
     return obj

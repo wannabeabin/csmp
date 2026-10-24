@@ -14,7 +14,7 @@ from core.models import (
     CarProject,
     CarProjectInvestment,
     CarSettlement,
-    SettlementFeeType,
+    BusinessType,
 )
 
 SIX_FIELDS = (
@@ -39,8 +39,8 @@ class SixColumnBaseTests(APITestCase):
         )
         self.client.force_authenticate(self.admin)
         CarProject.objects.create(project_id='SP1', project_name='六列测试')
-        self.fee = SettlementFeeType.objects.get(name='电费', scope='settlement')
-        self.investment_type = SettlementFeeType.objects.get(
+        self.fee = BusinessType.objects.get(name='电费', scope='settlement')
+        self.investment_type = BusinessType.objects.get(
             name='施工费', scope='investment',
         )
         # 往来单位只是下拉候选，单据不再持有它的引用

@@ -25,7 +25,7 @@ from .models import (
     CarSettlement,
     BikeSettlement,
     OperationLog,
-    SettlementFeeType,
+    BusinessType,
 )
 from .permissions import user_has_perm
 
@@ -336,7 +336,7 @@ def _resolve_fee_type(value):
     if isinstance(value, int):
         return value
     name = str(value).strip()
-    fee_type = SettlementFeeType.objects.filter(name=name).first()
+    fee_type = BusinessType.objects.filter(name=name).first()
     if not fee_type:
         raise ValueError(f'费用类型「{name}」不存在，请先在「费用类型」中维护')
     if not fee_type.is_active:

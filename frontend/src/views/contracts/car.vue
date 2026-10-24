@@ -91,7 +91,7 @@
         </el-table-column>
         <el-table-column label="文件" width="70" align="center">
           <template #default="{ row }">
-            <el-tooltip v-if="row.contract_file_name" :content="row.contract_file_name" placement="top">
+            <el-tooltip v-if="row.file_name" :content="row.file_name" placement="top">
               <el-icon color="var(--el-color-success)" :size="18"><Document /></el-icon>
             </el-tooltip>
             <span v-else class="text-disabled">—</span>
@@ -274,11 +274,11 @@
 
           <el-tab-pane label="合同文件" name="file">
             <!-- 查看模式：显示文件信息 + 下载 -->
-            <div v-if="dialogMode === 'view' && formData.contract_file_name">
+            <div v-if="dialogMode === 'view' && formData.file_name">
               <el-descriptions :column="1" border>
-                <el-descriptions-item label="文件名">{{ formData.contract_file_name }}</el-descriptions-item>
-                <el-descriptions-item label="文件大小">{{ formatFileSize(formData.contract_file_size) }}</el-descriptions-item>
-                <el-descriptions-item label="上传时间">{{ formData.contract_file_uploaded_at || '—' }}</el-descriptions-item>
+                <el-descriptions-item label="文件名">{{ formData.file_name }}</el-descriptions-item>
+                <el-descriptions-item label="文件大小">{{ formatFileSize(formData.file_size) }}</el-descriptions-item>
+                <el-descriptions-item label="上传时间">{{ formData.file_uploaded_at || '—' }}</el-descriptions-item>
               </el-descriptions>
               <el-button type="primary" style="margin-top: 12px" @click="handleDownloadFile(formData)">
                 <el-icon><Download /></el-icon>下载合同文件
@@ -286,11 +286,11 @@
             </div>
 
             <!-- 编辑模式：已有文件显示信息+下载+替换 -->
-            <div v-else-if="dialogMode === 'edit' && formData.contract_file_name && !replaceMode">
+            <div v-else-if="dialogMode === 'edit' && formData.file_name && !replaceMode">
               <el-descriptions :column="1" border>
-                <el-descriptions-item label="文件名">{{ formData.contract_file_name }}</el-descriptions-item>
-                <el-descriptions-item label="文件大小">{{ formatFileSize(formData.contract_file_size) }}</el-descriptions-item>
-                <el-descriptions-item label="上传时间">{{ formData.contract_file_uploaded_at || '—' }}</el-descriptions-item>
+                <el-descriptions-item label="文件名">{{ formData.file_name }}</el-descriptions-item>
+                <el-descriptions-item label="文件大小">{{ formatFileSize(formData.file_size) }}</el-descriptions-item>
+                <el-descriptions-item label="上传时间">{{ formData.file_uploaded_at || '—' }}</el-descriptions-item>
               </el-descriptions>
               <div style="margin-top: 12px; display: flex; gap: 8px">
                 <el-button type="primary" @click="handleDownloadFile(formData)">
@@ -515,10 +515,10 @@ const defaultFormData = () => ({
   deposit_paid_date: '',
   deposit_return_date: '',
   remark: '',
-  contract_file_name: '',
-  contract_file_path: '',
-  contract_file_size: null,
-  contract_file_uploaded_at: '',
+  file_name: '',
+  file_path: '',
+  file_size: null,
+  file_uploaded_at: '',
 })
 
 const formData = reactive(defaultFormData())
@@ -610,10 +610,10 @@ const handleSubmit = async () => {
       // 新增：先创建记录，再上传文件
       const payload = { ...formData }
       // 移除文件相关字段（通过 API 上传）
-      delete payload.contract_file_name
-      delete payload.contract_file_path
-      delete payload.contract_file_size
-      delete payload.contract_file_uploaded_at
+      delete payload.file_name
+      delete payload.file_path
+      delete payload.file_size
+      delete payload.file_uploaded_at
       // 清理空字符串字段，避免后端日期/数字字段解析报 400
       Object.keys(payload).forEach((k) => {
         if (payload[k] === '') payload[k] = null
@@ -627,10 +627,10 @@ const handleSubmit = async () => {
     } else {
       // 编辑：如果有新选择的文件，先更新合同信息再上传文件
       const payload = { ...formData }
-      delete payload.contract_file_name
-      delete payload.contract_file_path
-      delete payload.contract_file_size
-      delete payload.contract_file_uploaded_at
+      delete payload.file_name
+      delete payload.file_path
+      delete payload.file_size
+      delete payload.file_uploaded_at
       // 清理空字符串字段，避免后端日期/数字字段解析报 400
       Object.keys(payload).forEach((k) => {
         if (payload[k] === '') payload[k] = null

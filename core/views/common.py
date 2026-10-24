@@ -22,29 +22,35 @@ import posixpath
 import uuid
 
 from ..models import (
-    CarProject,
-    BikeProject,
-    CarContract,
-    BikeContract,
-    CarSettlement,
-    BikeSettlement,
-    CarProjectInvestment,
-    BikeProjectInvestment,
     BusinessPartner,
+    BikeContract,
+    BikeProject,
+    BikeProjectFile,
+    BikeProjectInvestment,
+    BikeSettlement,
+    CarContract,
+    CarProject,
+    CarProjectFile,
+    CarProjectInvestment,
+    CarSettlement,
+    MiscRecord,
     OperationLog,
 )
 from ..serializers import (
-    CarProjectSerializer,
-    BikeProjectSerializer,
-    CarContractSerializer,
     BikeContractSerializer,
-    CarSettlementSerializer,
-    BikeSettlementSerializer,
-    CarProjectInvestmentSerializer,
+    BikeProjectFileSerializer,
     BikeProjectInvestmentSerializer,
+    BikeProjectSerializer,
+    BikeSettlementSerializer,
+    BusinessPartnerSerializer,
+    CarContractSerializer,
+    CarProjectFileSerializer,
+    CarProjectInvestmentSerializer,
+    CarProjectSerializer,
+    CarSettlementSerializer,
     ContractBatchCreateSerializer,
     ContractBatchUpdateSerializer,
-    BusinessPartnerSerializer,
+    MiscRecordSerializer,
     OperationLogSerializer,
 )
 from ..permissions import HasModelPermission, user_has_perm
@@ -311,6 +317,20 @@ class FileUploadDownloadMixin:
     MAX_FILE_SIZE = 66 * 1024 * 1024  # 66MB
     FILE_SUB_DIR = ''  # 子类覆盖：相对 MEDIA_ROOT 的存储子目录
 
+    # 删除记录时是否连磁盘文件一起删。合同批量新增会让多条记录共用同一份
+    # 文件，必须由合同自己判断「没有别的记录还在用」才删，因此置 False。
+    DELETE_FILE_ON_DESTROY = True
+
+    def perform_destroy(self, instance):
+        """删除记录时同步清理磁盘文件，避免 media 目录堆积孤儿文件
+
+        审计 mixin 的 perform_destroy 在 MRO 里排在后面，先让它落日志并
+        删库，再删文件；文件删失败只留个孤儿文件，不影响数据一致性。
+        """
+        super().perform_destroy(instance)
+        if self.DELETE_FILE_ON_DESTROY:
+            self._delete_stored_file(instance)
+
     def _delete_stored_file(self, obj):
         """删除记录时同步清理磁盘文件，避免 media 目录堆积孤儿文件"""
         path = getattr(obj, 'file_path', None)
@@ -477,8 +497,10 @@ __all__ = [
     'ALLOWED_UPLOAD_EXTENSIONS',
     'AmountSummaryMixin',
     'BikeContract',
+    'BikeProjectFile',
     'BikeContractSerializer',
     'BikeProject',
+    'BikeProjectFileSerializer',
     'BikeProjectInvestment',
     'BikeProjectInvestmentSerializer',
     'BikeProjectSerializer',
@@ -487,8 +509,10 @@ __all__ = [
     'BusinessPartner',
     'BusinessPartnerSerializer',
     'CarContract',
+    'CarProjectFile',
     'CarContractSerializer',
     'CarProject',
+    'CarProjectFileSerializer',
     'CarProjectInvestment',
     'CarProjectInvestmentSerializer',
     'CarProjectSerializer',
@@ -506,6 +530,8 @@ __all__ = [
     'Http404',
     'HttpResponse',
     'IsAuthenticated',
+    'MiscRecord',
+    'MiscRecordSerializer',
     'MultiPartParser',
     'OpenApiTypes',
     'OperationLog',

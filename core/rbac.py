@@ -44,14 +44,17 @@ MODULES = [
     ('bike_projects', '单车项目', ['view', 'create', 'update', 'delete', 'import', 'export']),
     ('car_contracts', '汽车合同', ['view', 'create', 'update', 'delete', 'import', 'export']),
     ('bike_contracts', '单车合同', ['view', 'create', 'update', 'delete', 'import', 'export']),
+    ('car_project_files', '汽车项目文件', ['view', 'create', 'update', 'delete', 'export']),
+    ('bike_project_files', '单车项目文件', ['view', 'create', 'update', 'delete', 'export']),
     ('car_settlements', '汽车结算', ['view', 'create', 'update', 'delete', 'import', 'export']),
     ('bike_settlements', '单车结算', ['view', 'create', 'update', 'delete', 'import', 'export']),
     ('car_investments', '汽车投入', ['view', 'create', 'update', 'delete', 'export']),
     ('bike_investments', '单车投入', ['view', 'create', 'update', 'delete', 'export']),
+    ('misc', '杂项备查', ['view', 'create', 'update', 'delete', 'export']),
     ('partners', '往来单位', ['view', 'create', 'update', 'delete', 'export']),
     ('logs', '操作日志', ['view', 'export']),
     ('users', '用户管理', ['view', 'create', 'update', 'delete']),
-    ('settings', '基础数据', ['view', 'create', 'update', 'delete']),
+    ('settings', '类型字典', ['view', 'create', 'update', 'delete']),
 ]
 MODULE_LABELS = {code: label for code, label, _ in MODULES}
 MODULE_ACTIONS = {code: actions for code, _, actions in MODULES}
@@ -60,6 +63,8 @@ MODULE_ACTIONS = {code: actions for code, _, actions in MODULES}
 # 配成 own/dept 会被当成空集（安全侧），不会退化成全部可见。
 MODULE_SCOPES = {
     'dashboard': ['none', 'own', 'dept', 'all'],
+    # 杂项备查不挂项目，无法按负责人过滤，只能全有或全无
+    'misc': ['none', 'all'],
     'partners': ['none', 'all'],
     'logs': ['none', 'all'],
     'users': ['none', 'all'],
@@ -81,6 +86,9 @@ LEGACY_VIEW_MAP = {
     'can_view_car_settlements': ['car_settlements.view'],
     'can_view_bike_settlements': ['bike_settlements.view'],
     'can_view_investments': ['car_investments.view', 'bike_investments.view'],
+    'can_view_car_project_files': ['car_project_files.view'],
+    'can_view_bike_project_files': ['bike_project_files.view'],
+    'can_view_misc': ['misc.view'],
     'can_view_business_partners': ['partners.view'],
     'can_view_logs': ['logs.view'],
     'can_view_settings': ['settings.view'],
@@ -97,6 +105,13 @@ LEGACY_EDIT_MAP = {
         'car_investments.create', 'car_investments.update', 'car_investments.delete',
         'bike_investments.create', 'bike_investments.update', 'bike_investments.delete',
     ],
+    'can_edit_car_project_files': [
+        'car_project_files.create', 'car_project_files.update', 'car_project_files.delete',
+    ],
+    'can_edit_bike_project_files': [
+        'bike_project_files.create', 'bike_project_files.update', 'bike_project_files.delete',
+    ],
+    'can_edit_misc': ['misc.create', 'misc.update', 'misc.delete'],
     'can_edit_business_partners': ['partners.create', 'partners.update', 'partners.delete'],
     'can_manage_users': ['users.view', 'users.create', 'users.update', 'users.delete'],
     'can_edit_settings': ['settings.create', 'settings.update', 'settings.delete'],
@@ -288,6 +303,9 @@ def _build_finance():
         _grant(m, mod, ['view'])
     for mod in ('car_contracts', 'bike_contracts'):
         _grant(m, mod, ['view', 'export'])
+    for mod in ('car_project_files', 'bike_project_files'):
+        _grant(m, mod, ['view', 'export'])
+    _grant(m, 'misc', ['view', 'export'])
     for mod in ('car_settlements', 'bike_settlements'):
         _grant(m, mod, ['view', 'create', 'update', 'delete', 'import', 'export'])
     for mod in ('car_investments', 'bike_investments'):
@@ -306,6 +324,9 @@ def _build_operator():
         _grant(m, mod, ['view', 'create', 'update'])
     for mod in ('car_contracts', 'bike_contracts'):
         _grant(m, mod, ['view', 'create', 'update'])
+    for mod in ('car_project_files', 'bike_project_files'):
+        _grant(m, mod, ['view', 'create', 'update'])
+    _grant(m, 'misc', ['view', 'create', 'update'])
     for mod in ('car_settlements', 'bike_settlements'):
         _grant(m, mod, ['view'])
     for mod in ('car_investments', 'bike_investments'):

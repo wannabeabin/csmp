@@ -125,7 +125,7 @@ class UploadTests(APITestCase):
             {'file': good}, format='multipart',
         )
         self.contract.refresh_from_db()
-        abs_path = os.path.join(TEST_MEDIA_ROOT, self.contract.contract_file_path)
+        abs_path = os.path.join(TEST_MEDIA_ROOT, self.contract.file_path)
         self.assertTrue(os.path.exists(abs_path))
 
         r = self.client.delete(f'/api/car-contracts/{self.contract.id}/')
@@ -149,8 +149,8 @@ class UploadTests(APITestCase):
 
         contracts = list(CarContract.objects.filter(contract_code='HT-SHARE'))
         self.assertEqual(len(contracts), 2)
-        self.assertEqual(contracts[0].contract_file_path, contracts[1].contract_file_path)
-        abs_path = os.path.join(TEST_MEDIA_ROOT, contracts[0].contract_file_path)
+        self.assertEqual(contracts[0].file_path, contracts[1].file_path)
+        abs_path = os.path.join(TEST_MEDIA_ROOT, contracts[0].file_path)
         self.assertTrue(os.path.exists(abs_path))
 
         self.client.delete(f'/api/car-contracts/{contracts[0].id}/')

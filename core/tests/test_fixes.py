@@ -16,13 +16,13 @@ from core.models import (
     CarSettlement,
     OperationLog,
     Role,
-    SettlementFeeType,
+    BusinessType,
     UserProfile,
 )
 
 def _fee(name='电费', scope='settlement'):
     """费用类型与投入类型都从字典取，scope 区分适用范围"""
-    obj, _ = SettlementFeeType.objects.get_or_create(
+    obj, _ = BusinessType.objects.get_or_create(
         name=name, scope=scope, defaults={'sort_order': 900},
     )
     return obj

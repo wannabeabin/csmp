@@ -3,17 +3,20 @@ from rest_framework import serializers
 
 from .models import (
     BaseContract,
-    CarProject,
     BikeProject,
+    BikeProjectFile,
+    BikeProjectInvestment,
+    BikeSettlement,
+    BusinessPartner,
+    BusinessType,
+    CarProject,
+    CarProjectFile,
+    CarProjectInvestment,
+    CarSettlement,
     CarContract,
     BikeContract,
-    CarSettlement,
-    BikeSettlement,
-    CarProjectInvestment,
-    BikeProjectInvestment,
-    BusinessPartner,
+    MiscRecord,
     OperationLog,
-    SettlementFeeType,
 )
 
 
@@ -220,7 +223,7 @@ class BaseContractSerializer(serializers.ModelSerializer):
     class Meta:
         abstract = True
         exclude = ['project']
-        read_only_fields = ['created_at', 'updated_at', 'contract_file_path', 'contract_file_uploaded_at']
+        read_only_fields = ['created_at', 'updated_at', 'file_path', 'file_uploaded_at']
 
     def validate(self, attrs):
         start = attrs.get('start_date', getattr(self.instance, 'start_date', None))
@@ -479,7 +482,7 @@ class BaseProjectInvestmentSerializer(AuditInfoMixin, serializers.ModelSerialize
         if value.scope != 'investment':
             # 投入类型初始为空，此时传任何 id 都不对；直接说清该去维护字典，
             # 比「该类型不适用于投入」更容易定位
-            if not SettlementFeeType.objects.filter(scope='investment').exists():
+            if not BusinessType.objects.filter(scope='investment').exists():
                 raise serializers.ValidationError(
                     '还没有可用的投入类型，请先在「费用类型」中新增（适用范围选「投入」）'
                 )
@@ -577,3 +580,167 @@ class OperationLogSerializer(serializers.ModelSerializer):
 
     def get_table_name_display(self, obj) -> str:
         return obj.get_table_name_display()
+
+
+# ============================================================
+# 项目文件 Serializers
+# ============================================================
+
+class BaseProjectFileSerializer(AuditInfoMixin, serializers.ModelSerializer):
+    """项目文件 — 一条记录挂一个小区，附件四件套由上传接口写入"""
+
+    project_id = serializers.CharField(
+        max_length=50, allow_blank=False, allow_null=False,
+        error_messages={
+            'required': '请选择项目',
+            'blank': '请选择项目',
+            'null': '请选择项目',
+        },
+    )
+    project_name = serializers.CharField(source='project.project_name', read_only=True)
+    file_type_name = serializers.CharField(source='file_type.name', read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        abstract = True
+        exclude = ['project']
+        read_only_fields = [
+            'created_at', 'updated_at', 'created_by',
+            'file_path', 'file_uploaded_at',
+        ]
+        extra_kwargs = {
+            'file_type': {
+                'error_messages': {
+                    'does_not_exist': '该文件性质不存在，请先在「类型字典」中维护',
+                    'incorrect_type': '文件性质参数错误',
+                    'required': '请选择文件性质',
+                    'null': '请选择文件性质',
+                },
+            },
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 模型上的 limit_choices_to 会把 DRF 的 queryset 也收窄到本范围，
+        # 于是「选了结算的『电费』」会报「该文件性质不存在」——用户看到的是
+        # 下拉里明明有这一项。放开 queryset，交给 validate_file_type 说清楚。
+        self.fields['file_type'].queryset = BusinessType.objects.all()
+
+    def validate(self, attrs):
+        file_date = attrs.get('file_date', getattr(self.instance, 'file_date', None))
+        valid_until = attrs.get(
+            'valid_until', getattr(self.instance, 'valid_until', None),
+        )
+        if file_date and valid_until and valid_until < file_date:
+            raise serializers.ValidationError(
+                {'valid_until': '有效期不能早于签署/出具日期'}
+            )
+        return attrs
+
+    def validate_file_type(self, value):
+        """只能选「项目文件」范围的性质；编辑历史记录时允许保留已停用的类型
+
+        与结算的费用类型同一套规则：停用只影响新建下拉，老单据要能改备注。
+        """
+        if self.instance is not None and self.instance.file_type_id == value.id:
+            return value
+        if value.scope != 'project_file':
+            if not BusinessType.objects.filter(scope='project_file').exists():
+                raise serializers.ValidationError(
+                    '还没有可用的文件性质，请先在「类型字典」中新增（适用范围选「项目文件」）'
+                )
+            raise serializers.ValidationError('该类型不适用于项目文件')
+        if not value.is_active:
+            raise serializers.ValidationError(
+                '该文件性质已停用，请选择其他类型或先在「类型字典」中启用'
+            )
+        return value
+
+    def validate_project_id(self, value):
+        """项目必须已登记且在数据范围内；已撤场项目不再接收新文件
+
+        编辑历史文件不受状态限制，否则撤场后连补一句备注都做不到。
+        """
+        related_model = self.Meta.model._meta.get_field('project').related_model
+        project = related_model.objects.filter(project_id=value).first()
+        if not project:
+            raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
+        # 先判权限再判状态，避免向无权限用户泄露项目是否已撤场
+        _check_project_scope(self, value)
+        if self.instance is None and project.status == '已撤场':
+            raise serializers.ValidationError('项目已撤场，不能再新增文件')
+        return value
+
+
+class CarProjectFileSerializer(BaseProjectFileSerializer):
+    MODULE = 'car_project_files'
+
+    class Meta(BaseProjectFileSerializer.Meta):
+        model = CarProjectFile
+
+
+class BikeProjectFileSerializer(BaseProjectFileSerializer):
+    MODULE = 'bike_project_files'
+
+    class Meta(BaseProjectFileSerializer.Meta):
+        model = BikeProjectFile
+
+
+# ============================================================
+# 杂项备查 Serializer
+# ============================================================
+
+class MiscRecordSerializer(AuditInfoMixin, serializers.ModelSerializer):
+    """杂项备查 — 公司级资料，不关联项目"""
+
+    record_type_name = serializers.CharField(source='record_type.name', read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MiscRecord
+        fields = '__all__'
+        read_only_fields = [
+            'created_at', 'updated_at', 'created_by',
+            'file_path', 'file_uploaded_at',
+        ]
+        extra_kwargs = {
+            'record_type': {
+                'error_messages': {
+                    'does_not_exist': '该类型不存在，请先在「类型字典」中维护',
+                    'incorrect_type': '类型参数错误',
+                    'required': '请选择类型',
+                    'null': '请选择类型',
+                },
+            },
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 同项目文件：放开 limit_choices_to 的收窄，让类型不匹配的报错可读
+        self.fields['record_type'].queryset = BusinessType.objects.all()
+
+    def validate(self, attrs):
+        sign_date = attrs.get('sign_date', getattr(self.instance, 'sign_date', None))
+        valid_until = attrs.get(
+            'valid_until', getattr(self.instance, 'valid_until', None),
+        )
+        if sign_date and valid_until and valid_until < sign_date:
+            raise serializers.ValidationError(
+                {'valid_until': '有效期不能早于签署日期'}
+            )
+        return attrs
+
+    def validate_record_type(self, value):
+        if self.instance is not None and self.instance.record_type_id == value.id:
+            return value
+        if value.scope != 'misc':
+            if not BusinessType.objects.filter(scope='misc').exists():
+                raise serializers.ValidationError(
+                    '还没有可用的备查类型，请先在「类型字典」中新增（适用范围选「杂项备查」）'
+                )
+            raise serializers.ValidationError('该类型不适用于杂项备查')
+        if not value.is_active:
+            raise serializers.ValidationError(
+                '该类型已停用，请选择其他类型或先在「类型字典」中启用'
+            )
+        return value

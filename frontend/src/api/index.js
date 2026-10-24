@@ -75,12 +75,12 @@ export const updateRole = (id, data) => request.put(`/roles/${id}/`, data)
 export const deleteRole = (id) => request.delete(`/roles/${id}/`)
 
 // ============================================================
-// 费用类型字典
+// 类型字典（结算费用、投入类型、文件性质、备查类型共用）
 // ============================================================
-export const getFeeTypeList = (params) => request.get('/fee-types/', { params })
-export const createFeeType = (data) => request.post('/fee-types/', data)
-export const updateFeeType = (id, data) => request.put(`/fee-types/${id}/`, data)
-export const deleteFeeType = (id) => request.delete(`/fee-types/${id}/`)
+export const getBusinessTypeList = (params) => request.get('/business-types/', { params })
+export const createBusinessType = (data) => request.post('/business-types/', data)
+export const updateBusinessType = (id, data) => request.put(`/business-types/${id}/`, data)
+export const deleteBusinessType = (id) => request.delete(`/business-types/${id}/`)
 
 // ============================================================
 // 项目管理
@@ -100,16 +100,48 @@ export const createContract = (type, data) => request.post(`/${type}-contracts/`
 export const updateContract = (type, id, data) => request.put(`/${type}-contracts/${id}/`, data)
 export const deleteContract = (type, id) => request.delete(`/${type}-contracts/${id}/`)
 export const batchCreateContract = (type, data) => request.post(`/${type}-contracts/batch-create/`, data)
-// 合同文件上传/下载
-export const uploadContractFile = (type, id, file) => {
+// 通用附件上传：不要手动指定 Content-Type，浏览器需要自己补 multipart 的 boundary
+const postFile = (url, file) => {
   const formData = new FormData()
   formData.append('file', file)
-  // 不要手动指定 Content-Type：浏览器需要自己补 multipart 的 boundary
-  return request.post(`/${type}-contracts/${id}/upload-file/`, formData)
+  return request.post(url, formData)
 }
+
+// 合同文件上传/下载
+export const uploadContractFile = (type, id, file) =>
+  postFile(`/${type}-contracts/${id}/upload-file/`, file)
 
 export const downloadContractFile = (type, id) =>
   downloadWithToken(`/api/${type}-contracts/${id}/download-file/`, '合同文件')
+
+
+// ============================================================
+// 项目文件
+// ============================================================
+export const getProjectFileList = (type, params) =>
+  request.get(`/${type}-project-files/`, { params })
+export const createProjectFile = (type, data) => request.post(`/${type}-project-files/`, data)
+export const updateProjectFile = (type, id, data) =>
+  request.put(`/${type}-project-files/${id}/`, data)
+export const deleteProjectFile = (type, id) => request.delete(`/${type}-project-files/${id}/`)
+export const uploadProjectFile = (type, id, file) =>
+  postFile(`/${type}-project-files/${id}/upload-file/`, file)
+export const downloadProjectFile = (type, id) =>
+  downloadWithToken(`/api/${type}-project-files/${id}/download-file/`, '项目文件')
+export const removeProjectFile = (type, id) =>
+  request.post(`/${type}-project-files/${id}/remove-file/`)
+
+// ============================================================
+// 杂项备查
+// ============================================================
+export const getMiscRecordList = (params) => request.get('/misc-records/', { params })
+export const createMiscRecord = (data) => request.post('/misc-records/', data)
+export const updateMiscRecord = (id, data) => request.put(`/misc-records/${id}/`, data)
+export const deleteMiscRecord = (id) => request.delete(`/misc-records/${id}/`)
+export const uploadMiscFile = (id, file) => postFile(`/misc-records/${id}/upload-file/`, file)
+export const downloadMiscFile = (id) =>
+  downloadWithToken(`/api/misc-records/${id}/download-file/`, '备查文件')
+export const removeMiscFile = (id) => request.post(`/misc-records/${id}/remove-file/`)
 
 // ============================================================
 // 结算管理
@@ -149,8 +181,9 @@ export const getExpiryWarning = (days) =>
 // ============================================================
 // 选项字典
 // ============================================================
-export const getSettlementFeeTypes = (params) =>
-  request.get('/meta/settlement-fee-types/', { params })
+// 各业务表单的下拉：传 scope 取对应的一组
+export const getBusinessTypeOptions = (scope, params) =>
+  request.get('/meta/business-types/', { params: { scope, ...params } })
 
 // 权限位元数据（旧版布尔开关，保留兼容）
 

@@ -45,6 +45,18 @@ const routes = [
         meta: { title: '单车合同', icon: 'Bicycle', perm: 'can_view_bike_contracts' },
       },
       {
+        path: 'car-project-files',
+        name: 'CarProjectFiles',
+        component: () => import('@/views/project-files/car.vue'),
+        meta: { title: '汽车项目文件', icon: 'Folder', perm: 'can_view_car_project_files' },
+      },
+      {
+        path: 'bike-project-files',
+        name: 'BikeProjectFiles',
+        component: () => import('@/views/project-files/bike.vue'),
+        meta: { title: '单车项目文件', icon: 'FolderOpened', perm: 'can_view_bike_project_files' },
+      },
+      {
         path: 'car-settlements',
         name: 'CarSettlements',
         component: () => import('@/views/settlements/car.vue'),
@@ -69,16 +81,22 @@ const routes = [
         meta: { title: '单车投入', icon: 'CreditCard', perm: 'can_view_investments' },
       },
       {
+        path: 'misc',
+        name: 'MiscRecords',
+        component: () => import('@/views/misc/index.vue'),
+        meta: { title: '杂项备查', icon: 'Files', perm: 'can_view_misc' },
+      },
+      {
         path: 'business-partners',
         name: 'BusinessPartners',
         component: () => import('@/views/business-partners/index.vue'),
         meta: { title: '往来单位', icon: 'OfficeBuilding', perm: 'can_view_business_partners' },
       },
       {
-        path: 'fee-types',
-        name: 'FeeTypes',
-        component: () => import('@/views/settings/fee-types.vue'),
-        meta: { title: '费用类型', icon: 'PriceTag', perm: 'can_view_settings' },
+        path: 'business-types',
+        name: 'BusinessTypes',
+        component: () => import('@/views/settings/business-types.vue'),
+        meta: { title: '类型字典', icon: 'PriceTag', perm: 'can_view_settings' },
       },
       {
         path: 'payback',

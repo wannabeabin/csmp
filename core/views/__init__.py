@@ -22,6 +22,12 @@ from .investments import (
     CarProjectInvestmentViewSet,
     BikeProjectInvestmentViewSet,
 )
+from .files import (
+    BaseProjectFileViewSet,
+    CarProjectFileViewSet,
+    BikeProjectFileViewSet,
+)
+from .misc import MiscRecordViewSet
 from .partners import BusinessPartnerViewSet
 from .logs import OperationLogViewSet
 from .dashboard import DashboardViewSet
@@ -39,6 +45,10 @@ __all__ = [
     'BaseProjectInvestmentViewSet',
     'CarProjectInvestmentViewSet',
     'BikeProjectInvestmentViewSet',
+    'BaseProjectFileViewSet',
+    'CarProjectFileViewSet',
+    'BikeProjectFileViewSet',
+    'MiscRecordViewSet',
     'BusinessPartnerViewSet',
     'OperationLogViewSet',
     'DashboardViewSet',

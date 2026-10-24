@@ -10,7 +10,7 @@ from core.models import (
     CarProjectInvestment,
     CarSettlement,
     Role,
-    SettlementFeeType,
+    BusinessType,
     UserProfile,
 )
 
@@ -35,7 +35,7 @@ class FeeTypeBaseTests(APITestCase):
 
     def _fee(self, name, scope='settlement'):
         # 投入类型不再预置，测试里按需创建；结算项命中迁移写入的初始数据
-        obj, _ = SettlementFeeType.objects.get_or_create(
+        obj, _ = BusinessType.objects.get_or_create(
             name=name, scope=scope, defaults={'sort_order': 900},
         )
         return obj
@@ -54,11 +54,11 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
     def test_default_types_seeded(self):
         """结算预置四项，投入预置施工费、资源费，两套互不影响"""
         settlement = set(
-            SettlementFeeType.objects.filter(scope='settlement')
+            BusinessType.objects.filter(scope='settlement')
             .values_list('name', flat=True)
         )
         investment = set(
-            SettlementFeeType.objects.filter(scope='investment')
+            BusinessType.objects.filter(scope='investment')
             .values_list('name', flat=True)
         )
         self.assertEqual(settlement, {'电费', '服务费', '场地费', '押金'})
@@ -67,7 +67,7 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
     def test_new_type_can_be_created_and_used(self):
         client = self._as(self.admin)
         response = client.post(
-            '/api/fee-types/', {'name': '水费', 'sort_order': 70}, format='json',
+            '/api/business-types/', {'name': '水费', 'sort_order': 70}, format='json',
         )
         self.assertEqual(response.status_code, 201, response.data)
         fee_id = response.data['id']
@@ -122,7 +122,7 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
         )
 
         response = self._as(self.admin).patch(
-            f'/api/fee-types/{fee.id}/', {'name': '电费（含损耗）'}, format='json',
+            f'/api/business-types/{fee.id}/', {'name': '电费（含损耗）'}, format='json',
         )
         self.assertEqual(response.status_code, 200, response.data)
 
@@ -132,7 +132,7 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
     def test_rename_to_existing_name_rejected(self):
         fee = self._fee('押金')
         response = self._as(self.admin).patch(
-            f'/api/fee-types/{fee.id}/', {'name': '电费'}, format='json',
+            f'/api/business-types/{fee.id}/', {'name': '电费'}, format='json',
         )
         self.assertEqual(response.status_code, 400)
         fee.refresh_from_db()
@@ -146,24 +146,24 @@ class FeeTypeCrudTests(FeeTypeBaseTests):
         self.assertTrue(settlement.id)
 
         fee = self._fee('电费')
-        response = self._as(self.admin).delete(f'/api/fee-types/{fee.id}/')
+        response = self._as(self.admin).delete(f'/api/business-types/{fee.id}/')
         self.assertEqual(response.status_code, 400)
-        self.assertTrue(SettlementFeeType.objects.filter(id=fee.id).exists())
+        self.assertTrue(BusinessType.objects.filter(id=fee.id).exists())
 
     def test_unused_type_can_be_deleted(self):
-        fee = SettlementFeeType.objects.create(name='临时类型', sort_order=999)
-        response = self._as(self.admin).delete(f'/api/fee-types/{fee.id}/')
+        fee = BusinessType.objects.create(name='临时类型', sort_order=999)
+        response = self._as(self.admin).delete(f'/api/business-types/{fee.id}/')
         self.assertEqual(response.status_code, 204)
-        self.assertFalse(SettlementFeeType.objects.filter(id=fee.id).exists())
+        self.assertFalse(BusinessType.objects.filter(id=fee.id).exists())
 
     def test_options_endpoint_only_returns_active(self):
         fee = self._fee('场地费')
         fee.is_active = False
         fee.save(update_fields=['is_active'])
 
-        response = self._as(self.admin).get('/api/meta/settlement-fee-types/')
+        response = self._as(self.admin).get('/api/meta/business-types/')
         self.assertEqual(response.status_code, 200)
-        items = response.data['fee_types']
+        items = response.data['items']
         names = [item['name'] for item in items]
         self.assertNotIn('场地费', names)
         self.assertIn('电费', names)
@@ -184,8 +184,8 @@ class InvestmentTypeTests(FeeTypeBaseTests):
 
     def test_options_split_by_scope(self):
         client = self._as(self.admin)
-        settlement = client.get('/api/meta/settlement-fee-types/').data['fee_types']
-        investment = client.get('/api/meta/settlement-fee-types/?scope=investment').data['fee_types']
+        settlement = client.get('/api/meta/business-types/').data['items']
+        investment = client.get('/api/meta/business-types/?scope=investment').data['items']
 
         self.assertEqual([x['name'] for x in settlement], ['电费', '服务费', '场地费', '押金'])
         self.assertEqual([x['name'] for x in investment], ['施工费', '资源费'])
@@ -203,7 +203,7 @@ class InvestmentTypeTests(FeeTypeBaseTests):
 
     def test_investment_blocked_without_types(self):
         """类型表被清空时，报错要说清「还没有可用的投入类型」"""
-        SettlementFeeType.objects.filter(scope='investment').delete()
+        BusinessType.objects.filter(scope='investment').delete()
         response = self._as(self.admin).post(
             '/api/car-investments/', {
                 'project_id': 'FT1', 'investment_type': 1, 'amount': 100,
@@ -238,7 +238,7 @@ class InvestmentTypeTests(FeeTypeBaseTests):
         )
 
         response = self._as(self.admin).patch(
-            f'/api/fee-types/{fee.id}/', {'name': '施工费（含改造）'}, format='json',
+            f'/api/business-types/{fee.id}/', {'name': '施工费（含改造）'}, format='json',
         )
         self.assertEqual(response.status_code, 200, response.data)
 
@@ -250,14 +250,14 @@ class InvestmentTypeTests(FeeTypeBaseTests):
         CarProjectInvestment.objects.create(
             project_id='FT1', investment_type=fee, amount=500,
         )
-        response = self._as(self.admin).delete(f'/api/fee-types/{fee.id}/')
+        response = self._as(self.admin).delete(f'/api/business-types/{fee.id}/')
         self.assertEqual(response.status_code, 400)
         self.assertIn('已被', str(response.data))
 
     def test_scope_cannot_be_changed(self):
         fee = self._fee('施工费', 'investment')
         response = self._as(self.admin).patch(
-            f'/api/fee-types/{fee.id}/', {'scope': 'settlement'}, format='json',
+            f'/api/business-types/{fee.id}/', {'scope': 'settlement'}, format='json',
         )
         self.assertEqual(response.status_code, 400)
         fee.refresh_from_db()
@@ -272,12 +272,12 @@ class FeeTypePermissionTests(FeeTypeBaseTests):
             'car_projects.view': 'all',
         })
         response = self._as(user).post(
-            '/api/fee-types/', {'name': '水费'}, format='json',
+            '/api/business-types/', {'name': '水费'}, format='json',
         )
         self.assertEqual(response.status_code, 403)
 
     def test_view_permission_can_list(self):
         user = self._user('ft_list', {'settings.view': 'all'})
-        response = self._as(user).get('/api/fee-types/')
+        response = self._as(user).get('/api/business-types/')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['count'], 6)  # 结算 4 项 + 投入 2 项
+        self.assertEqual(response.data['count'], 19)  # 结算 4 + 投入 2 + 文件性质 8 + 备查 5

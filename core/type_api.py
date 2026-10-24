@@ -1,29 +1,33 @@
-"""费用类型字典 API
+"""类型字典 API
 
-结算表通过外键引用本表，可选值由本模块维护：新增、改名、排序、停用。
-改名后历史单据自动跟随（结算表只存 id）；停用只是不再出现在新建下拉里，
-历史单据仍可查看与编辑。
+结算费用、投入类型、项目文件性质、杂项备查类型共用这一张表，可选值由
+本模块维护：新增、改名、排序、停用。业务表通过外键引用，只存 id 不存
+名称，改名后历史单据自动跟随；停用只是不再出现在新建下拉里，历史单据
+仍可查看与编辑。
 """
 from rest_framework import serializers, status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import (
+    BikeProjectFile,
     BikeProjectInvestment,
     BikeSettlement,
+    BusinessType,
+    CarProjectFile,
     CarProjectInvestment,
     CarSettlement,
+    MiscRecord,
     OperationLog,
-    SettlementFeeType,
 )
 from .permissions import HasActionPermission
 
 
-class SettlementFeeTypeSerializer(serializers.ModelSerializer):
+class BusinessTypeSerializer(serializers.ModelSerializer):
     used_count = serializers.SerializerMethodField()
 
     class Meta:
-        model = SettlementFeeType
+        model = BusinessType
         fields = [
             'id', 'name', 'scope', 'sort_order', 'is_active', 'remark',
             'used_count', 'created_at', 'updated_at',
@@ -39,7 +43,7 @@ class SettlementFeeTypeSerializer(serializers.ModelSerializer):
         }
 
     def get_used_count(self, obj) -> int:
-        """已被多少条结算记录使用，用于提示「不能直接删」"""
+        """已被多少条业务记录使用，用于提示「不能直接删」"""
         return _used_count(obj)
 
     def validate_name(self, value):
@@ -49,11 +53,11 @@ class SettlementFeeTypeSerializer(serializers.ModelSerializer):
         """名称在「适用范围内」唯一：结算和投入各可以有一个「其他」"""
         name = attrs.get('name', getattr(self.instance, 'name', ''))
         scope = attrs.get('scope', getattr(self.instance, 'scope', 'settlement'))
-        queryset = SettlementFeeType.objects.filter(name=name, scope=scope)
+        queryset = BusinessType.objects.filter(name=name, scope=scope)
         if self.instance is not None:
             queryset = queryset.exclude(pk=self.instance.pk)
         if queryset.exists():
-            label = dict(SettlementFeeType.SCOPE_CHOICES).get(scope, scope)
+            label = dict(BusinessType.SCOPE_CHOICES).get(scope, scope)
             raise serializers.ValidationError(
                 {'name': f'「{label}」范围内已存在同名类型'}
             )
@@ -68,28 +72,31 @@ class SettlementFeeTypeSerializer(serializers.ModelSerializer):
         return attrs
 
 
-def _used_count(fee_type):
-    """被结算或投入引用的总次数，停用/删除前提示用"""
+def _used_count(biz_type):
+    """被各业务表引用的总次数，停用/删除前提示用"""
     return (
-        CarSettlement.objects.filter(fee_type=fee_type).count()
-        + BikeSettlement.objects.filter(fee_type=fee_type).count()
-        + CarProjectInvestment.objects.filter(investment_type=fee_type).count()
-        + BikeProjectInvestment.objects.filter(investment_type=fee_type).count()
+        CarSettlement.objects.filter(fee_type=biz_type).count()
+        + BikeSettlement.objects.filter(fee_type=biz_type).count()
+        + CarProjectInvestment.objects.filter(investment_type=biz_type).count()
+        + BikeProjectInvestment.objects.filter(investment_type=biz_type).count()
+        + CarProjectFile.objects.filter(file_type=biz_type).count()
+        + BikeProjectFile.objects.filter(file_type=biz_type).count()
+        + MiscRecord.objects.filter(record_type=biz_type).count()
     )
 
 
-class SettlementFeeTypeViewSet(viewsets.ModelViewSet):
-    """费用类型的增删改查"""
+class BusinessTypeViewSet(viewsets.ModelViewSet):
+    """类型字典的增删改查"""
 
     permission_classes = [IsAuthenticated, HasActionPermission]
     PERM_MODULE = 'settings'
-    queryset = SettlementFeeType.objects.all()
-    serializer_class = SettlementFeeTypeSerializer
+    queryset = BusinessType.objects.all()
+    serializer_class = BusinessTypeSerializer
 
     def get_queryset(self):
         queryset = super().get_queryset()
         scope = self.request.query_params.get('scope')
-        if scope in ('settlement', 'investment'):
+        if scope in dict(BusinessType.SCOPE_CHOICES):
             queryset = queryset.filter(scope=scope)
         active = self.request.query_params.get('active')
         if active in ('1', 'true', 'True'):
@@ -99,7 +106,7 @@ class SettlementFeeTypeViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         instance = serializer.save()
         OperationLog.log(
-            self.request, 'create', 'settlement_fee_types',
+            self.request, 'create', 'business_types',
             instance.id, instance.name, {'sort_order': instance.sort_order},
         )
 
@@ -113,7 +120,7 @@ class SettlementFeeTypeViewSet(viewsets.ModelViewSet):
         if old_active != instance.is_active:
             changes['is_active'] = {'old': old_active, 'new': instance.is_active}
         OperationLog.log(
-            self.request, 'update', 'settlement_fee_types',
+            self.request, 'update', 'business_types',
             instance.id, instance.name,
             changes or {'sort_order': instance.sort_order},
         )
@@ -127,10 +134,10 @@ class SettlementFeeTypeViewSet(viewsets.ModelViewSet):
         used = _used_count(instance)
         if used:
             return Response(
-                {'error': f'该类型已被 {used} 条结算记录使用，请改为停用'},
+                {'error': f'该类型已被 {used} 条记录使用，请改为停用'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         OperationLog.log(
-            request, 'delete', 'settlement_fee_types', instance.id, instance.name,
+            request, 'delete', 'business_types', instance.id, instance.name,
         )
         return super().destroy(request, *args, **kwargs)

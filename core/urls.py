@@ -10,6 +10,9 @@ from .views import (
     BikeSettlementViewSet,
     CarProjectInvestmentViewSet,
     BikeProjectInvestmentViewSet,
+    CarProjectFileViewSet,
+    BikeProjectFileViewSet,
+    MiscRecordViewSet,
     DashboardViewSet,
     BusinessPartnerViewSet,
     OperationLogViewSet,
@@ -18,7 +21,7 @@ from .auth_api import LoginView, LogoutView, UserInfoView
 from .warning_api import ContractExpiryWarningView
 from .import_export_api import TemplateDownloadView, ImportView, ExportView
 from .meta_api import (
-    SettlementFeeTypeOptionsView, PermissionMetaView,
+    BusinessTypeOptionsView, PermissionMetaView,
     OperationLogTableMetaView, PermissionMatrixMetaView, HealthView,
 )
 from django.conf import settings
@@ -27,7 +30,7 @@ from drf_spectacular.views import (
 )
 from .user_api import UserViewSet
 from .role_api import RoleViewSet
-from .fee_type_api import SettlementFeeTypeViewSet
+from .type_api import BusinessTypeViewSet
 from .password_reset_api import (
     PasswordResetRequestView,
     PasswordResetListView,
@@ -53,8 +56,11 @@ router.register(r'car-investments', CarProjectInvestmentViewSet, basename='car-i
 router.register(r'bike-investments', BikeProjectInvestmentViewSet, basename='bike-investment')
 
 # 项目文件
+router.register(r'car-project-files', CarProjectFileViewSet, basename='car-project-file')
+router.register(r'bike-project-files', BikeProjectFileViewSet, basename='bike-project-file')
 
 # 杂项备查
+router.register(r'misc-records', MiscRecordViewSet, basename='misc-record')
 
 # 往来单位
 router.register(r'business-partners', BusinessPartnerViewSet, basename='business-partner')
@@ -71,8 +77,8 @@ router.register(r'users', UserViewSet, basename='user')
 # 角色管理
 router.register(r'roles', RoleViewSet, basename='role')
 
-# 基础数据（费用类型字典）
-router.register(r'fee-types', SettlementFeeTypeViewSet, basename='fee-type')
+# 类型字典（结算费用、投入类型、文件性质、备查类型共用）
+router.register(r'business-types', BusinessTypeViewSet, basename='business-type')
 
 urlpatterns = [
     # 健康检查（无需认证，供探活）
@@ -87,7 +93,7 @@ urlpatterns = [
     path('warning/contract-expiry/', ContractExpiryWarningView.as_view(), name='warning-contract-expiry'),
 
     # 选项字典
-    path('meta/settlement-fee-types/', SettlementFeeTypeOptionsView.as_view(), name='meta-settlement-fee-types'),
+    path('meta/business-types/', BusinessTypeOptionsView.as_view(), name='meta-business-types'),
     path('meta/permissions/', PermissionMetaView.as_view(), name='meta-permissions'),
     path('meta/log-tables/', OperationLogTableMetaView.as_view(), name='meta-log-tables'),
     path('meta/permission-matrix/', PermissionMatrixMetaView.as_view(), name='meta-permission-matrix'),
