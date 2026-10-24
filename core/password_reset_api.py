@@ -20,12 +20,16 @@ from rest_framework.throttling import ScopedRateThrottle
 from .models import PasswordResetRequest
 
 
-def _is_admin(user):
-    """检查是否是管理员（超管或拥有用户管理权限的角色）"""
+def _is_admin(user, action='view'):
+    """检查是否具备处理密码重置的权限
+
+    列表只要求 users.view，真正重置密码要求 users.update：
+    只有查看权的人若能重置他人密码，等于绕过角色限制直接接管账号。
+    """
     if user.is_superuser:
         return True
     from .rbac import has_action
-    return has_action(user, 'users', 'view')
+    return has_action(user, 'users', action)
 
 
 def _generate_temp_password(length=8):
@@ -85,7 +89,7 @@ class PasswordResetListView(APIView):
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        if not _is_admin(request.user):
+        if not _is_admin(request.user, 'view'):
             raise PermissionDenied('没有权限')
 
         status_filter = request.query_params.get('status', '')
@@ -156,7 +160,7 @@ class PasswordResetHandleView(APIView):
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     def post(self, request, pk):
-        if not _is_admin(request.user):
+        if not _is_admin(request.user, 'update'):
             raise PermissionDenied('没有权限')
 
         try:

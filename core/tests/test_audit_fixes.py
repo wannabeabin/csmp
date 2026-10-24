@@ -1,0 +1,212 @@
+"""本轮模块审计发现问题的回归测试
+
+覆盖三处校验缺口：
+- 合同批量更新用 project 主键/附件字段绕过校验
+- 合同与项目文件编辑时把记录挪到已撤场项目
+- 结算费用类型不校验适用范围
+- 密码重置只看 users.view 就能重置他人密码
+"""
+from django.contrib.auth.models import User
+from rest_framework.test import APITestCase
+
+from core.import_export_api import _resolve_fee_type
+from core.models import (
+    BusinessType, CarContract, CarProject, CarProjectFile, PasswordResetRequest,
+    Role, UserProfile,
+)
+
+
+class AuditBaseTests(APITestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser('audit_admin', 'a@a.com', 'Passw0rd!x')
+        self.client.force_authenticate(self.admin)
+        self.live = CarProject.objects.create(
+            project_id='AU1', project_name='运营中小区', owner=self.admin,
+        )
+        self.archived = CarProject.objects.create(
+            project_id='AU2', project_name='已撤场小区',
+            status='已撤场', owner=self.admin,
+        )
+        self.contract = CarContract.objects.create(
+            project=self.live, contract_code='AU-HT1', device_count=1,
+            start_date='2026-01-01', end_date='2026-12-31',
+        )
+        self.file_type = BusinessType.objects.filter(scope='project_file').first()
+        self.settlement_type = BusinessType.objects.filter(scope='settlement').first()
+        self.investment_type = BusinessType.objects.filter(scope='investment').first()
+
+    def _batch_update(self, data):
+        return self.client.put(
+            '/api/car-contracts/batch-update/',
+            {
+                'contract_code': self.contract.contract_code,
+                'update_all': True,
+                'data': data,
+            },
+            format='json',
+        )
+
+
+class ContractBatchUpdateGuardTests(AuditBaseTests):
+    def test_project_primary_key_rejected(self):
+        """project 是主键名，不能绕过 project_id 的三项校验"""
+        response = self._batch_update({'project': self.archived.id})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('不支持的字段', str(response.data))
+        self.contract.refresh_from_db()
+        self.assertEqual(self.contract.project_id, 'AU1')
+
+    def test_attachment_fields_rejected(self):
+        response = self._batch_update({'file_name': 'hack.exe', 'file_size': 999})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('不支持的字段', str(response.data))
+
+    def test_cannot_move_to_archived_project(self):
+        response = self._batch_update({'project_id': 'AU2'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('已撤场', str(response.data))
+        self.contract.refresh_from_db()
+        self.assertEqual(self.contract.project_id, 'AU1')
+
+    def test_date_order_checked(self):
+        response = self._batch_update({'end_date': '2025-01-01'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('结束日期', str(response.data))
+
+    def test_normal_update_still_works(self):
+        response = self._batch_update({'device_count': 5})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.contract.refresh_from_db()
+        self.assertEqual(self.contract.device_count, 5)
+
+
+class ArchivedProjectMoveTests(AuditBaseTests):
+    def test_contract_cannot_move_to_archived(self):
+        response = self.client.put(
+            f'/api/car-contracts/{self.contract.id}/',
+            {'project_id': 'AU2', 'contract_code': 'AU-HT1'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('已撤场', str(response.data))
+        self.contract.refresh_from_db()
+        self.assertEqual(self.contract.project_id, 'AU1')
+
+    def test_contract_on_archived_project_still_editable(self):
+        """历史合同留在原撤场项目下必须能改，否则撤场后无法终止"""
+        contract = CarContract.objects.create(
+            project=self.archived, contract_code='AU-HT2', status='进行中',
+        )
+        response = self.client.put(
+            f'/api/car-contracts/{contract.id}/',
+            {'project_id': 'AU2', 'contract_code': 'AU-HT2', 'status': '已终止'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_project_file_cannot_move_to_archived(self):
+        record = CarProjectFile.objects.create(
+            project=self.live, file_type=self.file_type, title='产权证',
+        )
+        response = self.client.put(
+            f'/api/car-project-files/{record.id}/',
+            {'project_id': 'AU2', 'file_type': self.file_type.id, 'title': '产权证'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('已撤场', str(response.data))
+
+
+class SettlementTypeScopeTests(AuditBaseTests):
+    def test_settlement_rejects_investment_type(self):
+        response = self.client.post('/api/car-settlements/', {
+            'project_id': 'AU1',
+            'period_start': '2026-01-01', 'period_end': '2026-01-31',
+            'fee_type': self.investment_type.id, 'amount': 100,
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('不适用于结算', str(response.data))
+
+    def test_settlement_accepts_settlement_type(self):
+        response = self.client.post('/api/car-settlements/', {
+            'project_id': 'AU1',
+            'period_start': '2026-01-01', 'period_end': '2026-01-31',
+            'fee_type': self.settlement_type.id, 'amount': 100,
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+
+    def test_import_resolves_type_in_settlement_scope(self):
+        """两组都有「其他」时，导入结算必须取结算组那一条"""
+        settlement_other = BusinessType.objects.create(name='其他', scope='settlement')
+        BusinessType.objects.create(name='其他', scope='investment')
+        self.assertEqual(_resolve_fee_type('其他'), settlement_other.id)
+
+
+class PasswordResetPermissionTests(AuditBaseTests):
+    def setUp(self):
+        super().setUp()
+        self.target = User.objects.create_user('audit_target', password='Passw0rd!x')
+        UserProfile.objects.get_or_create(user=self.target)
+        self.request_row = PasswordResetRequest.objects.create(
+            requester=self.target, reason='忘记密码',
+        )
+
+    def _user_with(self, username, permissions):
+        role = Role.objects.create(
+            code=f'audit_{username}', name=username, permissions=permissions,
+        )
+        user = User.objects.create_user(username, password='Passw0rd!x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.roles.set([role])
+        profile.rbac_enabled = True
+        profile.save(update_fields=['rbac_enabled'])
+        return user
+
+    def test_view_only_cannot_handle(self):
+        viewer = self._user_with('audit_viewer', {'users.view': 'all'})
+        self.client.force_authenticate(viewer)
+        self.assertEqual(
+            self.client.get('/api/password-reset/list/').status_code, 200,
+        )
+        response = self.client.post(
+            f'/api/password-reset/{self.request_row.pk}/handle/',
+            {'action': 'approve'}, format='json',
+        )
+        self.assertEqual(response.status_code, 403)
+        self.request_row.refresh_from_db()
+        self.assertEqual(self.request_row.status, 'pending')
+
+    def test_update_can_handle(self):
+        manager = self._user_with(
+            'audit_manager', {'users.view': 'all', 'users.update': 'all'},
+        )
+        self.client.force_authenticate(manager)
+        response = self.client.post(
+            f'/api/password-reset/{self.request_row.pk}/handle/',
+            {'action': 'reject'}, format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.request_row.refresh_from_db()
+        self.assertEqual(self.request_row.status, 'rejected')
+
+
+class BatchUploadFilenameTests(AuditBaseTests):
+    def test_long_filename_truncated(self):
+        """批量新增与单条上传口径一致，不能把超长文件名直接写库"""
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        uploaded = SimpleUploadedFile('x' * 300 + '.pdf', b'%PDF-1.4')
+        response = self.client.post(
+            '/api/car-contracts/batch-create/',
+            {
+                'contract_code': 'AU-HT3',
+                'project_ids': '["AU1"]',
+                'contract_type': '项目合同',
+                'file': uploaded,
+            },
+            format='multipart',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        contract = CarContract.objects.get(contract_code='AU-HT3')
+        self.assertEqual(len(contract.file_name), 255)
+        self.assertTrue(contract.file_name.endswith('.pdf'))

@@ -335,11 +335,19 @@ def _resolve_fee_type(value):
     if isinstance(value, int):
         return value
     name = str(value).strip()
-    fee_type = BusinessType.objects.filter(name=name).first()
+    # 必须限定 scope：不同适用范围可以有同名类型（如两组的「其他」），
+    # 只按名称查会取到投入组的那条，结算导入便被判「类型不适用」
+    fee_type = BusinessType.objects.filter(
+        name=name, scope='settlement',
+    ).first()
     if not fee_type:
-        raise ValueError(f'费用类型「{name}」不存在，请先在「类型字典」中维护')
+        raise ValueError(
+            f'结算费用类型「{name}」不存在，请先在「类型字典」的「结算」分组中维护'
+        )
     if not fee_type.is_active:
-        raise ValueError(f'费用类型「{name}」已停用，请先在「类型字典」中启用或改用其他类型')
+        raise ValueError(
+            f'结算费用类型「{name}」已停用，请先在「类型字典」中启用或改用其他类型'
+        )
     return fee_type.id
 
 

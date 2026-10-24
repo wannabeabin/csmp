@@ -103,7 +103,11 @@ class HasActionPermission(BasePermission):
             required = getattr(view, 'EDIT_PERM', None) or getattr(view, 'VIEW_PERM', None)
         if required:
             return user_has_perm(user, required)
-        return True
+
+        # 既没有 PERM_MODULE 也没有旧权限位：按拒绝处理（fail-closed）。
+        # 早前这里返回 True，新增视图只要忘记声明权限，就会对全体登录用户
+        # 开放；宁可 403 让人发现漏配，也不能默认放行。
+        return False
 
 
 # 旧类名保留，外部引用不会断

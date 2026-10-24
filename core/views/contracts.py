@@ -101,12 +101,21 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
             return list(raw)
         return [str(raw)]
 
-    @staticmethod
-    def _updatable_fields(model_class):
+    # 批量更新不得触碰的字段：录入人与附件四件套都是系统维护的，
+    # 允许写入等于绕过单条接口的只读限制、伪造审计信息。
+    READ_ONLY_UPDATE_FIELDS = {
+        'created_by', 'created_by_id',
+        'file_name', 'file_path', 'file_size', 'file_uploaded_at',
+    }
+
+    @classmethod
+    def _updatable_fields(cls, model_class):
         """可经 update() 直接写入的字段名集合
 
-        排除主键、不可编辑字段，以及 auto_now / auto_now_add 自动维护字段
-        （后者 update() 不会自动赋值，必须显式处理）。
+        排除主键、不可编辑字段、auto_now / auto_now_add 自动维护字段，
+        以及录入人与附件。外键只放 attname（project_id），不放 project ——
+        放主键名会绕过项目存在性、数据范围与撤场状态三项校验，
+        一条 PUT 就能把合同挂到任意小区甚至已撤场小区下面。
         """
         names = set()
         for field in model_class._meta.concrete_fields:
@@ -114,10 +123,14 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
                 continue
             if getattr(field, 'auto_now', False) or getattr(field, 'auto_now_add', False):
                 continue
-            names.add(field.name)
-            # 外键同时允许用 attname（如 project_id）提交，与单条接口字段名保持一致
+            if field.name in cls.READ_ONLY_UPDATE_FIELDS:
+                continue
             if field.is_relation and field.many_to_one:
+                if field.attname in cls.READ_ONLY_UPDATE_FIELDS:
+                    continue
                 names.add(field.attname)
+            else:
+                names.add(field.name)
         return names
 
     @action(detail=False, methods=['post'], url_path='batch-create',
@@ -224,7 +237,7 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
                     f.write(chunk)
 
             file_info = {
-                'file_name': uploaded_file.name,
+                'file_name': uploaded_file.name[:255],
                 'file_path': rel_path,
                 'file_size': uploaded_file.size,
                 'file_uploaded_at': timezone.now(),
@@ -330,9 +343,19 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
         # 批量改项目时校验目标项目存在且在数据范围内，避免写入悬空或越界的项目
         if 'project_id' in cleaned:
             project_model = model_class._meta.get_field('project').related_model
-            if not project_model.objects.filter(project_id=cleaned['project_id']).exists():
+            project = project_model.objects.filter(
+                project_id=cleaned['project_id'],
+            ).first()
+            if not project:
                 return Response(
                     {'error': f'项目「{cleaned["project_id"]}」不存在，请先在项目表中创建'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            # 换项目等于往新项目新增一份合同，已撤场的一律拒绝；
+            # 只拦「换到撤场项目」，历史合同留在原撤场项目下仍可编辑
+            if project.status == '已撤场':
+                return Response(
+                    {'error': f'项目「{project.project_name}」已撤场，不能把合同改到该项目'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             from ..scoping import project_in_scope
@@ -361,10 +384,23 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        # 日期顺序：update() 绕过序列化器的 validate，必须自己比一次
+        for obj in targets:
+            start = cleaned.get('start_date', obj.start_date)
+            end = cleaned.get('end_date', obj.end_date)
+            if start and end and end < start:
+                return Response(
+                    {'error': f'合同「{obj.contract_code}」的结束日期不能早于开始日期'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         # 项目已撤场是终态：批量也不能把合同改回「进行中」
         if cleaned.get('status') == '进行中':
             project_model = model_class._meta.get_field('project').related_model
-            live_pids = {obj.project_id for obj in targets if obj.project_id}
+            live_pids = {
+                cleaned.get('project_id') or obj.project_id for obj in targets
+                if cleaned.get('project_id') or obj.project_id
+            }
             archived = list(
                 project_model.objects
                 .filter(project_id__in=live_pids, status='已撤场')

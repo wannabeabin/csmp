@@ -224,11 +224,13 @@ class BaseContractSerializer(serializers.ModelSerializer):
         # 否则会绕过「项目撤场前必须终止全部合同」的约束
         if (self.instance is not None
                 and attrs.get('status') == '进行中'
-                and self.instance.status == '已终止'
-                and self.instance.project_id):
+                and self.instance.status == '已终止'):
+            # 同时换项目时，要按目标项目判断，否则从运营中项目挪到
+            # 已撤场项目并恢复「进行中」会绕过栈式退出约束
+            target_project_id = attrs.get('project_id') or self.instance.project_id
             project_model = self.Meta.model._meta.get_field('project').related_model
             project = project_model.objects.filter(
-                project_id=self.instance.project_id
+                project_id=target_project_id
             ).first()
             if project is not None and project.status == '已撤场':
                 raise serializers.ValidationError({
@@ -248,7 +250,10 @@ class BaseContractSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
         # 先判权限再判状态，避免向无权限用户泄露项目是否已撤场
         _check_project_scope(self, value)
-        if self.instance is None and project.status == '已撤场':
+        # 新建，或编辑时把合同换到另一个项目，都等于往目标项目新增一份合同；
+        # 只有「保留在原来的撤场项目下」才放行，否则撤场后连终止都做不到
+        changed = self.instance is None or value != self.instance.project_id
+        if changed and project.status == '已撤场':
             raise serializers.ValidationError(
                 f'项目「{project.project_name}」已撤场，不能新增合同'
             )
@@ -388,9 +393,16 @@ class BaseSettlementSerializer(AuditInfoMixin, serializers.ModelSerializer):
         """
         if self.instance is not None and self.instance.fee_type_id == value.id:
             return value
+        if value.scope != 'settlement':
+            if not BusinessType.objects.filter(scope='settlement').exists():
+                raise serializers.ValidationError(
+                    '还没有可用的结算费用类型，请先在「类型字典」中新增'
+                    '（适用范围选「结算」）'
+                )
+            raise serializers.ValidationError('该类型不适用于结算')
         if not value.is_active:
             raise serializers.ValidationError(
-                '该费用类型已停用，请选择其他类型或先在「费用类型」中启用'
+                '该费用类型已停用，请选择其他类型或先在「类型字典」中启用'
             )
         return value
 
@@ -463,12 +475,12 @@ class BaseProjectInvestmentSerializer(AuditInfoMixin, serializers.ModelSerialize
             # 比「该类型不适用于投入」更容易定位
             if not BusinessType.objects.filter(scope='investment').exists():
                 raise serializers.ValidationError(
-                    '还没有可用的投入类型，请先在「费用类型」中新增（适用范围选「投入」）'
+                    '还没有可用的投入类型，请先在「类型字典」中新增（适用范围选「投入」）'
                 )
             raise serializers.ValidationError('该类型不适用于投入')
         if not value.is_active:
             raise serializers.ValidationError(
-                '该投入类型已停用，请选择其他类型或先在「费用类型」中启用'
+                '该投入类型已停用，请选择其他类型或先在「类型字典」中启用'
             )
         return value
 
@@ -644,7 +656,9 @@ class BaseProjectFileSerializer(AuditInfoMixin, serializers.ModelSerializer):
             raise serializers.ValidationError('项目不存在，请先在项目表中创建该项目')
         # 先判权限再判状态，避免向无权限用户泄露项目是否已撤场
         _check_project_scope(self, value)
-        if self.instance is None and project.status == '已撤场':
+        # 换项目等于在新项目下新增文件，已撤场的一律拒绝
+        changed = self.instance is None or value != self.instance.project_id
+        if changed and project.status == '已撤场':
             raise serializers.ValidationError('项目已撤场，不能再新增文件')
         return value
 

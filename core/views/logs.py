@@ -56,6 +56,14 @@ class OperationLogViewSet(ExcelExportMixin, ScopedQuerysetMixin, viewsets.ReadOn
                 {'error': '请提供 table_name 和 record_id 参数'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        try:
+            record_id = int(record_id)
+        except (TypeError, ValueError):
+            # record_id 是整数列，直接把 'abc' 丢给 ORM 在 PG 上会 500
+            return Response(
+                {'error': 'record_id 必须是整数'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         queryset = self.get_queryset().filter(
             table_name=table_name,
             record_id=record_id,

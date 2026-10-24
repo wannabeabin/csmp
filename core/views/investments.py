@@ -56,6 +56,8 @@ class BaseProjectInvestmentViewSet(AmountSummaryMixin, OperationLogMixin, Scoped
     search_fields = ['project__project_name', 'project__project_id', 'remark', 'payment_reference']
     ordering_fields = ['paid_date', 'amount', 'created_at']
     LOG_DESC_FIELDS = ['project_name', 'investment_type']
+    # 日志快照默认记外键 id，投入类型记名称才看得懂
+    SNAPSHOT_TEXT_FIELDS = {'investment_type_id': 'investment_type'}
 
     EXPORT_COLUMNS = [
         ('project_name', '小区名称'),
