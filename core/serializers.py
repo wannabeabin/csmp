@@ -138,6 +138,19 @@ class BaseProjectSerializer(serializers.ModelSerializer):
         return super().to_internal_value(data)
 
     def validate(self, attrs):
+        # 小区ID 是业务主键：合同、结算、投入、项目文件全靠它关联。
+        # 允许改会让这些记录整体悬空（接口返回 200，关联却已断裂），
+        # 因此创建后锁死，要换编号只能新建项目再迁移。
+        if self.instance is not None:
+            incoming = attrs.get('project_id')
+            if incoming is not None and incoming != self.instance.project_id:
+                raise serializers.ValidationError({
+                    'project_id': (
+                        '小区ID创建后不可修改；如需更换编号，'
+                        '请新建项目并把业务数据迁过去'
+                    ),
+                })
+
         built = attrs.get('built_at', getattr(self.instance, 'built_at', None))
         end = attrs.get('end_at', getattr(self.instance, 'end_at', None))
         if built and end and end < built:

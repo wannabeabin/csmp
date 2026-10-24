@@ -109,7 +109,14 @@
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="小区ID" prop="project_id">
-              <el-input v-model="formData.project_id" placeholder="平台建站生成的小区ID" />
+              <el-input
+                v-model="formData.project_id"
+                :disabled="dialogMode === 'edit'"
+                placeholder="平台建站生成的小区ID"
+              />
+              <div v-if="dialogMode === 'edit'" class="form-hint">
+                小区ID是合同、结算、投入、文件的关联依据，创建后不可修改
+              </div>
             </el-form-item>
           </el-col>
           <el-col :span="12">

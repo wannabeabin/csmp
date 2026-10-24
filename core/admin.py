@@ -30,6 +30,18 @@ class BaseProjectAdmin(admin.ModelAdmin):
     list_filter = ['status', 'is_active', 'city']
     search_fields = ['project_id', 'project_name', 'platform_tag', 'address']
     readonly_fields = ['created_at', 'updated_at']
+
+    def get_readonly_fields(self, request, obj=None):
+        """已有项目的小区ID只读
+
+        它是合同、结算、投入、项目文件的关联依据，改了会让这些记录整体
+        悬空；新增时仍要可填，所以只在编辑态加锁。
+        """
+        fields = list(super().get_readonly_fields(request, obj))
+        if obj is not None:
+            fields.append('project_id')
+        return fields
+
     fieldsets = [
         ('平台信息', {
             'fields': ['project_id', 'project_name', 'platform_tag', 'cooperation_mode']

@@ -123,6 +123,49 @@ class ProjectApiTests(APITestCase):
         self.assertEqual(ids, ['P1'])
 
 
+    def test_project_id_cannot_be_changed(self):
+        """小区ID是业务主键，改了会让合同/结算/投入/文件整体悬空"""
+        project = CarProject.objects.create(project_id='P100', project_name='锁定小区')
+        r = self.client.put(
+            f'/api/car-projects/{project.id}/',
+            {'project_id': 'P101', 'project_name': '锁定小区'},
+            format='json',
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('project_id', r.data)
+        self.assertIn('创建后不可修改', str(r.data))
+
+        project.refresh_from_db()
+        self.assertEqual(project.project_id, 'P100')
+
+    def test_project_id_cannot_be_patched(self):
+        project = CarProject.objects.create(project_id='P110', project_name='锁定小区')
+        r = self.client.patch(
+            f'/api/car-projects/{project.id}/', {'project_id': 'P111'}, format='json',
+        )
+        self.assertEqual(r.status_code, 400)
+        project.refresh_from_db()
+        self.assertEqual(project.project_id, 'P110')
+
+    def test_other_fields_still_editable(self):
+        """锁的只是编号，名称、状态、地址照常能改"""
+        project = CarProject.objects.create(project_id='P120', project_name='旧名字')
+        r = self.client.put(
+            f'/api/car-projects/{project.id}/',
+            {'project_id': 'P120', 'project_name': '新名字', 'city': '昆明'},
+            format='json',
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        project.refresh_from_db()
+        self.assertEqual(project.project_name, '新名字')
+        self.assertEqual(project.city, '昆明')
+
+    def test_project_id_still_settable_on_create(self):
+        r = self._create(project_id='P130', project_name='新建小区')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data['project_id'], 'P130')
+
+
 class LogMetaTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_superuser('log_admin', 'a@a.com', 'Passw0rd!x')
@@ -153,3 +196,4 @@ class LogMetaTests(APITestCase):
         self.assertIsNotNone(log)
         changes = json.loads(log.changes)
         self.assertEqual(changes['project_id']['new'], 'L002')
+
