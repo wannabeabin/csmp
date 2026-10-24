@@ -55,34 +55,6 @@ def _check_project_scope(serializer, project_id):
         raise serializers.ValidationError('该项目不在你的数据范围内')
 
 
-def _validate_contract_link(serializer, attrs):
-    """校验软关联的 contract_id
-
-    结算与投入的 contract_id 是普通整数列（没有数据库外键），界面上还是
-    手填的。不校验的话可以填任意数字，留下指向不存在合同的悬空引用，
-    而且能顺手把别人项目的合同挂到自己的单据上。
-    """
-    model = getattr(serializer, 'CONTRACT_MODEL', None)
-    if model is None:
-        return
-
-    contract_id = attrs.get(
-        'contract_id', getattr(serializer.instance, 'contract_id', None),
-    )
-    if not contract_id:
-        return
-
-    contract = model.objects.filter(pk=contract_id).first()
-    if not contract:
-        raise serializers.ValidationError({'contract_id': '关联合同不存在，请核对合同ID'})
-
-    project_id = attrs.get(
-        'project_id', getattr(serializer.instance, 'project_id', None),
-    )
-    if project_id and contract.project_id != project_id:
-        raise serializers.ValidationError({'contract_id': '该合同不属于所选项目'})
-
-
 # ============================================================
 # 项目（小区）Serializers
 # ============================================================
@@ -381,9 +353,6 @@ class BaseSettlementSerializer(AuditInfoMixin, serializers.ModelSerializer):
     fee_type_name = serializers.CharField(source='fee_type.name', read_only=True)
     created_by_name = serializers.SerializerMethodField()
 
-    # 关联合同是软关联（整数列，没有数据库外键），写入时必须显式校验
-    CONTRACT_MODEL = None
-
     class Meta:
         abstract = True
         exclude = ['project']
@@ -405,7 +374,6 @@ class BaseSettlementSerializer(AuditInfoMixin, serializers.ModelSerializer):
         end = attrs.get('period_end', getattr(self.instance, 'period_end', None))
         if start and end and end < start:
             raise serializers.ValidationError({'period_end': '结算结束日期不能早于开始日期'})
-        _validate_contract_link(self, attrs)
         return attrs
 
     def validate_fee_type(self, value):
@@ -432,7 +400,6 @@ class BaseSettlementSerializer(AuditInfoMixin, serializers.ModelSerializer):
 
 class CarSettlementSerializer(BaseSettlementSerializer):
     MODULE = 'car_settlements'
-    CONTRACT_MODEL = CarContract
 
     class Meta(BaseSettlementSerializer.Meta):
         model = CarSettlement
@@ -440,7 +407,6 @@ class CarSettlementSerializer(BaseSettlementSerializer):
 
 class BikeSettlementSerializer(BaseSettlementSerializer):
     MODULE = 'bike_settlements'
-    CONTRACT_MODEL = BikeContract
 
     class Meta(BaseSettlementSerializer.Meta):
         model = BikeSettlement
@@ -465,9 +431,6 @@ class BaseProjectInvestmentSerializer(AuditInfoMixin, serializers.ModelSerialize
     )
     created_by_name = serializers.SerializerMethodField()
 
-    # 与结算一致：contract_id 是软关联，写入时校验
-    CONTRACT_MODEL = None
-
     class Meta:
         abstract = True
         exclude = ['project']
@@ -485,7 +448,6 @@ class BaseProjectInvestmentSerializer(AuditInfoMixin, serializers.ModelSerialize
         }
 
     def validate(self, attrs):
-        _validate_contract_link(self, attrs)
         return attrs
 
     def validate_investment_type(self, value):
@@ -516,7 +478,6 @@ class BaseProjectInvestmentSerializer(AuditInfoMixin, serializers.ModelSerialize
 
 class CarProjectInvestmentSerializer(BaseProjectInvestmentSerializer):
     MODULE = 'car_investments'
-    CONTRACT_MODEL = CarContract
 
     class Meta(BaseProjectInvestmentSerializer.Meta):
         model = CarProjectInvestment
@@ -524,7 +485,6 @@ class CarProjectInvestmentSerializer(BaseProjectInvestmentSerializer):
 
 class BikeProjectInvestmentSerializer(BaseProjectInvestmentSerializer):
     MODULE = 'bike_investments'
-    CONTRACT_MODEL = BikeContract
 
     class Meta(BaseProjectInvestmentSerializer.Meta):
         model = BikeProjectInvestment

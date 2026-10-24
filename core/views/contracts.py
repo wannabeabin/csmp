@@ -406,43 +406,6 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
         return Response(serializer.data)
 
 
-    def destroy(self, request, *args, **kwargs):
-        """删除前先检查业务引用
-
-        结算与投入的 contract_id 是软关联（没有数据库外键），删除合同
-        不会级联，留下的是指向不存在 ID 的悬空引用。
-        检查放在 destroy 而不是 perform_destroy：后者在审计 mixin 之后
-        才执行，会先写一条「已删除」日志再失败。
-        """
-        instance = self.get_object()
-        self._assert_no_references(instance)
-        return super().destroy(request, *args, **kwargs)
-
-    def _assert_no_references(self, instance):
-        from rest_framework.exceptions import ValidationError
-
-        from ..models import (
-            BikeProjectInvestment,
-            BikeSettlement,
-            CarProjectInvestment,
-            CarSettlement,
-        )
-
-        if getattr(self, 'PERM_MODULE', '') == 'bike_contracts':
-            settlement_model, investment_model = BikeSettlement, BikeProjectInvestment
-        else:
-            settlement_model, investment_model = CarSettlement, CarProjectInvestment
-
-        settlement_count = settlement_model.objects.filter(contract_id=instance.id).count()
-        investment_count = investment_model.objects.filter(contract_id=instance.id).count()
-        if settlement_count or investment_count:
-            raise ValidationError({
-                'error': (
-                    f'该合同已被 {settlement_count} 条结算、{investment_count} 条投入记录引用，'
-                    '请先处理关联记录后再删除'
-                )
-            })
-
     def perform_destroy(self, instance):
         """删除合同时清理磁盘文件
 

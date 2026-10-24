@@ -90,7 +90,6 @@
             {{ row.paid_date || '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="contract_id" label="关联合同ID" width="100" align="center" />
         <el-table-column prop="remark" label="备注" min-width="150" show-overflow-tooltip />
         <el-table-column label="操作" width="140" fixed="right" align="center">
           <template #default="{ row }">
@@ -284,16 +283,6 @@
             </el-form-item>
           </el-col>
         </el-row>
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="关联合同ID">
-              <el-input-number v-model="formData.contract_id" :min="0" style="width: 100%" />
-              <div style="font-size: 12px; color: var(--el-text-color-secondary)">
-                选填；填写时须为本项目下的合同记录ID
-              </div>
-            </el-form-item>
-          </el-col>
-        </el-row>
         <el-form-item label="备注">
           <el-input v-model="formData.remark" type="textarea" :rows="3" />
         </el-form-item>
@@ -480,7 +469,6 @@ const defaultFormData = () => ({
   payer_bank_account: '',
   payment_method: '',
   payment_reference: '',
-  contract_id: null,
   remark: '',
 })
 

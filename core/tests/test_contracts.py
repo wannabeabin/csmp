@@ -268,8 +268,8 @@ class SettlementApiTests(APITestCase):
         self.assertEqual(r.data['count'], 1)
 
 
-class ContractDeleteGuardTests(APITestCase):
-    """合同被结算或投入引用时不允许删除，避免 contract_id 悬空"""
+class ContractDeleteTests(APITestCase):
+    """合同删除：不再有结算/投入引用检查，直接删"""
 
     def setUp(self):
         self.user = User.objects.create_superuser('cdg_admin', 'a@a.com', 'Passw0rd!x')
@@ -279,45 +279,7 @@ class ContractDeleteGuardTests(APITestCase):
             project_id='CDG1', contract_code='CDG-HT1',
         )
 
-    def test_delete_blocked_by_settlement(self):
-        CarSettlement.objects.create(
-            project_id='CDG1', contract_id=self.contract.id,
-            period_start='2026-01-01', period_end='2026-01-31',
-            fee_type=_fee(), amount='100.00',
-        )
-
-        r = self.client.delete(f'/api/car-contracts/{self.contract.id}/')
-        self.assertEqual(r.status_code, 400)
-        self.assertIn('结算', str(r.data))
-        self.assertTrue(CarContract.objects.filter(id=self.contract.id).exists())
-
-    def test_delete_blocked_by_investment(self):
-        CarProjectInvestment.objects.create(
-            project_id='CDG1', contract_id=self.contract.id,
-            investment_type=_fee('施工费', 'investment'), amount='5000.00',
-            paid_date='2026-01-01',
-        )
-
-        r = self.client.delete(f'/api/car-contracts/{self.contract.id}/')
-        self.assertEqual(r.status_code, 400)
-        self.assertTrue(CarContract.objects.filter(id=self.contract.id).exists())
-
-    def test_delete_allowed_without_references(self):
+    def test_delete_allowed(self):
         r = self.client.delete(f'/api/car-contracts/{self.contract.id}/')
         self.assertEqual(r.status_code, 204)
         self.assertFalse(CarContract.objects.filter(id=self.contract.id).exists())
-
-    def test_failed_delete_does_not_write_log(self):
-        """引用检查在写审计之前，失败时不应留下「已删除」的假日志"""
-        CarSettlement.objects.create(
-            project_id='CDG1', contract_id=self.contract.id,
-            period_start='2026-01-01', period_end='2026-01-31',
-            fee_type=_fee(), amount='100.00',
-        )
-
-        self.client.delete(f'/api/car-contracts/{self.contract.id}/')
-        self.assertFalse(
-            OperationLog.objects.filter(
-                table_name='car_contracts', record_id=self.contract.id, action='delete',
-            ).exists()
-        )

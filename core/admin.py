@@ -165,7 +165,6 @@ class BaseSettlementAdmin(admin.ModelAdmin):
         ('基本信息', {
             'fields': [
                 'project',
-                'contract_id',
                 ('period_start', 'period_end'),
             ]
         }),
@@ -215,7 +214,7 @@ class BaseProjectInvestmentAdmin(admin.ModelAdmin):
     list_display = [
         'project', 'investment_type', 'amount',
         'payee_name', 'payer_name',
-        'paid_date', 'contract_id',
+        'paid_date',
     ]
     list_filter = ['investment_type', 'paid_date']
     search_fields = [
@@ -250,9 +249,6 @@ class BaseProjectInvestmentAdmin(admin.ModelAdmin):
                 'payer_bank_account',
                 ('payment_method', 'payment_reference'),
             ]
-        }),
-        ('关联', {
-            'fields': ['contract_id']
         }),
         ('备注', {
             'fields': ['remark']

@@ -166,9 +166,9 @@ class ContractImportExportTests(APITestCase):
 
     def test_import_rejects_negative_amount(self):
         content = build_xlsx(
-            ['小区ID', '关联合同ID', '结算开始日期', '结算结束日期', '费用类型',
+            ['小区ID', '结算开始日期', '结算结束日期', '费用类型',
              '金额', '是否已付(是/否)', '付款日期', '备注'],
-            [['P800', '', '2024-01-01', '2024-01-31', '电费', -5, '否', '', '']],
+            [['P800', '2024-01-01', '2024-01-31', '电费', -5, '否', '', '']],
         )
         f = SimpleUploadedFile('settlements.xlsx', content)
         r = self.client.post('/api/car-settlements/import/', {'file': f}, format='multipart')

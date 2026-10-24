@@ -116,7 +116,6 @@
           </template>
         </el-table-column>
         <el-table-column prop="paid_date" label="付款日期" width="110" align="center" />
-        <el-table-column prop="contract_id" label="关联合同ID" width="100" align="center" />
         <el-table-column prop="created_by_name" label="录入人" width="90" align="center" />
         <el-table-column label="操作" width="140" fixed="right" align="center">
           <template #default="{ row }">
@@ -303,21 +302,9 @@
             style="width: 100%"
           />
         </el-form-item>
-        <el-row :gutter="16">
-          <el-col :span="12">
-            <el-form-item label="关联合同ID">
-              <el-input-number v-model="formData.contract_id" :min="0" style="width: 100%" />
-              <div style="font-size: 12px; color: var(--el-text-color-secondary)">
-                选填；填写时须为本项目下的合同记录ID
-              </div>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="是否已付">
-              <el-switch v-model="formData.is_paid" />
-            </el-form-item>
-          </el-col>
-        </el-row>
+        <el-form-item label="是否已付">
+          <el-switch v-model="formData.is_paid" />
+        </el-form-item>
         <el-form-item v-if="formData.is_paid" label="付款日期">
           <el-date-picker v-model="formData.paid_date" type="date" style="width: 50%" value-format="YYYY-MM-DD" />
         </el-form-item>
@@ -538,7 +525,6 @@ const submitLoading = ref(false)
 const defaultFormData = () => ({
   id: null,
   project_id: '',
-  contract_id: null,
   period_start: '',
   period_end: '',
   period_range: [],

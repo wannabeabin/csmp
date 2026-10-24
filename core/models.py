@@ -405,7 +405,6 @@ class BusinessType(models.Model):
 class BaseSettlement(models.Model):
     """结算表抽象基类 — 汽车结算、单车结算共用字段"""
 
-    contract_id = models.IntegerField('关联合同ID', blank=True, null=True)
     period_start = models.DateField('结算开始日期')
     period_end = models.DateField('结算结束日期')
     # 外键关联费用类型字典：改名不会影响历史单据，删除受 PROTECT 保护
@@ -467,7 +466,6 @@ class BaseSettlement(models.Model):
             models.Index(fields=['payer_name']),
             models.Index(fields=['period_start']),
             models.Index(fields=['is_paid']),
-            models.Index(fields=['contract_id']),
         ]
 
     @property
@@ -566,9 +564,6 @@ class BaseProjectInvestment(models.Model):
         help_text='银行回单号/交易流水号，用于对账查证',
     )
 
-    # 关联
-    contract_id = models.IntegerField('关联合同ID', blank=True, null=True)
-
     # 系统
     remark = models.TextField('备注', blank=True, null=True)
     created_by = models.ForeignKey(
@@ -591,7 +586,6 @@ class BaseProjectInvestment(models.Model):
             # investment_type 是外键，Django 自动建索引，这里只声明普通列
             models.Index(fields=['payee_name']),
             models.Index(fields=['payer_name']),
-            models.Index(fields=['contract_id']),
         ]
 
     @property

@@ -71,7 +71,6 @@ class BaseProjectInvestmentViewSet(AmountSummaryMixin, OperationLogMixin, Scoped
         ('payer_bank_account', '付款账号'),
         ('payment_method', '付款方式'),
         ('payment_reference', '付款流水号'),
-        ('contract_id', '关联合同ID'),
         ('remark', '备注'),
     ]
     EXPORT_FILENAME = '项目投入导出'

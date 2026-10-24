@@ -218,7 +218,7 @@ class InvestmentSixColumnTests(SixColumnBaseTests):
 # ============================================================
 
 SETTLEMENT_HEADERS = [
-    '小区ID', '关联合同ID', '结算开始日期', '结算结束日期', '费用类型', '金额',
+    '小区ID', '结算开始日期', '结算结束日期', '费用类型', '金额',
     '收款方名称', '收款开户行', '收款账号',
     '付款方名称', '付款开户行', '付款账号',
     '是否已付(是/否)', '付款日期', '备注',
@@ -272,7 +272,7 @@ class SettlementImportSixColumnsTests(SixColumnBaseTests):
         content = _build_xlsx(
             SETTLEMENT_HEADERS,
             [[
-                'SP1', '', '2026-02-01', '2026-02-28', '电费', 800,
+                'SP1', '2026-02-01', '2026-02-28', '电费', 800,
                 '丙公司', '农业银行', '6228480000007777',
                 '丁公司', '交通银行', '6222600000006666',
                 '否', '', '导入测试',
@@ -293,7 +293,7 @@ class SettlementImportSixColumnsTests(SixColumnBaseTests):
         content = _build_xlsx(
             SETTLEMENT_HEADERS,
             [[
-                'SP1', '', '2026-03-01', '2026-03-31', '电费', 800,
+                'SP1', '2026-03-01', '2026-03-31', '电费', 800,
                 '戊公司', '农业银行', 6222020000001234,
                 '', '', '',
                 '否', '', '',

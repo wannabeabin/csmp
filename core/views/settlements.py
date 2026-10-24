@@ -34,13 +34,13 @@ class BaseSettlementFilter(django_filters.FilterSet):
 class CarSettlementFilter(BaseSettlementFilter):
     class Meta:
         model = CarSettlement
-        fields = ['fee_type', 'is_paid', 'contract_id', 'project']
+        fields = ['fee_type', 'is_paid', 'project']
 
 
 class BikeSettlementFilter(BaseSettlementFilter):
     class Meta:
         model = BikeSettlement
-        fields = ['fee_type', 'is_paid', 'contract_id', 'project']
+        fields = ['fee_type', 'is_paid', 'project']
 
 
 # ============================================================
@@ -61,7 +61,6 @@ class BaseSettlementViewSet(AmountSummaryMixin, OperationLogMixin, ScopedQueryse
     EXPORT_COLUMNS = [
         ('project_name', '小区名称'),
         ('project_id', '小区ID'),
-        ('contract_id', '关联合同ID'),
         ('period_start', '结算开始日期'),
         ('period_end', '结算结束日期'),
         ('fee_type_name', '费用类型'),

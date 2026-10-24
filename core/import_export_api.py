@@ -87,7 +87,6 @@ CONTRACT_FIELDS = [
 
 SETTLEMENT_FIELDS = [
     ('project_id', '小区ID', True),
-    ('contract_id', '关联合同ID', False),
     ('period_start', '结算开始日期', True),
     ('period_end', '结算结束日期', True),
     ('fee_type', '费用类型', True),
