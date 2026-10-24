@@ -32,9 +32,11 @@ PROJECT_BOUND_MODULES = {
     'car_contracts': CarProject,
     'car_settlements': CarProject,
     'car_investments': CarProject,
+    'car_project_files': CarProject,
     'bike_contracts': BikeProject,
     'bike_settlements': BikeProject,
     'bike_investments': BikeProject,
+    'bike_project_files': BikeProject,
 }
 
 def supported_scopes(module):

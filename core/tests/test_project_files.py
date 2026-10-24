@@ -415,3 +415,67 @@ class AttachmentSafetyTests(FileBaseTests):
         stored = CarProjectFile.objects.get(id=row['id']).file_name
         self.assertEqual(len(stored), 255)
         self.assertTrue(stored.endswith('.pdf'))
+
+
+class ProjectFileScopeTests(APITestCase):
+    """项目文件的数据范围：配 own 的用户只看得到自己负责的小区
+
+    这条链路最容易漏 —— scoping 的模块映射表里少登记一条，
+    列表就会变成空集、新建直接被判「不在数据范围内」。
+    """
+
+    def setUp(self):
+        from core.models import Role, UserProfile
+
+        self.owner = User.objects.create_user('scope_owner', password='Passw0rd!x')
+        self.other = User.objects.create_user('scope_other', password='Passw0rd!x')
+        for user in (self.owner, self.other):
+            UserProfile.objects.get_or_create(user=user)
+
+        self.mine = CarProject.objects.create(
+            project_id='S1', project_name='我的小区', owner=self.owner,
+        )
+        self.theirs = CarProject.objects.create(
+            project_id='S2', project_name='别人的小区', owner=self.other,
+        )
+        self.file_type = BusinessType.objects.get(scope='project_file')
+
+        role = Role.objects.create(name='本人范围', code='scope_own', permissions={
+            'car_project_files.view': 'own',
+            'car_project_files.create': 'own',
+        })
+        profile, _ = UserProfile.objects.get_or_create(user=self.owner)
+        profile.roles.add(role)
+
+        CarProjectFile.objects.create(
+            project=self.mine, file_type=self.file_type, title='我的产权证',
+        )
+        CarProjectFile.objects.create(
+            project=self.theirs, file_type=self.file_type, title='别人的产权证',
+        )
+
+        self.client.force_authenticate(self.owner)
+
+    def test_list_only_shows_own_projects(self):
+        response = self.client.get('/api/car-project-files/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['title'], '我的产权证')
+
+    def test_can_create_on_own_project(self):
+        response = self.client.post('/api/car-project-files/', {
+            'project_id': 'S1', 'file_type': self.file_type.id, 'title': '新文件',
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+
+    def test_cannot_create_on_others_project(self):
+        response = self.client.post('/api/car-project-files/', {
+            'project_id': 'S2', 'file_type': self.file_type.id, 'title': '越权文件',
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('数据范围', str(response.data))
+
+    def test_cannot_read_others_record_by_id(self):
+        others_file = CarProjectFile.objects.get(title='别人的产权证')
+        response = self.client.get(f'/api/car-project-files/{others_file.id}/')
+        self.assertEqual(response.status_code, 404)
