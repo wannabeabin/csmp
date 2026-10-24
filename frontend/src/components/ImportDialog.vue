@@ -12,19 +12,21 @@
         <el-icon><Download /></el-icon>下载导入模板
       </el-button>
       <el-upload
+        ref="uploadRef"
         class="upload-area"
         drag
         :auto-upload="false"
         :limit="1"
-        accept=".xlsx,.xls"
+        accept=".xlsx"
         :on-change="handleFileChange"
+        :on-exceed="handleExceed"
       >
         <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
         <div class="el-upload__text">
           将 Excel 文件拖到此处，或 <em>点击上传</em>
         </div>
         <template #tip>
-          <div class="el-upload__tip">仅支持 .xlsx 格式文件</div>
+          <div class="el-upload__tip">仅支持 .xlsx（Excel 2007 及以上）；重新选择会替换已选文件</div>
         </template>
       </el-upload>
       <div v-if="importResult" class="import-result">
@@ -85,9 +87,23 @@ watch(
   },
 )
 
+const uploadRef = ref(null)
+
 const handleFileChange = (file) => {
   uploadFile.value = file.raw
   importResult.value = null
+}
+
+// limit=1 时再选文件默认被拒；改为直接替换已选文件，
+// 用户选错了不用先手动删除再重选
+const handleExceed = (files) => {
+  uploadRef.value?.clearFiles()
+  const file = files[0]
+  if (file) {
+    uploadRef.value?.handleStart(file)
+    uploadFile.value = file
+    importResult.value = null
+  }
 }
 
 const handleSubmit = async () => {

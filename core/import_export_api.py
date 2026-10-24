@@ -256,9 +256,13 @@ def _parse_value(value, field_name):
         if is_empty:
             return 0
         try:
-            return int(float(value))
+            number = float(value)
         except (ValueError, TypeError):
             raise ValueError(f'设备数量应为整数：{value}')
+        # 12.5 台静默截成 12 台会与现场对不上数，明确报错让用户改表
+        if not number.is_integer():
+            raise ValueError(f'设备数量应为整数：{value}')
+        return int(number)
 
     if field_name in ('deposit_amount', 'amount'):
         if is_empty:

@@ -199,3 +199,36 @@ class ContractImportExportTests(APITestCase):
         f = SimpleUploadedFile('x.xlsx', content)
         r = client.post('/api/car-projects/import/', {'file': f}, format='multipart')
         self.assertEqual(r.status_code, 403)
+
+
+class DeviceCountImportTests(APITestCase):
+    """设备数量在 Excel 里填小数要明确报错，不能静默截断"""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('dc_admin', 'a@a.com', 'Passw0rd!x')
+        self.client.force_authenticate(self.admin)
+        CarProject.objects.create(project_id='DC1', project_name='数量小区')
+
+    def _import(self, device_value):
+        content = build_xlsx(
+            ['小区ID', '小区名称', '设备数量', '合同编号'],
+            [['DC1', '数量小区', device_value, 'DC-HT1']],
+        )
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        return self.client.post(
+            '/api/car-contracts/import/',
+            {'file': SimpleUploadedFile('dc.xlsx', content)},
+            format='multipart',
+        )
+
+    def test_decimal_device_count_rejected(self):
+        response = self._import(12.5)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['success_count'], 0)
+        self.assertTrue(any('设备数量应为整数' in e for e in response.data['errors']))
+
+    def test_integer_device_count_accepted(self):
+        response = self._import(12)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['success_count'], 1)
