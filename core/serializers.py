@@ -52,6 +52,48 @@ def _check_project_scope(serializer, project_id):
         raise serializers.ValidationError('该项目不在你的数据范围内')
 
 
+def _validate_single_partner(serializer, attrs):
+    """一张单据只记录一笔收付，收款方与支付方不能同时填"""
+    payee = attrs.get(
+        'payee_partner', getattr(serializer.instance, 'payee_partner', None),
+    )
+    payer = attrs.get(
+        'payer_partner', getattr(serializer.instance, 'payer_partner', None),
+    )
+    if payee and payer:
+        raise serializers.ValidationError(
+            '一张单据只记录一笔收付，收款方与支付方不能同时选择'
+        )
+
+
+def _fill_partner_snapshot(serializer, attrs, prefix):
+    """把往来单位的开户行与账号固化到单据
+
+    - 换单位：写入新单位的账户
+    - 清空单位：清空快照
+    - 单位没变：保留原快照，避免编辑单据时把历史账户改成对方现在的账户
+    """
+    field = f'{prefix}_partner'
+    if field not in attrs:
+        return
+    partner = attrs[field]
+    name_field = f'{prefix}_bank_name'
+    account_field = f'{prefix}_bank_account'
+
+    if partner is None:
+        attrs[name_field] = None
+        attrs[account_field] = None
+        return
+    if (
+        serializer.instance is not None
+        and getattr(serializer.instance, f'{field}_id', None) == partner.id
+    ):
+        return
+
+    attrs[name_field] = partner.bank_name
+    attrs[account_field] = partner.bank_account
+
+
 def _validate_partner_active(serializer, attrs):
     """新增单据只能选启用中的往来单位
 
@@ -371,20 +413,8 @@ class PartnerInfoMixin:
     def get_payee_partner_name(self, obj) -> str:
         return str(obj.payee_partner) if obj.payee_partner else None
 
-    def get_payee_bank_name(self, obj) -> str:
-        return obj.payee_partner.bank_name if obj.payee_partner else None
-
-    def get_payee_bank_account(self, obj) -> str:
-        return obj.payee_partner.bank_account if obj.payee_partner else None
-
     def get_payer_partner_name(self, obj) -> str:
         return str(obj.payer_partner) if obj.payer_partner else None
-
-    def get_payer_bank_name(self, obj) -> str:
-        return obj.payer_partner.bank_name if obj.payer_partner else None
-
-    def get_payer_bank_account(self, obj) -> str:
-        return obj.payer_partner.bank_account if obj.payer_partner else None
 
 
 # ============================================================
@@ -404,11 +434,7 @@ class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
     fee_type_name = serializers.CharField(source='fee_type.name', read_only=True)
     created_by_name = serializers.SerializerMethodField()
     payee_partner_name = serializers.SerializerMethodField()
-    payee_bank_name = serializers.SerializerMethodField()
-    payee_bank_account = serializers.SerializerMethodField()
     payer_partner_name = serializers.SerializerMethodField()
-    payer_bank_name = serializers.SerializerMethodField()
-    payer_bank_account = serializers.SerializerMethodField()
 
     # 关联合同是软关联（整数列，没有数据库外键），写入时必须显式校验
     CONTRACT_MODEL = None
@@ -416,7 +442,11 @@ class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
     class Meta:
         abstract = True
         exclude = ['project']
-        read_only_fields = ['created_at', 'updated_at', 'created_by']
+        read_only_fields = [
+            'created_at', 'updated_at', 'created_by',
+            'payee_bank_name', 'payee_bank_account',
+            'payer_bank_name', 'payer_bank_account',
+        ]
         extra_kwargs = {
             'fee_type': {
                 'error_messages': {
@@ -435,6 +465,9 @@ class BaseSettlementSerializer(PartnerInfoMixin, serializers.ModelSerializer):
             raise serializers.ValidationError({'period_end': '结算结束日期不能早于开始日期'})
         _validate_contract_link(self, attrs)
         _validate_partner_active(self, attrs)
+        _validate_single_partner(self, attrs)
+        _fill_partner_snapshot(self, attrs, 'payee')
+        _fill_partner_snapshot(self, attrs, 'payer')
         return attrs
 
     def validate_fee_type(self, value):
@@ -493,11 +526,7 @@ class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSeriali
         source='investment_type.name', read_only=True,
     )
     payee_partner_name = serializers.SerializerMethodField()
-    payee_bank_name = serializers.SerializerMethodField()
-    payee_bank_account = serializers.SerializerMethodField()
     payer_partner_name = serializers.SerializerMethodField()
-    payer_bank_name = serializers.SerializerMethodField()
-    payer_bank_account = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
 
     # 与结算一致：contract_id 是软关联，写入时校验
@@ -506,7 +535,11 @@ class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSeriali
     class Meta:
         abstract = True
         exclude = ['project']
-        read_only_fields = ['created_at', 'updated_at', 'created_by']
+        read_only_fields = [
+            'created_at', 'updated_at', 'created_by',
+            'payee_bank_name', 'payee_bank_account',
+            'payer_bank_name', 'payer_bank_account',
+        ]
         extra_kwargs = {
             'investment_type': {
                 'error_messages': {
@@ -521,6 +554,9 @@ class BaseProjectInvestmentSerializer(PartnerInfoMixin, serializers.ModelSeriali
     def validate(self, attrs):
         _validate_contract_link(self, attrs)
         _validate_partner_active(self, attrs)
+        _validate_single_partner(self, attrs)
+        _fill_partner_snapshot(self, attrs, 'payee')
+        _fill_partner_snapshot(self, attrs, 'payer')
         return attrs
 
     def validate_investment_type(self, value):

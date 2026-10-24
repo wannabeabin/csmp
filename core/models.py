@@ -403,6 +403,14 @@ class BaseSettlement(models.Model):
         db_constraint=False,
         verbose_name='收款方（往来单位）',
     )
+    # 账户快照：保存当时的开户行与账号，往来单位后续改账户不影响历史单据
+    payee_bank_name = models.CharField(
+        '收款开户行', max_length=200, blank=True, null=True,
+        help_text='保存单据时从往来单位固化，不再随对方改账户而变化',
+    )
+    payee_bank_account = models.CharField(
+        '收款账号', max_length=50, blank=True, null=True,
+    )
     is_paid = models.BooleanField('是否已付', default=False)
     paid_date = models.DateField('付款日期', blank=True, null=True)
 
@@ -416,6 +424,13 @@ class BaseSettlement(models.Model):
         db_constraint=False,
         verbose_name='支付方（往来单位）',
         help_text='关联往来单位，自动带出付款方公司名、银行、账号',
+    )
+    payer_bank_name = models.CharField(
+        '付款开户行', max_length=200, blank=True, null=True,
+        help_text='保存单据时从往来单位固化',
+    )
+    payer_bank_account = models.CharField(
+        '付款账号', max_length=50, blank=True, null=True,
     )
     payment_method = models.CharField(
         '付款方式', max_length=20, blank=True, null=True,
@@ -545,6 +560,13 @@ class BaseProjectInvestment(models.Model):
         verbose_name='收款方（往来单位）',
         help_text='供应商/施工方',
     )
+    payee_bank_name = models.CharField(
+        '收款开户行', max_length=200, blank=True, null=True,
+        help_text='保存单据时从往来单位固化',
+    )
+    payee_bank_account = models.CharField(
+        '收款账号', max_length=50, blank=True, null=True,
+    )
 
     # 支付方
     payer_partner = models.ForeignKey(
@@ -556,6 +578,13 @@ class BaseProjectInvestment(models.Model):
         db_constraint=False,
         verbose_name='支付方（往来单位）',
         help_text='我方付款单位',
+    )
+    payer_bank_name = models.CharField(
+        '付款开户行', max_length=200, blank=True, null=True,
+        help_text='保存单据时从往来单位固化',
+    )
+    payer_bank_account = models.CharField(
+        '付款账号', max_length=50, blank=True, null=True,
     )
     payment_method = models.CharField(
         '付款方式', max_length=20, blank=True, null=True,
