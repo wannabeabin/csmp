@@ -46,7 +46,43 @@ class RoleSerializer(serializers.ModelSerializer):
             # none 不落库，保持矩阵精简
             if scope != 'none':
                 cleaned[key] = scope
+
+        self._check_grantable(cleaned)
         return cleaned
+
+    def _check_grantable(self, cleaned):
+        """非超管只能授出自己拥有的权限
+
+        更新角色时允许「保持不变或降权」，哪怕该键原本就超出自己的权限
+        —— 否则一个只有只读权限的管理员，连给角色改个备注都做不到。
+        但新增键、抬高范围一律拒绝，堵住「造一个全权限角色分给自己」。
+        """
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user is None or not user.is_authenticated or user.is_superuser:
+            return
+
+        ceiling = rbac.permission_matrix(user)
+        previous = (self.instance.permissions or {}) if self.instance is not None else {}
+        blocked = []
+        for key, scope in cleaned.items():
+            if rbac.scope_rank(scope) <= rbac.scope_rank(ceiling.get(key, 'none')):
+                continue
+            if rbac.scope_rank(scope) <= rbac.scope_rank(previous.get(key, 'none')):
+                continue
+            blocked.append((key, scope, ceiling.get(key, 'none')))
+
+        if not blocked:
+            return
+        detail = '、'.join(
+            f'{rbac.describe_permission_key(key)}'
+            f'（想授「{rbac.SCOPE_LABELS.get(scope, scope)}」，'
+            f'你最高「{rbac.SCOPE_LABELS.get(allowed, "无")}」）'
+            for key, scope, allowed in blocked
+        )
+        raise serializers.ValidationError(
+            f'不能授予自己没有的权限：{detail}'
+        )
 
     def validate_code(self, value):
         if self.instance and self.instance.is_system and self.instance.code != value:
@@ -93,11 +129,18 @@ class RoleViewSet(viewsets.ModelViewSet):
         super().perform_destroy(instance)
 
     def _guard_escalation(self, permissions):
-        """非超管不得创建或修改出带「用户管理」权限的角色"""
+        """非超管不得创建或修改出带「用户管理」权限的角色
+
+        这一条比「权限子集」更严：即使某人自己有 users.view，也不允许
+        把它授出去。用户管理是横向提权的入口，只留给超管。
+        """
         user = self.request.user
         if user.is_superuser:
             return True
-        return not any(key.startswith('users.') for key in (permissions or {}))
+        # 类型不对时交给序列化器报 400，这里不能对列表/字符串调 startswith
+        if not isinstance(permissions, dict):
+            return True
+        return not any(key.startswith('users.') for key in permissions)
 
     def create(self, request, *args, **kwargs):
         if not self._guard_escalation(request.data.get('permissions')):

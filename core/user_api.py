@@ -31,12 +31,20 @@ def _permission_fields():
 
 PERMISSION_FIELDS = _permission_fields()
 
+PERMISSION_LABELS = {
+    f.name: str(f.verbose_name) for f in UserProfile._meta.get_fields()
+    if f.name.startswith('can_')
+}
+
 
 def _apply_roles(profile, role_ids, operator):
     """分配角色
 
-    非超级管理员不能**新增**带「用户管理」权限的角色，否则可借角色
-    把账号提升为同级管理员，绕过「只有超管能管用户」的限制。
+    两条限制，都是防提权：
+    1. 非超管不能**新增**带「用户管理」权限的角色，否则可借角色把账号
+       提升为同级管理员，绕过「只有超管能管用户」的限制
+    2. 非超管只能授予权限不超出自己的角色 —— 否则有用户管理权的人可以
+       先造一个全权限角色，再分给自己
 
     注意两个容易踩的坑：
     1. 不能静默丢弃越权角色 —— 前端编辑用户时会原样回传 role_ids，
@@ -55,19 +63,30 @@ def _apply_roles(profile, role_ids, operator):
         chosen = requested
     else:
         owned = set(profile.roles.values_list('id', flat=True)) if profile.pk else set()
+        ceiling = rbac.permission_matrix(operator)
         chosen = []
-        blocked = []
+        blocked_user = []
+        blocked_scope = []
         for role in requested:
-            has_user_perm = any(
-                key.startswith('users.') for key in (role.permissions or {})
-            )
-            if not has_user_perm or role.id in owned:
-                chosen.append(role)
-            else:
-                blocked.append(role)
-        if blocked:
+            if role.id not in owned:
+                if any(
+                    key.startswith('users.') for key in (role.permissions or {})
+                ):
+                    blocked_user.append(role)
+                    continue
+                if not rbac.is_subset(role.permissions, ceiling):
+                    blocked_scope.append(role)
+                    continue
+            chosen.append(role)
+        if blocked_user:
             raise PermissionDenied(
-                f'不能分配包含用户管理权限的角色：{"、".join(r.name for r in blocked)}'
+                '不能分配包含用户管理权限的角色：'
+                f'{"、".join(r.name for r in blocked_user)}'
+            )
+        if blocked_scope:
+            raise PermissionDenied(
+                '不能分配超出自身权限范围的角色：'
+                f'{"、".join(r.name for r in blocked_scope)}'
             )
 
     profile.roles.set(chosen)
@@ -120,14 +139,44 @@ def _apply_permissions(profile, perms):
             setattr(profile, key, bool(value))
 
 
-def _filter_grantable(operator, perms):
-    """过滤掉操作者本身无权授予的权限
+def _filter_grantable(operator, perms, profile=None):
+    """校验布尔位授予：非超管只能打开自己拥有的权限位
 
-    非超级管理员不能把「用户管理」权限授予他人，否则该权限会无限扩散。
+    布尔位没有「范围」概念，打开即「全部」。因此要求操作者在映射到的
+    每个权限键上都达到 all，才算拥有这一位。
+
+    编辑已有用户时，原本就开着的位允许原样保留 —— 前端会把整份权限
+    对象回传，否则改个姓名都会被拒。这里从「静默丢弃」改为「明确拒绝」：
+    丢掉的权限会让管理员以为设置成功，实际没生效。
     """
     if operator.is_superuser or not isinstance(perms, dict):
         return perms
-    return {k: v for k, v in perms.items() if k != 'can_manage_users'}
+
+    ceiling = rbac.permission_matrix(operator)
+    kept = set()
+    if profile is not None and profile.pk and not profile._state.adding:
+        kept = {f for f in PERMISSION_FIELDS if getattr(profile, f, False)}
+
+    blocked = []
+    for key, value in perms.items():
+        if key not in PERMISSION_FIELDS or not _as_bool(value) or key in kept:
+            continue
+        mapped = rbac.LEGACY_VIEW_MAP.get(key) or rbac.LEGACY_EDIT_MAP.get(key)
+        if not mapped:
+            # can_import / can_export 要配合业务写权限才生效，
+            # can_view_payback 只是前端路由开关，都不单独构成权限
+            continue
+        if all(
+            rbac.scope_rank(ceiling.get(k, 'none')) >= rbac.scope_rank('all')
+            for k in mapped
+        ):
+            continue
+        blocked.append(key)
+
+    if blocked:
+        labels = '、'.join(PERMISSION_LABELS.get(k, k) for k in blocked)
+        raise PermissionDenied(f'不能授予自己没有的权限：{labels}')
+    return perms
 
 
 @extend_schema_view(
@@ -299,7 +348,13 @@ class UserViewSet(viewsets.ViewSet):
             if role_ids is not None:
                 _apply_roles(profile, role_ids, request.user)
             elif perms is not None:
-                _apply_permissions(profile, _filter_grantable(request.user, perms))
+                # 显式清零，不依赖模型默认值：请求里没传的位必须是关闭的，
+                # 否则建号人只要绕开 role_ids，就能造出一个全权限账号
+                for field in PERMISSION_FIELDS:
+                    setattr(profile, field, False)
+                _apply_permissions(
+                    profile, _filter_grantable(request.user, perms, profile),
+                )
             else:
                 _apply_roles(profile, _default_role_ids(), request.user)
             profile.save()
@@ -399,7 +454,8 @@ class UserViewSet(viewsets.ViewSet):
             _apply_roles(profile, role_ids, request.user)
         elif 'permissions' in request.data:
             _apply_permissions(
-                profile, _filter_grantable(request.user, request.data['permissions']),
+                profile,
+                _filter_grantable(request.user, request.data['permissions'], profile),
             )
 
         user.save()

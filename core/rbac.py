@@ -129,6 +129,44 @@ def max_scope(a, b):
     return SCOPE_ORDER[max(ia, ib)]
 
 
+def scope_rank(scope):
+    """范围的大小序号，未知值按「无」处理
+
+    权限矩阵里的值来自请求或历史数据，可能是拼错的范围名。直接
+    ``SCOPE_ORDER.index`` 会抛 ValueError，把校验变成 500。
+    """
+    return SCOPE_ORDER.index(scope) if scope in SCOPE_ORDER else 0
+
+
+def exceeds_permissions(matrix, ceiling):
+    """列出超出上限的权限键
+
+    返回 ``[(键, 请求范围, 上限范围), ...]``。用于「只能授予自己拥有的
+    权限」——非超管新建角色、分配角色、勾选权限位时都要过这一关，
+    否则有用户管理权的人可以造一个全权限角色分给自己，一步提权。
+    """
+    ceiling = ceiling or {}
+    result = []
+    for key, scope in (matrix or {}).items():
+        if scope == 'none':
+            continue
+        allowed = ceiling.get(key, 'none')
+        if scope_rank(scope) > scope_rank(allowed):
+            result.append((key, scope, allowed))
+    return result
+
+
+def is_subset(matrix, ceiling):
+    """判断一份权限矩阵是否被另一份完全覆盖"""
+    return not exceeds_permissions(matrix, ceiling)
+
+
+def describe_permission_key(key):
+    """把 ``car_contracts.delete`` 转成「汽车合同·删除」，用于报错文案"""
+    module, _, action = key.rpartition('.')
+    return f'{MODULE_LABELS.get(module, module)}·{ACTION_LABELS.get(action, action)}'
+
+
 def merge_permissions(*matrices):
     """合并多份权限矩阵，同一键取最大范围"""
     merged = {}
@@ -262,9 +300,13 @@ def legacy_permissions(user):
     return result
 
 
-def matrix_metadata():
-    """前端矩阵编辑器所需的元数据"""
-    return {
+def matrix_metadata(user=None):
+    """前端矩阵编辑器所需的元数据
+
+    带 ``user`` 时额外下发 ``ceiling``：该用户能授予的范围上限。前端据此
+    把超出的选项灰掉，避免用户勾完一整张表、点保存才被拒。
+    """
+    data = {
         'modules': [
             {
                 'code': code,
@@ -280,6 +322,10 @@ def matrix_metadata():
             for code in SCOPE_ORDER
         ],
     }
+    if user is not None:
+        data['is_superuser'] = bool(user.is_superuser)
+        data['ceiling'] = full_matrix() if user.is_superuser else permission_matrix(user)
+    return data
 
 
 # ============================================================

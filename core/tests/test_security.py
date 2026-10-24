@@ -12,7 +12,7 @@ from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from core.models import CarProject, CarContract, UserProfile
+from core.models import CarProject, CarContract, Role, UserProfile
 
 TEST_MEDIA_ROOT = tempfile.mkdtemp(prefix='csmp-test-media-')
 
@@ -24,6 +24,11 @@ def tearDownModule():
 class TokenLifecycleTests(APITestCase):
     def setUp(self):
         self.user = User.objects.create_user('token_user', password='Passw0rd!x')
+        # 权限位默认关闭，这里显式给只读角色，让用例只测令牌生命周期
+        profile, _ = UserProfile.objects.get_or_create(user=self.user)
+        profile.roles.add(Role.objects.get(code='viewer'))
+        profile.rbac_enabled = True
+        profile.save()
         self.token = Token.objects.create(user=self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token.key}')
 

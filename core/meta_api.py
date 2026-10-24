@@ -92,15 +92,16 @@ class OperationLogTableMetaView(APIView):
 
 
 class PermissionMatrixMetaView(APIView):
-    """权限矩阵元数据 —— 模块、动作、范围定义
+    """权限矩阵元数据 —— 模块、动作、范围定义 + 当前用户的授予上限
 
-    前端角色编辑器据此渲染「模块 × 动作」表格，新增模块只改 rbac.MODULES。
+    前端角色编辑器据此渲染「模块 × 动作」表格，新增模块只改 rbac.MODULES；
+    ceiling 用来把超出自己权限的选项灰掉，避免勾完保存才被拒。
     """
     permission_classes = [IsAuthenticated]
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        return Response(rbac.matrix_metadata())
+        return Response(rbac.matrix_metadata(request.user))
 
 
 class HealthView(APIView):

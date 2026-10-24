@@ -79,7 +79,7 @@
         :closable="false"
         show-icon
         style="margin-bottom: 12px"
-        title="无 = 禁止；本人 = 只看自己负责的项目；本部门 = 同部门负责人；全部 = 不过滤。没有项目归属的模块只支持「无 / 全部」。"
+        title="无 = 禁止；本人 = 只看自己负责的项目；本部门 = 同部门负责人；全部 = 不过滤。没有项目归属的模块只支持「无 / 全部」。你只能授出自己不超出的范围，超出的选项不会出现。"
       />
 
       <el-table
@@ -106,7 +106,7 @@
               style="width: 100%"
             >
               <el-option
-                v-for="scope in scopesFor(row)"
+                v-for="scope in scopesFor(row, action.code)"
                 :key="scope.code"
                 :label="scope.label"
                 :value="scope.code"
@@ -145,15 +145,39 @@ const metaLoading = ref(false)
 const submitLoading = ref(false)
 const roles = ref([])
 
-const meta = reactive({ modules: [], actions: [], scopes: [] })
+const meta = reactive({ modules: [], actions: [], scopes: [], ceiling: {}, isSuperuser: true })
 const matrixRows = computed(() =>
   meta.modules.map((m) => ({ ...m }))
 )
 
-// 只展示该模块真正支持的范围：往来单位、日志等没有项目归属，只有 无/全部
-const scopesFor = (row) => {
-  const allowed = row.scopes || meta.scopes.map((s) => s.code)
-  return meta.scopes.filter((s) => allowed.includes(s.code))
+// 范围的大小序号，与后端 SCOPE_ORDER 一致
+const scopeRank = (code) => {
+  const index = meta.scopes.findIndex((s) => s.code === code)
+  return index < 0 ? 0 : index
+}
+
+// 自己在该「模块·动作」上最多能授到哪一档
+const maxScopeFor = (moduleCode, actionCode) => {
+  if (meta.isSuperuser) return 'all'
+  return meta.ceiling[`${moduleCode}.${actionCode}`] || 'none'
+}
+
+// 只展示该模块真正支持、且不超出自己权限的范围
+// 既有角色里高于自己的那一档要保留可见，否则编辑时下拉显示空白
+const scopesFor = (row, actionCode) => {
+  const supported = row.scopes || meta.scopes.map((s) => s.code)
+  const maxRank = scopeRank(maxScopeFor(row.code, actionCode))
+  const list = meta.scopes.filter(
+    (s) => supported.includes(s.code) && scopeRank(s.code) <= maxRank,
+  )
+  const current = form.permissions[`${row.code}.${actionCode}`]
+  if (current && current !== 'none' && !list.some((s) => s.code === current)) {
+    const item = meta.scopes.find((s) => s.code === current)
+    if (item) {
+      list.push({ ...item, label: `${item.label}（超出你的权限）` })
+    }
+  }
+  return list
 }
 
 const dialogVisible = ref(false)
@@ -174,6 +198,8 @@ const loadMeta = async () => {
     meta.modules = res.modules || []
     meta.actions = res.actions || []
     meta.scopes = res.scopes || []
+    meta.ceiling = res.ceiling || {}
+    meta.isSuperuser = !!res.is_superuser
   } finally {
     metaLoading.value = false
   }

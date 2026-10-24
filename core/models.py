@@ -845,8 +845,12 @@ class Role(models.Model):
 class UserProfile(models.Model):
     """用户扩展信息 — 角色与旧版权限位
 
-    ``roles`` 是新的权限来源；26 个 ``can_*`` 布尔位仅为兼容保留，
-    用户没有分配任何角色时才会回退使用。
+    ``roles`` 是新的权限来源；``can_*`` 布尔位仅为兼容保留，用户没有
+    分配任何角色时才会回退使用。
+
+    默认值全部为 False（最小权限）：新建账号在分配角色之前什么都看不到。
+    历史上这些位默认 True，导致「新建用户先拥有全部权限、再靠管理员收回」，
+    与按需授权的方向相反。存量数据不受影响，仍保留库里的原值。
     """
 
     user = models.OneToOneField(
@@ -871,29 +875,29 @@ class UserProfile(models.Model):
     )
 
     # 页面权限（布尔值，True=可访问）
-    can_view_dashboard = models.BooleanField('查看首页看板', default=True)
-    can_view_car_contracts = models.BooleanField('查看汽车合同', default=True)
-    can_edit_car_contracts = models.BooleanField('编辑汽车合同', default=True)
-    can_view_bike_contracts = models.BooleanField('查看单车合同', default=True)
-    can_edit_bike_contracts = models.BooleanField('编辑单车合同', default=True)
-    can_view_car_settlements = models.BooleanField('查看汽车结算', default=True)
-    can_edit_car_settlements = models.BooleanField('编辑汽车结算', default=True)
-    can_view_bike_settlements = models.BooleanField('查看单车结算', default=True)
-    can_edit_bike_settlements = models.BooleanField('编辑单车结算', default=True)
-    can_view_documents = models.BooleanField('查看项目文件', default=True)
-    can_edit_documents = models.BooleanField('编辑项目文件', default=True)
-    can_view_misc = models.BooleanField('查看杂项备查', default=True)
-    can_edit_misc = models.BooleanField('编辑杂项备查', default=True)
-    can_view_business_partners = models.BooleanField('查看往来单位', default=True)
-    can_edit_business_partners = models.BooleanField('编辑往来单位', default=True)
-    can_view_investments = models.BooleanField('查看项目投入', default=True)
-    can_edit_investments = models.BooleanField('编辑项目投入', default=True)
-    can_view_car_projects = models.BooleanField('查看汽车项目', default=True)
-    can_edit_car_projects = models.BooleanField('编辑汽车项目', default=True)
-    can_view_bike_projects = models.BooleanField('查看单车项目', default=True)
-    can_edit_bike_projects = models.BooleanField('编辑单车项目', default=True)
-    can_import = models.BooleanField('批量导入', default=True)
-    can_export = models.BooleanField('导出Excel', default=True)
+    can_view_dashboard = models.BooleanField('查看首页看板', default=False)
+    can_view_car_contracts = models.BooleanField('查看汽车合同', default=False)
+    can_edit_car_contracts = models.BooleanField('编辑汽车合同', default=False)
+    can_view_bike_contracts = models.BooleanField('查看单车合同', default=False)
+    can_edit_bike_contracts = models.BooleanField('编辑单车合同', default=False)
+    can_view_car_settlements = models.BooleanField('查看汽车结算', default=False)
+    can_edit_car_settlements = models.BooleanField('编辑汽车结算', default=False)
+    can_view_bike_settlements = models.BooleanField('查看单车结算', default=False)
+    can_edit_bike_settlements = models.BooleanField('编辑单车结算', default=False)
+    can_view_documents = models.BooleanField('查看项目文件', default=False)
+    can_edit_documents = models.BooleanField('编辑项目文件', default=False)
+    can_view_misc = models.BooleanField('查看杂项备查', default=False)
+    can_edit_misc = models.BooleanField('编辑杂项备查', default=False)
+    can_view_business_partners = models.BooleanField('查看往来单位', default=False)
+    can_edit_business_partners = models.BooleanField('编辑往来单位', default=False)
+    can_view_investments = models.BooleanField('查看项目投入', default=False)
+    can_edit_investments = models.BooleanField('编辑项目投入', default=False)
+    can_view_car_projects = models.BooleanField('查看汽车项目', default=False)
+    can_edit_car_projects = models.BooleanField('编辑汽车项目', default=False)
+    can_view_bike_projects = models.BooleanField('查看单车项目', default=False)
+    can_edit_bike_projects = models.BooleanField('编辑单车项目', default=False)
+    can_import = models.BooleanField('批量导入', default=False)
+    can_export = models.BooleanField('导出Excel', default=False)
     can_manage_users = models.BooleanField('用户管理', default=False)
     can_view_payback = models.BooleanField('回本预测', default=False)
     can_view_logs = models.BooleanField('查看操作日志', default=False)
