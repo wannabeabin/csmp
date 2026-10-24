@@ -163,3 +163,60 @@ class UploadTests(APITestCase):
 
         self.client.delete(f'/api/car-contracts/{contracts[1].id}/')
         self.assertFalse(os.path.exists(abs_path))
+
+    def test_replacing_shared_attachment_keeps_file_for_batch_mates(self):
+        """批量新增的合同换附件，不能删掉伙伴仍在引用的共享文件"""
+        CarProject.objects.create(project_id='P303', project_name='替换小区')
+        upload = SimpleUploadedFile('replace.pdf', b'old', content_type='application/pdf')
+        r = self.client.post(
+            '/api/car-contracts/batch-create/',
+            {
+                'contract_code': 'HT-REPLACE',
+                'project_ids': json.dumps(['P300', 'P303']),
+                'file': upload,
+            },
+            format='multipart',
+        )
+        self.assertEqual(r.status_code, 201)
+        first, second = CarContract.objects.filter(contract_code='HT-REPLACE')
+        shared_path = first.file_path
+
+        new_upload = SimpleUploadedFile('replace2.pdf', b'new', content_type='application/pdf')
+        r2 = self.client.post(
+            f'/api/car-contracts/{first.id}/upload-file/',
+            {'file': new_upload}, format='multipart',
+        )
+        self.assertEqual(r2.status_code, 200, r2.data)
+
+        second.refresh_from_db()
+        # 第二条合同仍指向共享路径，磁盘文件必须还在
+        self.assertEqual(second.file_path, shared_path)
+        self.assertTrue(os.path.exists(os.path.join(TEST_MEDIA_ROOT, shared_path)))
+        first.refresh_from_db()
+        self.assertNotEqual(first.file_path, shared_path)
+
+    def test_removing_shared_attachment_keeps_file_for_batch_mates(self):
+        """批量新增的合同移除附件，只清自己的字段，不动共享文件"""
+        CarProject.objects.create(project_id='P304', project_name='移除小区')
+        upload = SimpleUploadedFile('remove.pdf', b'keep', content_type='application/pdf')
+        r = self.client.post(
+            '/api/car-contracts/batch-create/',
+            {
+                'contract_code': 'HT-REMOVE',
+                'project_ids': json.dumps(['P300', 'P304']),
+                'file': upload,
+            },
+            format='multipart',
+        )
+        self.assertEqual(r.status_code, 201)
+        first, second = CarContract.objects.filter(contract_code='HT-REMOVE')
+        shared_path = first.file_path
+
+        r2 = self.client.post(f'/api/car-contracts/{second.id}/remove-file/')
+        self.assertEqual(r2.status_code, 200, r2.data)
+
+        second.refresh_from_db()
+        self.assertFalse(second.file_path)
+        first.refresh_from_db()
+        self.assertEqual(first.file_path, shared_path)
+        self.assertTrue(os.path.exists(os.path.join(TEST_MEDIA_ROOT, shared_path)))

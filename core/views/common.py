@@ -360,6 +360,19 @@ class FileUploadDownloadMixin:
         if self.DELETE_FILE_ON_DESTROY:
             self._delete_stored_file(instance)
 
+    def _file_referenced_by_others(self, obj, path):
+        """同一张表里是否还有其他记录引用该路径
+
+        合同批量新增会让多条记录共用同一份文件（file_path 相同）。
+        替换或移除其中一条的附件时不能顺手删掉磁盘文件，否则其余
+        记录的附件会静默丢失、下载 404——删除记录的路径已有引用
+        检查（合同在 perform_destroy 里），这里补齐另外两条写路径。
+        """
+        if not path:
+            return False
+        model = type(obj)
+        return model.objects.filter(file_path=path).exclude(pk=obj.pk).exists()
+
     def _delete_stored_file(self, obj):
         """删除记录时同步清理磁盘文件，避免 media 目录堆积孤儿文件"""
         path = getattr(obj, 'file_path', None)
@@ -417,10 +430,13 @@ class FileUploadDownloadMixin:
 
         # 记下旧文件，等记录保存成功后再删。顺序反了的话，save 一旦失败
         # （比如文件名超长被数据库拒绝），旧附件已经没了，记录却还指着它。
+        # 批量新增的合同共用一份文件：旧路径还有别的记录引用时不能删。
+        old_path = obj.file_path
+        shared = self._file_referenced_by_others(obj, old_path)
         old_abs = None
-        if obj.file_path:
+        if old_path and not shared:
             try:
-                candidate = self._resolve_media_path(obj.file_path)
+                candidate = self._resolve_media_path(old_path)
             except Http404:
                 candidate = None
             if candidate and candidate != os.path.realpath(abs_path):
@@ -492,7 +508,7 @@ class FileUploadDownloadMixin:
             content_type='application/octet-stream',
         )
         response['Content-Disposition'] = content_disposition
-        response['Content-Length'] = str(obj.file_size or os.path.getsize(abs_path))
+        response['Content-Length'] = str(os.path.getsize(abs_path))
         return response
 
     @action(detail=True, methods=['post'], url_path='remove-file')
@@ -501,8 +517,8 @@ class FileUploadDownloadMixin:
         obj = self.get_object()
         old_name = obj.file_name
 
-        # 删除磁盘文件
-        if obj.file_path:
+        # 删除磁盘文件；被其他记录（批量新增的合同）共享时只清字段
+        if obj.file_path and not self._file_referenced_by_others(obj, obj.file_path):
             try:
                 abs_path = self._resolve_media_path(obj.file_path)
             except Http404:
