@@ -5,7 +5,7 @@
 
 种子数据分两块：
 - 内置角色 admin / finance / operator / viewer，权限矩阵取 core.rbac.BUILTIN_ROLES
-- 类型字典 4 组：结算 4 项、投入 2 项、项目文件性质 8 项、备查类型 5 项
+- 类型字典 4 组：结算 4 项、投入 2 项、项目文件性质 9 项、备查类型 6 项
 """
 
 
@@ -27,7 +27,8 @@ DEFAULT_TYPES = [
     # 投入类型
     ('施工费', 'investment', 10),
     ('资源费', 'investment', 20),
-    # 项目文件性质
+    # 项目文件性质（结算表单最常用，排在最前，新增时默认选中）
+    ('结算表单', 'project_file', 5),
     ('产权证明', 'project_file', 10),
     ('租赁合同', 'project_file', 20),
     ('施工验收', 'project_file', 30),
@@ -36,7 +37,8 @@ DEFAULT_TYPES = [
     ('现场照片', 'project_file', 60),
     ('往来函件', 'project_file', 70),
     ('其他', 'project_file', 90),
-    # 杂项备查类型
+    # 杂项备查类型（框架合同最常用，排在最前，新增时默认选中）
+    ('框架合同', 'misc', 5),
     ('证照资质', 'misc', 10),
     ('合同协议', 'misc', 20),
     ('保险单据', 'misc', 30),

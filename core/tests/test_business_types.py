@@ -280,4 +280,4 @@ class FeeTypePermissionTests(FeeTypeBaseTests):
         user = self._user('ft_list', {'settings.view': 'all'})
         response = self._as(user).get('/api/business-types/')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['count'], 19)  # 结算 4 + 投入 2 + 文件性质 8 + 备查 5
+        self.assertEqual(response.data['count'], 21)  # 结算 4 + 投入 2 + 文件性质 9 + 备查 6

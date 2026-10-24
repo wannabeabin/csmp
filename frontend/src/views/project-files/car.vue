@@ -307,6 +307,8 @@ const canEdit = computed(() =>
 const isCar = computed(() => props.fileType === 'car')
 
 // ---------------- 下拉选项 ----------------
+// 新增时默认选中的文件性质；改名或停用后自动退回第一项
+const DEFAULT_FILE_TYPE = '结算表单'
 const fileTypeOptions = ref([])
 const projectOptions = ref([])
 const projectLoading = ref(false)
@@ -315,9 +317,9 @@ const loadFileTypes = async () => {
   try {
     const res = await getBusinessTypeOptions('project_file')
     fileTypeOptions.value = res?.items || []
-    // 新增时默认选中第一个性质，避免漏填
     if (dialogMode.value === 'add' && !formData.file_type && fileTypeOptions.value.length) {
-      formData.file_type = fileTypeOptions.value[0].id
+      const preferred = fileTypeOptions.value.find((t) => t.name === DEFAULT_FILE_TYPE)
+      formData.file_type = (preferred || fileTypeOptions.value[0]).id
     }
   } catch (e) {
     // 下拉加载失败不影响列表

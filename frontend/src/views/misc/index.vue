@@ -248,13 +248,16 @@ const userStore = useUserStore()
 const canEdit = computed(() => userStore.hasPerm('can_edit_misc'))
 
 // ---------------- 类型下拉 ----------------
+// 新增时默认选中的备查类型；改名或停用后自动退回第一项
+const DEFAULT_RECORD_TYPE = '框架合同'
 const typeOptions = ref([])
 const loadTypes = async () => {
   try {
     const res = await getBusinessTypeOptions('misc')
     typeOptions.value = res?.items || []
     if (dialogMode.value === 'add' && !formData.record_type && typeOptions.value.length) {
-      formData.record_type = typeOptions.value[0].id
+      const preferred = typeOptions.value.find((t) => t.name === DEFAULT_RECORD_TYPE)
+      formData.record_type = (preferred || typeOptions.value[0]).id
     }
   } catch (e) {
     // 下拉加载失败不影响列表
