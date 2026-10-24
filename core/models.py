@@ -776,6 +776,7 @@ class MiscRecord(FileAttachment):
 
     party_a = models.CharField('甲方', max_length=100, blank=True, null=True)
     party_b = models.CharField('乙方', max_length=100, blank=True, null=True)
+    party_c = models.CharField('丙方', max_length=100, blank=True, null=True)
 
     sign_date = models.DateField('签署日期', blank=True, null=True)
     valid_until = models.DateField(

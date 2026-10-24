@@ -451,6 +451,7 @@ class MiscRecordAdmin(admin.ModelAdmin):
         ('签署信息', {
             'fields': [
                 ('party_a', 'party_b'),
+                'party_c',
                 ('sign_date', 'valid_until'),
             ],
         }),

@@ -278,7 +278,7 @@ class MiscRecordTests(FileBaseTests):
         response = self.client.post(
             '/api/misc-records/',
             self._misc_payload(
-                party_a='我方公司', party_b='保险公司',
+                party_a='我方公司', party_b='保险公司', party_c='经纪公司',
                 sign_date='2025-01-01', valid_until='2026-01-01',
             ),
             format='json',
@@ -286,6 +286,7 @@ class MiscRecordTests(FileBaseTests):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data['record_type_name'], '框架合同')
         self.assertEqual(response.data['party_b'], '保险公司')
+        self.assertEqual(response.data['party_c'], '经纪公司')
 
         row = MiscRecord.objects.get()
         self.assertEqual(row.title, '营业执照')

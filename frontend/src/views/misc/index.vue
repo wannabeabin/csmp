@@ -131,14 +131,19 @@
 
         <el-divider content-position="left">签署双方</el-divider>
         <el-row :gutter="16">
-          <el-col :span="12">
+          <el-col :span="8">
             <el-form-item label="甲方">
               <el-input v-model="formData.party_a" maxlength="100" placeholder="我方签约主体" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :span="8">
             <el-form-item label="乙方">
               <el-input v-model="formData.party_b" maxlength="100" placeholder="对方单位" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="8">
+            <el-form-item label="丙方">
+              <el-input v-model="formData.party_c" maxlength="100" placeholder="选填" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -307,7 +312,7 @@ const handleSizeChange = (size) => {
 }
 
 const partiesText = (row) => {
-  const parts = [row.party_a, row.party_b].filter(Boolean)
+  const parts = [row.party_a, row.party_b, row.party_c].filter(Boolean)
   return parts.length ? parts.join(' / ') : '-'
 }
 
@@ -341,6 +346,7 @@ const defaultFormData = () => ({
   record_no: '',
   party_a: '',
   party_b: '',
+  party_c: '',
   sign_date: '',
   valid_until: '',
   remark: '',
