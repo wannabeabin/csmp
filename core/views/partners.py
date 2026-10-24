@@ -53,10 +53,9 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
     def destroy(self, request, *args, **kwargs):
         """往来单位是主数据，只允许停用，不提供删除
 
-        8 张业务表通过 SET_NULL 引用本表：删掉一条单位记录，
-        历史结算与投入的收款方/支付方会被静默清空，已付款单据
-        再也查不到付给了谁。这里直接拒绝删除，停用即可达到
-        「新单不可选」的目的。
+        本表不再被业务表引用，删掉不会破坏历史单据；但一条单位记录
+        带着统一社会信用代码、地址、联系人等长期维护的信息，误删后
+        要重新收集，而停用已经能达到「下拉里不再出现」的目的。
         """
         return Response(
             {'error': '往来单位不允许删除；如不再合作，请编辑并停用'},
@@ -78,9 +77,10 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
     def active(self, request):
         """获取启用的往来单位列表（下拉用）
 
-        结算表单选中收款方后要带出开户行与账号，所以有 partners.view
-        的用户返回完整信息；没有该权限的用户只给 id 与名称，
-        避免「能录结算」顺带获得全部公司的银行账号。
+        结算/投入表单靠它一次性带出名称、开户行与账号，选完即写入单据的
+        纯文本列，之后不再回查本表。因此有 partners.view 的用户返回完整
+        信息；没有该权限的用户只给 id 与名称，避免「能录结算」顺带获得
+        全部公司的银行账号。
         """
         from ..rbac import has_action
 

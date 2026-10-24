@@ -75,14 +75,14 @@
             <span style="font-weight: 600">¥{{ Number(row.amount || 0).toLocaleString() }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="payee_partner_name" label="收款方" min-width="180" show-overflow-tooltip>
+        <el-table-column prop="payee_name" label="收款方" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
-            {{ row.payee_partner_name || '-' }}
+            {{ row.payee_name || '-' }}
           </template>
         </el-table-column>
-        <el-table-column prop="payer_partner_name" label="支付方" min-width="180" show-overflow-tooltip>
+        <el-table-column prop="payer_name" label="付款方" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
-            {{ row.payer_partner_name || '-' }}
+            {{ row.payer_name || '-' }}
           </template>
         </el-table-column>
         <el-table-column prop="paid_date" label="付款日期" width="110" align="center">
@@ -203,14 +203,15 @@
           </el-col>
         </el-row>
 
-        <el-divider content-position="left">收付款方信息</el-divider>
-        <el-form-item label="收款方">
+        <el-divider content-position="left">收款方</el-divider>
+        <el-form-item label="快速带入">
           <el-select
-            v-model="formData.payee_partner"
+            v-model="payeePicker"
             filterable
             clearable
-            placeholder="选择收款单位（可留空）"
+            placeholder="从往来单位选择，自动填充下方三项（也可直接手填）"
             style="width: 100%"
+            @change="(id) => fillFromPartner('payee', id)"
           >
             <el-option
               v-for="p in partnerOptions"
@@ -219,45 +220,67 @@
               :value="p.id"
             />
           </el-select>
-          <div v-if="selectedPayeePartner" class="form-hint">
-            开户行：{{ selectedPayeePartner.bank_name || '-' }}　账号：{{ selectedPayeePartner.bank_account || '-' }}
-          </div>
         </el-form-item>
-        <el-form-item label="支付方">
-          <el-select
-            v-model="formData.payer_partner"
-            filterable
-            clearable
-            placeholder="选择付款单位（可留空）"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="p in partnerOptions"
-              :key="p.id"
-              :label="partnerOptionLabel(p)"
-              :value="p.id"
-            />
-          </el-select>
-          <div v-if="selectedPayerPartner" class="form-hint">
-            开户行：{{ selectedPayerPartner.bank_name || '-' }}　账号：{{ selectedPayerPartner.bank_account || '-' }}
-          </div>
+        <el-form-item label="收款方名称">
+          <el-input v-model="formData.payee_name" maxlength="200" placeholder="选填" />
         </el-form-item>
         <el-row :gutter="16">
-          <el-col :span="8">
+          <el-col :span="12">
+            <el-form-item label="开户行">
+              <el-input v-model="formData.payee_bank_name" maxlength="200" placeholder="选填" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="账号">
+              <el-input v-model="formData.payee_bank_account" maxlength="50" placeholder="选填" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+
+        <el-divider content-position="left">付款方</el-divider>
+        <el-form-item label="快速带入">
+          <el-select
+            v-model="payerPicker"
+            filterable
+            clearable
+            placeholder="从往来单位选择，自动填充下方三项（也可直接手填）"
+            style="width: 100%"
+            @change="(id) => fillFromPartner('payer', id)"
+          >
+            <el-option
+              v-for="p in partnerOptions"
+              :key="p.id"
+              :label="partnerOptionLabel(p)"
+              :value="p.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="付款方名称">
+          <el-input v-model="formData.payer_name" maxlength="200" placeholder="选填" />
+        </el-form-item>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="开户行">
+              <el-input v-model="formData.payer_bank_name" maxlength="200" placeholder="选填" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="账号">
+              <el-input v-model="formData.payer_bank_account" maxlength="50" placeholder="选填" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="12">
             <el-form-item label="付款方式">
               <el-select v-model="formData.payment_method" clearable placeholder="选择" style="width: 100%">
                 <el-option v-for="m in paymentMethodOptions" :key="m" :label="m" :value="m" />
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="8">
-            <el-form-item label="付款流水号">
+          <el-col :span="12">
+            <el-form-item label="流水号">
               <el-input v-model="formData.payment_reference" placeholder="银行回单号" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="8">
-            <el-form-item label="付款账号尾四位">
-              <el-input v-model="formData.payer_account_tail" placeholder="如 1234" maxlength="20" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -448,11 +471,15 @@ const defaultFormData = () => ({
   investment_type: null,
   amount: 0,
   paid_date: '',
-  payee_partner: null,
-  payer_partner: null,
+  // 收付双方各 3 列纯文本，落库后不再随往来单位变化
+  payee_name: '',
+  payee_bank_name: '',
+  payee_bank_account: '',
+  payer_name: '',
+  payer_bank_name: '',
+  payer_bank_account: '',
   payment_method: '',
   payment_reference: '',
-  payer_account_tail: '',
   contract_id: null,
   remark: '',
 })
@@ -465,18 +492,26 @@ const formRules = {
   amount: [{ required: true, message: '请输入金额', trigger: 'blur' }],
 }
 
-const selectedPayeePartner = computed(() => {
-  if (!formData.payee_partner) return null
-  return partnerOptions.value.find((p) => p.id === formData.payee_partner) || null
-})
+// 下拉只是录入辅助：选一次把名称/开户行/账号填进表单，之后三项与下拉无关
+const payeePicker = ref(null)
+const payerPicker = ref(null)
 
-const selectedPayerPartner = computed(() => {
-  if (!formData.payer_partner) return null
-  return partnerOptions.value.find((p) => p.id === formData.payer_partner) || null
-})
+const fillFromPartner = (side, id) => {
+  const p = partnerOptions.value.find((item) => item.id === id)
+  if (!p) return
+  formData[`${side}_name`] = p.name || ''
+  formData[`${side}_bank_name`] = p.bank_name || ''
+  formData[`${side}_bank_account`] = p.bank_account || ''
+}
+
+const resetPickers = () => {
+  payeePicker.value = null
+  payerPicker.value = null
+}
 
 const handleAdd = () => {
   Object.assign(formData, defaultFormData())
+  resetPickers()
   dialogMode.value = 'add'
   dialogVisible.value = true
   loadInvestmentTypes()
@@ -484,6 +519,7 @@ const handleAdd = () => {
 
 const handleEdit = (row) => {
   Object.assign(formData, defaultFormData(), row)
+  resetPickers()
   dialogMode.value = 'edit'
   dialogVisible.value = true
   loadInvestmentTypes().then(() => {
@@ -511,8 +547,7 @@ const handleSubmit = async () => {
   try {
     const submitData = { ...formData }
     // 去掉只读展示字段
-    delete submitData.payee_partner_name
-    delete submitData.payer_partner_name
+    delete submitData.created_by_name
 
     if (dialogMode.value === 'add') {
       await createInvestment(props.investmentType, submitData)

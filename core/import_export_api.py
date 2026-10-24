@@ -92,6 +92,13 @@ SETTLEMENT_FIELDS = [
     ('period_end', '结算结束日期', True),
     ('fee_type', '费用类型', True),
     ('amount', '金额', True),
+    # 收付双方是 6 个纯文本列，导入时原样落库，不与往来单位表关联
+    ('payee_name', '收款方名称', False),
+    ('payee_bank_name', '收款开户行', False),
+    ('payee_bank_account', '收款账号', False),
+    ('payer_name', '付款方名称', False),
+    ('payer_bank_name', '付款开户行', False),
+    ('payer_bank_account', '付款账号', False),
     ('is_paid', '是否已付(是/否)', False),
     ('paid_date', '付款日期', False),
     ('remark', '备注', False),
@@ -273,6 +280,15 @@ def _parse_value(value, field_name):
             return value
         return str(value).strip() in ('是', 'Y', 'y', '1', 'true', 'True', 'TRUE')
 
+    # 银行账号：Excel 把纯数字账号存成 float，直接 str() 会多出「.0」，
+    # 用户看到自己的账号被改写会怀疑数据出错，这里去掉多余小数尾巴
+    if field_name in ('payee_bank_account', 'payer_bank_account'):
+        if is_empty:
+            return None
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value).strip()
+
     # 默认当字符串
     if is_empty:
         return None
@@ -385,6 +401,8 @@ class TemplateDownloadView(APIView):
                 '10001', '',
                 '2026-07-01', '2026-07-31',
                 '电费', 1200.50,
+                'XX物业', '中国银行昆明分行', '6222020000001234',
+                '我方运营公司', '工商银行昆明分行', '6222080000008888',
                 '否', '',
                 '备注',
             ]
@@ -395,9 +413,13 @@ class TemplateDownloadView(APIView):
             '系统', width=420, height=180,
         )
 
-        # 调整列宽
+        # 调整列宽；账号列额外设为文本格式，否则 Excel 会把 16 位以上
+        # 账号改写成科学计数法，粘回来就是一串 6.22202E+15
         for i in range(1, len(fields) + 1):
-            ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = 18
+            letter = ws.cell(row=1, column=i).column_letter
+            ws.column_dimensions[letter].width = 18
+            if fields[i - 1][0].endswith('bank_account'):
+                ws.column_dimensions[letter].number_format = '@'
 
         # 第1行加粗
         from openpyxl.styles import Font, PatternFill

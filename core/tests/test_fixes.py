@@ -156,7 +156,7 @@ class PartnerDropdownTests(FixBaseTests):
 
 
 class PartnerMasterDataTests(FixBaseTests):
-    """往来单位：不可删除、公司名+账号唯一、停用不可被新单引用"""
+    """往来单位：不可删除、公司名+账号唯一、停用后不再出现在下拉里"""
 
     def setUp(self):
         self.admin = User.objects.create_superuser(
@@ -169,14 +169,13 @@ class PartnerMasterDataTests(FixBaseTests):
             '/api/business-partners/', payload, format='json',
         )
 
-    def _settlement_payload(self, partner_id, **extra):
+    def _settlement_payload(self, **extra):
         payload = {
             'project_id': 'BPX',
             'period_start': '2026-01-01',
             'period_end': '2026-01-31',
             'fee_type': _fee().id,
             'amount': 100,
-            'payee_partner': partner_id,
         }
         payload.update(extra)
         return payload
@@ -212,47 +211,27 @@ class PartnerMasterDataTests(FixBaseTests):
         response = self._post_partner(name='无账号公司')
         self.assertEqual(response.status_code, 400)
 
-    def test_inactive_partner_rejected_in_new_settlement(self):
-        partner = BusinessPartner.objects.create(name='已停用公司', is_active=False)
-        response = self._as(self.admin).post(
-            '/api/car-settlements/', self._settlement_payload(partner.id),
-            format='json',
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn('已停用', str(response.data))
+    def test_inactive_partner_hidden_from_dropdown(self):
+        """停用只影响下拉候选，历史单据里的名字本来就已经是文本了"""
+        BusinessPartner.objects.create(name='已停用公司', is_active=False)
+        response = self._as(self.admin).get('/api/business-partners/active/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [])
 
-    def test_inactive_partner_kept_on_existing_settlement(self):
-        """历史单据仍要能编辑：原单位后来停用，保存不能被拦"""
-        partner = BusinessPartner.objects.create(name='先启用后停用')
-        created = self._as(self.admin).post(
-            '/api/car-settlements/', self._settlement_payload(partner.id),
-            format='json',
-        )
-        self.assertEqual(created.status_code, 201, created.data)
-
-        partner.is_active = False
-        partner.save(update_fields=['is_active'])
-
-        response = self._as(self.admin).put(
-            f"/api/car-settlements/{created.data['id']}/",
-            self._settlement_payload(partner.id, remark='停用后备注'),
-            format='json',
-        )
-        self.assertEqual(response.status_code, 200, response.data)
-
-    def test_inactive_partner_rejected_in_new_investment(self):
-        partner = BusinessPartner.objects.create(name='停用施工方', is_active=False)
+    def test_stopped_partner_name_can_still_be_typed(self):
+        """单据里存的是纯文本，手填一个已停用单位也不该被拦"""
+        BusinessPartner.objects.create(name='停用施工方', is_active=False)
         response = self._as(self.admin).post(
             '/api/car-investments/', {
                 'project_id': 'BPX',
                 'investment_type': _fee('施工费', 'investment').id,
                 'amount': 1000,
-                'payee_partner': partner.id,
+                'payee_name': '停用施工方',
             },
             format='json',
         )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn('已停用', str(response.data))
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['payee_name'], '停用施工方')
 
     def test_export_excludes_removed_columns(self):
         BusinessPartner.objects.create(name='导出公司', bank_account='6222009')

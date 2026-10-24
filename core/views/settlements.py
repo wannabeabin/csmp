@@ -66,13 +66,14 @@ class BaseSettlementViewSet(AmountSummaryMixin, OperationLogMixin, ScopedQueryse
         ('period_end', '结算结束日期'),
         ('fee_type_name', '费用类型'),
         ('amount', '金额'),
-        ('payee_partner_name', '收款方'),
+        ('payee_name', '收款方名称'),
         ('payee_bank_name', '收款开户行'),
         ('payee_bank_account', '收款账号'),
-        ('payer_partner_name', '支付方'),
+        ('payer_name', '付款方名称'),
+        ('payer_bank_name', '付款开户行'),
+        ('payer_bank_account', '付款账号'),
         ('payment_method', '付款方式'),
         ('payment_reference', '付款流水号'),
-        ('payer_account_tail', '付款账号末四位'),
         ('is_paid', '是否已付'),
         ('paid_date', '付款日期'),
         ('remark', '备注'),
@@ -95,9 +96,7 @@ class BaseSettlementViewSet(AmountSummaryMixin, OperationLogMixin, ScopedQueryse
 @extend_schema(tags=['结算'])
 class CarSettlementViewSet(BaseSettlementViewSet):
     """汽车结算 API"""
-    queryset = CarSettlement.objects.select_related(
-        'project', 'payee_partner', 'payer_partner', 'created_by',
-    )
+    queryset = CarSettlement.objects.select_related('project', 'created_by')
     serializer_class = CarSettlementSerializer
     filterset_class = CarSettlementFilter
     LOG_TABLE_NAME = 'car_settlements'
@@ -107,9 +106,7 @@ class CarSettlementViewSet(BaseSettlementViewSet):
 @extend_schema(tags=['结算'])
 class BikeSettlementViewSet(BaseSettlementViewSet):
     """单车结算 API"""
-    queryset = BikeSettlement.objects.select_related(
-        'project', 'payee_partner', 'payer_partner', 'created_by',
-    )
+    queryset = BikeSettlement.objects.select_related('project', 'created_by')
     serializer_class = BikeSettlementSerializer
     filterset_class = BikeSettlementFilter
     LOG_TABLE_NAME = 'bike_settlements'

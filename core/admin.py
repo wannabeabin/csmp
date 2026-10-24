@@ -135,11 +135,14 @@ class BikeContractAdmin(BaseContractAdmin):
 class BaseSettlementAdmin(admin.ModelAdmin):
     """结算管理通用 Admin"""
     list_display = [
-        'project', 'fee_type', 'amount', 'payee_partner',
-        'payer_partner', 'period_start', 'period_end', 'is_paid', 'paid_date',
+        'project', 'fee_type', 'amount', 'payee_name',
+        'payer_name', 'period_start', 'period_end', 'is_paid', 'paid_date',
     ]
     list_filter = ['fee_type', 'is_paid', 'period_start']
-    search_fields = ['project__project_id', 'project__project_name', 'remark', 'payment_reference']
+    search_fields = [
+        'project__project_id', 'project__project_name', 'remark',
+        'payment_reference', 'payee_name', 'payer_name',
+    ]
     date_hierarchy = 'period_end'
     readonly_fields = ['created_at', 'updated_at']
 
@@ -154,14 +157,15 @@ class BaseSettlementAdmin(admin.ModelAdmin):
         ('费用信息', {
             'fields': [
                 ('fee_type', 'amount'),
-                'payee_partner',
+                ('payee_name', 'payee_bank_name'),
+                'payee_bank_account',
             ]
         }),
         ('付款信息', {
             'fields': [
-                'payer_partner',
+                ('payer_name', 'payer_bank_name'),
+                'payer_bank_account',
                 ('payment_method', 'payment_reference'),
-                'payer_account_tail',
                 ('is_paid', 'paid_date'),
             ]
         }),
@@ -195,11 +199,14 @@ class BaseProjectInvestmentAdmin(admin.ModelAdmin):
     """项目投入通用 Admin"""
     list_display = [
         'project', 'investment_type', 'amount',
-        'payee_partner', 'payer_partner',
+        'payee_name', 'payer_name',
         'paid_date', 'contract_id',
     ]
     list_filter = ['investment_type', 'paid_date']
-    search_fields = ['project__project_id', 'project__project_name', 'remark', 'payment_reference']
+    search_fields = [
+        'project__project_id', 'project__project_name', 'remark',
+        'payment_reference', 'payee_name', 'payer_name',
+    ]
     date_hierarchy = 'paid_date'
     readonly_fields = ['created_at', 'updated_at']
 
@@ -218,14 +225,15 @@ class BaseProjectInvestmentAdmin(admin.ModelAdmin):
         }),
         ('收款方', {
             'fields': [
-                'payee_partner',
+                ('payee_name', 'payee_bank_name'),
+                'payee_bank_account',
             ]
         }),
-        ('支付方', {
+        ('付款方', {
             'fields': [
-                'payer_partner',
+                ('payer_name', 'payer_bank_name'),
+                'payer_bank_account',
                 ('payment_method', 'payment_reference'),
-                'payer_account_tail',
             ]
         }),
         ('关联', {

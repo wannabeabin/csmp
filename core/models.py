@@ -10,7 +10,12 @@ from decimal import Decimal
 # ============================================================
 
 class BusinessPartner(models.Model):
-    """往来单位 — 公司账户信息登记表，不区分收付角色，角色由引用方字段位置决定"""
+    """往来单位 — 常用收付单位的账户清单
+
+    结算表与投入表只把它当作录入时的下拉候选，不持有外键：选中后把
+    名称、开户行、账号写进单据自己的 6 个文本列，此后本表改名、换账户
+    都不影响历史单据。
+    """
 
     name = models.CharField('公司名称', max_length=200)
     credit_code = models.CharField('统一社会信用代码', max_length=50, blank=True, null=True)
@@ -394,44 +399,18 @@ class BaseSettlement(models.Model):
         validators=[MinValueValidator(Decimal('0'))],
     )
 
-    payee_partner = models.ForeignKey(
-        BusinessPartner,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='+',
-        db_constraint=False,
-        verbose_name='收款方（往来单位）',
-    )
-    # 账户快照：保存当时的开户行与账号，往来单位后续改账户不影响历史单据
-    payee_bank_name = models.CharField(
-        '收款开户行', max_length=200, blank=True, null=True,
-        help_text='保存单据时从往来单位固化，不再随对方改账户而变化',
-    )
-    payee_bank_account = models.CharField(
-        '收款账号', max_length=50, blank=True, null=True,
-    )
+    # ---- 收付双方：6 个纯文本列，不引用往来单位外键 ----
+    # 前端从「往来单位」下拉选一次即填入名称/开户行/账号，确认录入后就是
+    # 死数据：对方改名、换账户都不回写历史单据，报表统计也不必回查字典表。
+    payee_name = models.CharField('收款方名称', max_length=200, blank=True, null=True)
+    payee_bank_name = models.CharField('收款开户行', max_length=200, blank=True, null=True)
+    payee_bank_account = models.CharField('收款账号', max_length=50, blank=True, null=True)
     is_paid = models.BooleanField('是否已付', default=False)
     paid_date = models.DateField('付款日期', blank=True, null=True)
 
-    # ---- 支付方信息（v1.9 新增）----
-    payer_partner = models.ForeignKey(
-        BusinessPartner,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='+',
-        db_constraint=False,
-        verbose_name='支付方（往来单位）',
-        help_text='关联往来单位，自动带出付款方公司名、银行、账号',
-    )
-    payer_bank_name = models.CharField(
-        '付款开户行', max_length=200, blank=True, null=True,
-        help_text='保存单据时从往来单位固化',
-    )
-    payer_bank_account = models.CharField(
-        '付款账号', max_length=50, blank=True, null=True,
-    )
+    payer_name = models.CharField('付款方名称', max_length=200, blank=True, null=True)
+    payer_bank_name = models.CharField('付款开户行', max_length=200, blank=True, null=True)
+    payer_bank_account = models.CharField('付款账号', max_length=50, blank=True, null=True)
     payment_method = models.CharField(
         '付款方式', max_length=20, blank=True, null=True,
         help_text='银行转账/微信/支付宝/现金/其他',
@@ -439,10 +418,6 @@ class BaseSettlement(models.Model):
     payment_reference = models.CharField(
         '付款流水号', max_length=100, blank=True, null=True,
         help_text='银行回单号/交易流水号，用于对账查证',
-    )
-    payer_account_tail = models.CharField(
-        '付款账号末四位', max_length=20, blank=True, null=True,
-        help_text='记录从哪个账号付出，末四位足够识别且不暴露完整账号',
     )
 
     remark = models.TextField('备注', blank=True, null=True)
@@ -463,8 +438,10 @@ class BaseSettlement(models.Model):
         abstract = True
         ordering = ['-period_end', '-created_at']
         indexes = [
-            # fee_type / payee_partner / payer_partner 是外键，Django 已自动建索引，
-            # 这里不再重复声明，避免同一列挂两条索引白占空间
+            # fee_type 是外键，Django 已自动建索引，这里不再重复声明；
+            # 收付双方按名称检索（对账、按单位汇总）用得较多，各补一条
+            models.Index(fields=['payee_name']),
+            models.Index(fields=['payer_name']),
             models.Index(fields=['period_start']),
             models.Index(fields=['is_paid']),
             models.Index(fields=['contract_id']),
@@ -549,43 +526,14 @@ class BaseProjectInvestment(models.Model):
     paid_date = models.DateField('付款日期', blank=True, null=True,
                                  help_text='实际付款日期，历史数据可空；回本起点取项目建站时间')
 
-    # 收款方
-    payee_partner = models.ForeignKey(
-        BusinessPartner,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='+',
-        db_constraint=False,
-        verbose_name='收款方（往来单位）',
-        help_text='供应商/施工方',
-    )
-    payee_bank_name = models.CharField(
-        '收款开户行', max_length=200, blank=True, null=True,
-        help_text='保存单据时从往来单位固化',
-    )
-    payee_bank_account = models.CharField(
-        '收款账号', max_length=50, blank=True, null=True,
-    )
+    # 收付双方：6 个纯文本列，与结算表一致，不引用往来单位外键
+    payee_name = models.CharField('收款方名称', max_length=200, blank=True, null=True)
+    payee_bank_name = models.CharField('收款开户行', max_length=200, blank=True, null=True)
+    payee_bank_account = models.CharField('收款账号', max_length=50, blank=True, null=True)
 
-    # 支付方
-    payer_partner = models.ForeignKey(
-        BusinessPartner,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='+',
-        db_constraint=False,
-        verbose_name='支付方（往来单位）',
-        help_text='我方付款单位',
-    )
-    payer_bank_name = models.CharField(
-        '付款开户行', max_length=200, blank=True, null=True,
-        help_text='保存单据时从往来单位固化',
-    )
-    payer_bank_account = models.CharField(
-        '付款账号', max_length=50, blank=True, null=True,
-    )
+    payer_name = models.CharField('付款方名称', max_length=200, blank=True, null=True)
+    payer_bank_name = models.CharField('付款开户行', max_length=200, blank=True, null=True)
+    payer_bank_account = models.CharField('付款账号', max_length=50, blank=True, null=True)
     payment_method = models.CharField(
         '付款方式', max_length=20, blank=True, null=True,
         help_text='银行转账/微信/支付宝/现金/其他',
@@ -593,10 +541,6 @@ class BaseProjectInvestment(models.Model):
     payment_reference = models.CharField(
         '付款流水号', max_length=100, blank=True, null=True,
         help_text='银行回单号/交易流水号，用于对账查证',
-    )
-    payer_account_tail = models.CharField(
-        '付款账号末四位', max_length=20, blank=True, null=True,
-        help_text='记录从哪个账号付出，末四位足够识别且不暴露完整账号',
     )
 
     # 关联
@@ -622,6 +566,8 @@ class BaseProjectInvestment(models.Model):
         ordering = ['-paid_date', '-created_at']
         indexes = [
             # investment_type 是外键，Django 自动建索引，这里只声明普通列
+            models.Index(fields=['payee_name']),
+            models.Index(fields=['payer_name']),
             models.Index(fields=['contract_id']),
         ]
 
