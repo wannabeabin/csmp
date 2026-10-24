@@ -606,44 +606,45 @@ const handleSubmit = async () => {
   }
   submitLoading.value = true
   try {
-    if (dialogMode.value === 'add') {
-      // 新增：先创建记录，再上传文件
-      const payload = { ...formData }
-      // 移除文件相关字段（通过 API 上传）
-      delete payload.file_name
-      delete payload.file_path
-      delete payload.file_size
-      delete payload.file_uploaded_at
-      // 清理空字符串字段，避免后端日期/数字字段解析报 400
-      Object.keys(payload).forEach((k) => {
-        if (payload[k] === '') payload[k] = null
-      })
+    const isAdd = dialogMode.value === 'add'
+    const payload = { ...formData }
+    // 移除文件相关字段（通过上传接口写入）
+    delete payload.file_name
+    delete payload.file_path
+    delete payload.file_size
+    delete payload.file_uploaded_at
+    // 清理空字符串字段，避免后端日期/数字字段解析报 400
+    Object.keys(payload).forEach((k) => {
+      if (payload[k] === '') payload[k] = null
+    })
+
+    let recordId = formData.id
+    if (isAdd) {
       const res = await createContract(props.contractType, payload)
-      // 上传文件
-      if (selectedFile.value) {
-        await uploadContractFile(props.contractType, res.id, selectedFile.value)
-      }
-      ElMessage.success('新增成功')
+      recordId = res.id
     } else {
-      // 编辑：如果有新选择的文件，先更新合同信息再上传文件
-      const payload = { ...formData }
-      delete payload.file_name
-      delete payload.file_path
-      delete payload.file_size
-      delete payload.file_uploaded_at
-      // 清理空字符串字段，避免后端日期/数字字段解析报 400
-      Object.keys(payload).forEach((k) => {
-        if (payload[k] === '') payload[k] = null
-      })
       await updateContract(props.contractType, formData.id, payload)
-      if (selectedFile.value) {
-        await uploadContractFile(props.contractType, formData.id, selectedFile.value)
-      }
-      ElMessage.success('更新成功')
     }
+
+    // 附件单独兜底：合同记录已经创建，上传失败不能把整单判成失败，
+    // 否则用户以为没保存，再点一次就会多出一份重复合同
+    let uploadFailed = false
+    if (selectedFile.value) {
+      try {
+        await uploadContractFile(props.contractType, recordId, selectedFile.value)
+      } catch (e) {
+        uploadFailed = true
+      }
+    }
+
     dialogVisible.value = false
     selectedFile.value = null
     loadList()
+    if (uploadFailed) {
+      ElMessage.warning('合同已保存，但附件上传失败，请编辑该合同重新上传')
+    } else {
+      ElMessage.success(isAdd ? '新增成功' : '更新成功')
+    }
   } finally {
     submitLoading.value = false
   }

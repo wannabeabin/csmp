@@ -542,19 +542,33 @@ const handleSubmit = async () => {
       if (payload[k] === '') payload[k] = null
     })
 
+    const isAdd = dialogMode.value === 'add'
     let recordId = formData.id
-    if (dialogMode.value === 'add') {
+    if (isAdd) {
       const res = await createProjectFile(props.fileType, payload)
       recordId = res.id
-      await uploadSelected(recordId)
-      ElMessage.success('新增成功')
     } else {
       await updateProjectFile(props.fileType, formData.id, payload)
-      await uploadSelected(formData.id)
-      ElMessage.success('更新成功')
     }
+
+    // 附件单独兜底：记录已经存好了，上传失败不能把整单判成失败，
+    // 否则用户以为没保存，再点一次就多出一条重复记录
+    let uploadFailed = false
+    if (selectedFile.value) {
+      try {
+        await uploadSelected(recordId)
+      } catch (e) {
+        uploadFailed = true
+      }
+    }
+
     dialogVisible.value = false
     loadList()
+    if (uploadFailed) {
+      ElMessage.warning('记录已保存，但附件上传失败，请编辑该记录重新上传')
+    } else {
+      ElMessage.success(isAdd ? '新增成功' : '更新成功')
+    }
   } finally {
     submitLoading.value = false
   }

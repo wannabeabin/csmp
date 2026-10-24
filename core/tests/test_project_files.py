@@ -369,3 +369,49 @@ class MiscRecordTests(FileBaseTests):
         response = self.client.delete(f'/api/car-projects/{self.project.id}/')
         self.assertEqual(response.status_code, 400)
         self.assertIn('文件', str(response.data))
+
+
+class AttachmentSafetyTests(FileBaseTests):
+    """附件的路径与落盘安全"""
+
+    def _create(self):
+        return self.client.post(
+            '/api/car-project-files/', self._file_payload(), format='json',
+        ).data
+
+    def _upload(self, rid, name, content):
+        f = SimpleUploadedFile(name, content, content_type='application/pdf')
+        return self.client.post(
+            f'/api/car-project-files/{rid}/upload-file/', {'file': f},
+            format='multipart',
+        )
+
+    def test_download_rejects_path_traversal(self):
+        """库里的 file_path 被改成 ../.. 也不能读到 MEDIA_ROOT 之外"""
+        row = self._create()
+        CarProjectFile.objects.filter(id=row['id']).update(
+            file_path='../../../../etc/passwd',
+        )
+        response = self.client.get(f"/api/car-project-files/{row['id']}/download-file/")
+        self.assertEqual(response.status_code, 404)
+
+    def test_replace_removes_old_file(self):
+        row = self._create()
+        self._upload(row['id'], 'old.pdf', b'old')
+        old_path = CarProjectFile.objects.get(id=row['id']).file_path
+        old_abs = os.path.join(TEST_MEDIA_ROOT, old_path)
+        self.assertTrue(os.path.exists(old_abs))
+
+        self._upload(row['id'], 'new.pdf', b'new')
+        new_path = CarProjectFile.objects.get(id=row['id']).file_path
+        self.assertNotEqual(old_path, new_path)
+        self.assertFalse(os.path.exists(old_abs))
+        self.assertTrue(os.path.exists(os.path.join(TEST_MEDIA_ROOT, new_path)))
+
+    def test_long_filename_truncated_instead_of_failing(self):
+        row = self._create()
+        response = self._upload(row['id'], 'x' * 300 + '.pdf', b'%PDF-1.4')
+        self.assertEqual(response.status_code, 200, response.data)
+        stored = CarProjectFile.objects.get(id=row['id']).file_name
+        self.assertEqual(len(stored), 255)
+        self.assertTrue(stored.endswith('.pdf'))

@@ -321,6 +321,25 @@ class FileUploadDownloadMixin:
     # 文件，必须由合同自己判断「没有别的记录还在用」才删，因此置 False。
     DELETE_FILE_ON_DESTROY = True
 
+    @staticmethod
+    def _resolve_media_path(rel_path):
+        """把库里的相对路径解析成绝对路径，并确保没有跑出 MEDIA_ROOT
+
+        file_path 虽然只有上传接口能写，但直接改库仍可塞进
+        ``../../etc/passwd``，下载接口会照着读。这里做一次兜底，
+        越界一律当作文件不存在。
+        """
+        media_root = os.path.realpath(settings.MEDIA_ROOT)
+        abs_path = os.path.realpath(os.path.join(media_root, rel_path or ''))
+        try:
+            inside = os.path.commonpath([media_root, abs_path]) == media_root
+        except ValueError:
+            # Windows 跨盘符时 commonpath 会抛 ValueError
+            inside = False
+        if not inside or abs_path == media_root:
+            raise Http404('文件不存在')
+        return abs_path
+
     def perform_destroy(self, instance):
         """删除记录时同步清理磁盘文件，避免 media 目录堆积孤儿文件
 
@@ -336,7 +355,10 @@ class FileUploadDownloadMixin:
         path = getattr(obj, 'file_path', None)
         if not path:
             return
-        abs_path = os.path.join(settings.MEDIA_ROOT, path)
+        try:
+            abs_path = self._resolve_media_path(path)
+        except Http404:
+            return
         try:
             if os.path.exists(abs_path):
                 os.remove(abs_path)
@@ -378,28 +400,36 @@ class FileUploadDownloadMixin:
         rel_path = posixpath.join(rel_dir, stored_name)
         abs_path = os.path.join(settings.MEDIA_ROOT, rel_path)
 
-        # 先写新文件，成功后再删旧文件：反过来一旦写入失败，
-        # 旧文件已经没了，记录却还指着旧路径，等于把附件弄丢。
+        # 先把新文件落盘
         with open(abs_path, 'wb') as f:
             for chunk in file.chunks():
                 f.write(chunk)
 
+        # 记下旧文件，等记录保存成功后再删。顺序反了的话，save 一旦失败
+        # （比如文件名超长被数据库拒绝），旧附件已经没了，记录却还指着它。
+        old_abs = None
         if obj.file_path:
-            old_abs = os.path.join(settings.MEDIA_ROOT, obj.file_path)
-            if os.path.exists(old_abs) and os.path.abspath(old_abs) != os.path.abspath(abs_path):
-                try:
-                    os.remove(old_abs)
-                except OSError:
-                    pass
+            try:
+                candidate = self._resolve_media_path(obj.file_path)
+            except Http404:
+                candidate = None
+            if candidate and candidate != os.path.realpath(abs_path):
+                old_abs = candidate
 
-        # 更新记录
-        obj.file_name = file.name
+        # 更新记录；file_name 按字段长度截断，超长会让 save 直接失败
+        obj.file_name = file.name[:255]
         obj.file_path = rel_path
         obj.file_size = file.size
         obj.file_uploaded_at = timezone.now()
         obj.save(update_fields=[
             'file_name', 'file_path', 'file_size', 'file_uploaded_at', 'updated_at',
         ])
+
+        if old_abs and os.path.exists(old_abs):
+            try:
+                os.remove(old_abs)
+            except OSError:
+                pass
 
         # 记录文件上传日志
         try:
@@ -428,7 +458,7 @@ class FileUploadDownloadMixin:
             return Response({'error': '该记录未上传文件'},
                             status=status.HTTP_404_NOT_FOUND)
 
-        abs_path = os.path.join(settings.MEDIA_ROOT, obj.file_path)
+        abs_path = self._resolve_media_path(obj.file_path)
         if not os.path.exists(abs_path):
             raise Http404('文件不存在')
 
@@ -463,8 +493,11 @@ class FileUploadDownloadMixin:
 
         # 删除磁盘文件
         if obj.file_path:
-            abs_path = os.path.join(settings.MEDIA_ROOT, obj.file_path)
-            if os.path.exists(abs_path):
+            try:
+                abs_path = self._resolve_media_path(obj.file_path)
+            except Http404:
+                abs_path = None
+            if abs_path and os.path.exists(abs_path):
                 try:
                     os.remove(abs_path)
                 except OSError:

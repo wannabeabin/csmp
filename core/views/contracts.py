@@ -419,7 +419,10 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
             return
         if model_class.objects.filter(file_path=file_path).exists():
             return
-        abs_path = os.path.join(settings.MEDIA_ROOT, file_path)
+        try:
+            abs_path = self._resolve_media_path(file_path)
+        except Http404:
+            return
         try:
             if os.path.exists(abs_path):
                 os.remove(abs_path)
