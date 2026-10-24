@@ -67,9 +67,11 @@ class BaseProjectViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelV
         from ..models import (
             BikeContract,
             BikeProject,
+            BikeProjectFile,
             BikeProjectInvestment,
             BikeSettlement,
             CarContract,
+            CarProjectFile,
             CarProjectInvestment,
             CarSettlement,
         )
@@ -77,16 +79,20 @@ class BaseProjectViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelV
         if not instance.project_id:
             return
         if isinstance(instance, BikeProject):
-            refs = (BikeContract, BikeSettlement, BikeProjectInvestment)
+            refs = (
+                BikeContract, BikeSettlement, BikeProjectInvestment, BikeProjectFile,
+            )
         else:
-            refs = (CarContract, CarSettlement, CarProjectInvestment)
+            refs = (
+                CarContract, CarSettlement, CarProjectInvestment, CarProjectFile,
+            )
 
         counts = [m.objects.filter(project_id=instance.project_id).count() for m in refs]
         if any(counts):
             raise ValidationError({
                 'error': (
                     f'该项目已被 {counts[0]} 条合同、{counts[1]} 条结算、'
-                    f'{counts[2]} 条投入记录引用，不能删除'
+                    f'{counts[2]} 条投入、{counts[3]} 条文件记录引用，不能删除'
                 )
             })
 
@@ -105,7 +111,9 @@ class BaseProjectViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelV
             from rest_framework.exceptions import ValidationError
             from django.db.models.deletion import ProtectedError
             if isinstance(exc, ProtectedError):
-                raise ValidationError({'error': '该项目已被合同、结算或投入记录引用，不能删除'})
+                raise ValidationError({
+                    'error': '该项目已被合同、结算、投入或文件记录引用，不能删除',
+                })
             raise
         self._log_delete(record_id, desc, snapshot)
 

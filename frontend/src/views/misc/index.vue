@@ -260,6 +260,17 @@ const loadTypes = async () => {
   try {
     const res = await getBusinessTypeOptions('misc')
     typeOptions.value = res?.items || []
+    // 历史记录的备查类型可能已停用，补进选项避免下拉空白
+    if (
+      dialogMode.value === 'edit' &&
+      formData.record_type &&
+      !typeOptions.value.some((t) => t.id === formData.record_type)
+    ) {
+      typeOptions.value.push({
+        id: formData.record_type,
+        name: formData.record_type_name || '（已停用）',
+      })
+    }
     if (dialogMode.value === 'add' && !formData.record_type && typeOptions.value.length) {
       const preferred = typeOptions.value.find((t) => t.name === DEFAULT_RECORD_TYPE)
       formData.record_type = (preferred || typeOptions.value[0]).id
@@ -350,8 +361,10 @@ const defaultFormData = () => ({
   sign_date: '',
   valid_until: '',
   remark: '',
+  // 附件与展示字段：由接口或行数据带出，声明出来便于重置与阅读
   file_name: '',
   file_size: null,
+  record_type_name: '',
 })
 
 const formData = reactive(defaultFormData())

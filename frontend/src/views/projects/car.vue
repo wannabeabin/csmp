@@ -412,7 +412,7 @@ const handleSubmit = async () => {
 
 const handleDelete = (row) => {
   ElMessageBox.confirm(
-    `确定要删除项目「${row.project_name}」吗？已关联合同、结算或投入的项目无法删除。`,
+    `确定要删除项目「${row.project_name}」吗？已关联合同、结算、投入或文件的项目无法删除。`,
     '提示',
     { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' }
   )

@@ -341,3 +341,31 @@ class MiscRecordTests(FileBaseTests):
         )
         self.assertEqual(response.status_code, 201, response.data)
         self.assertNotIn('project_id', response.data)
+
+    def test_attachment_fields_are_read_only(self):
+        """附件四件套只能由上传接口写，PATCH 改不了"""
+        created = self.client.post(
+            '/api/car-project-files/', self._file_payload(), format='json',
+        )
+        rid = created.data['id']
+        upload = SimpleUploadedFile('真文件.pdf', b'%PDF-1.4', content_type='application/pdf')
+        self.client.post(
+            f'/api/car-project-files/{rid}/upload-file/', {'file': upload},
+            format='multipart',
+        )
+
+        response = self.client.patch(
+            f'/api/car-project-files/{rid}/',
+            {'file_name': 'hack.exe', 'file_size': 999999},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['file_name'], '真文件.pdf')
+        self.assertEqual(response.data['file_size'], 8)
+
+    def test_project_with_only_files_cannot_be_deleted(self):
+        """删项目时要连文件表一起检查，否则只会甩出一句没头没脑的 400"""
+        self.client.post('/api/car-project-files/', self._file_payload(), format='json')
+        response = self.client.delete(f'/api/car-projects/{self.project.id}/')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('文件', str(response.data))

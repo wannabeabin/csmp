@@ -317,6 +317,18 @@ const loadFileTypes = async () => {
   try {
     const res = await getBusinessTypeOptions('project_file')
     fileTypeOptions.value = res?.items || []
+    // 历史记录的性质可能已停用：补进选项，否则下拉显示空白，
+    // 用户会以为数据丢了，甚至随手改成别的类型
+    if (
+      dialogMode.value === 'edit' &&
+      formData.file_type &&
+      !fileTypeOptions.value.some((t) => t.id === formData.file_type)
+    ) {
+      fileTypeOptions.value.push({
+        id: formData.file_type,
+        name: formData.file_type_name || '（已停用）',
+      })
+    }
     if (dialogMode.value === 'add' && !formData.file_type && fileTypeOptions.value.length) {
       const preferred = fileTypeOptions.value.find((t) => t.name === DEFAULT_FILE_TYPE)
       formData.file_type = (preferred || fileTypeOptions.value[0]).id
@@ -427,8 +439,10 @@ const defaultFormData = () => ({
   file_date: '',
   valid_until: '',
   remark: '',
+  // 附件与展示字段：由接口或行数据带出，声明出来便于重置与阅读
   file_name: '',
   file_size: null,
+  file_type_name: '',
 })
 
 const formData = reactive(defaultFormData())

@@ -208,7 +208,11 @@ class BaseContractSerializer(serializers.ModelSerializer):
     class Meta:
         abstract = True
         exclude = ['project']
-        read_only_fields = ['created_at', 'updated_at', 'file_path', 'file_uploaded_at']
+        # 附件四件套只能由上传接口写，PATCH 改文件名/大小会与磁盘上的实际文件对不上
+        read_only_fields = [
+            'created_at', 'updated_at',
+            'file_name', 'file_path', 'file_size', 'file_uploaded_at',
+        ]
 
     def validate(self, attrs):
         start = attrs.get('start_date', getattr(self.instance, 'start_date', None))
@@ -579,7 +583,7 @@ class BaseProjectFileSerializer(AuditInfoMixin, serializers.ModelSerializer):
         exclude = ['project']
         read_only_fields = [
             'created_at', 'updated_at', 'created_by',
-            'file_path', 'file_uploaded_at',
+            'file_name', 'file_path', 'file_size', 'file_uploaded_at',
         ]
         extra_kwargs = {
             'file_type': {
@@ -674,7 +678,7 @@ class MiscRecordSerializer(AuditInfoMixin, serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = [
             'created_at', 'updated_at', 'created_by',
-            'file_path', 'file_uploaded_at',
+            'file_name', 'file_path', 'file_size', 'file_uploaded_at',
         ]
         extra_kwargs = {
             'record_type': {
