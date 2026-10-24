@@ -442,6 +442,8 @@ class TemplateDownloadView(APIView):
         buffer.seek(0)
 
         type_names = {
+            'car-projects': '汽车项目导入模板',
+            'bike-projects': '单车项目导入模板',
             'car-contracts': '汽车合同导入模板',
             'bike-contracts': '单车合同导入模板',
             'car-settlements': '汽车结算导入模板',
