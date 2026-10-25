@@ -189,11 +189,15 @@ elif _DB_ENGINE in ('dm', 'dameng', 'kingbase', 'ks'):
     )
 else:
     # 默认 SQLite
-    _sqlite_path = os.environ.get('SQLITE_PATH') or str(BASE_DIR / 'db.sqlite3')
+    # SQLITE_PATH 允许 ~：Django 会把 NAME 原样交给 sqlite3，自身不会展开，
+    # 不在这里处理的话，建目录用的是展开后的路径、连接的却是字面量「~」目录
+    _sqlite_path = os.path.expanduser(
+        os.environ.get('SQLITE_PATH') or str(BASE_DIR / 'db.sqlite3')
+    )
     # 父目录不存在时自动创建：SQLITE_PATH 指向挂载卷时，
     # 卷未预先建好会报「unable to open database file」，看不出是目录问题
     try:
-        Path(_sqlite_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+        Path(_sqlite_path).parent.mkdir(parents=True, exist_ok=True)
     except OSError:
         pass
     DATABASES = {

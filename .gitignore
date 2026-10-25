@@ -58,7 +58,7 @@ backups/
 
 # 服务运行时文件
 .service.pid
-service.log
+service.log*
 
 # TRAE 上传目录
 .uploads/

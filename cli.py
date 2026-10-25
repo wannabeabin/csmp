@@ -15,6 +15,7 @@ CSMP 充电桩合同与结算管理系统 - 服务管理脚本
 
 import os
 import pathlib
+import re
 import sys
 import time
 import shutil
@@ -27,9 +28,13 @@ from pathlib import Path
 # ---------- 基础配置 ----------
 BASE_DIR = Path(__file__).resolve().parent
 PID_FILE = BASE_DIR / '.service.pid'
-DB_FILE = pathlib.Path(os.environ.get('SQLITE_PATH') or (BASE_DIR / 'db.sqlite3'))
+# 与 settings.py 一致：SQLITE_PATH 支持 ~ 展开，否则备份/状态会去找字面量「~」目录
+DB_FILE = pathlib.Path(
+    os.path.expanduser(os.environ.get('SQLITE_PATH') or str(BASE_DIR / 'db.sqlite3'))
+)
 BACKUP_DIR = BASE_DIR / 'backups'
 LOG_FILE = BASE_DIR / 'service.log'
+LOG_MAX_BYTES = 5 * 1024 * 1024
 try:
     PORT = int(os.environ.get('PORT', '8000'))
 except (ValueError, TypeError):
@@ -85,6 +90,11 @@ def _is_windows():
     return sys.platform.startswith('win')
 
 
+def _db_engine():
+    """当前数据库类型，判断口径与 settings.py 保持一致"""
+    return os.environ.get('DB_ENGINE', 'sqlite').lower()
+
+
 def _resolve_cmd(cmd):
     """解析命令的完整路径，处理 Windows 下 .cmd/.bat 后缀问题"""
     resolved = shutil.which(cmd)
@@ -106,6 +116,18 @@ def _pause_before_exit():
         input('按回车键退出...')
     except (EOFError, KeyboardInterrupt):
         pass
+
+
+def _print_log_tail(max_lines=100):
+    """打印服务日志末尾若干行
+
+    日志改为追加后可能包含历史启动记录，失败时整份刷屏没有意义。
+    """
+    try:
+        lines = LOG_FILE.read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return
+    print('\n'.join(lines[-max_lines:]))
 
 
 def _has_gunicorn():
@@ -222,9 +244,23 @@ def _is_running():
                 # 其他错误（如权限），保守认为进程还在
                 return True, pid
         else:
-            # Windows 下没有 psutil 无法可靠检测进程
-            # 保守认为进程可能还在，不删 PID 文件
-            return True, pid
+            # Windows 下没有 psutil：用 OpenProcess 探测 PID 是否真实存在。
+            # 不能再无条件当成「在运行」——进程崩溃后 .service.pid 会一直
+            # 挡住 start，而 stop 又没有 psutil 可用，只能手动删文件。
+            try:
+                import ctypes
+                SYNCHRONIZE = 0x00100000
+                kernel32 = ctypes.windll.kernel32
+                handle = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+                if handle:
+                    kernel32.CloseHandle(handle)
+                    return True, pid
+                # ERROR_ACCESS_DENIED：进程存在但当前用户无权打开，按在运行处理
+                if kernel32.GetLastError() == 5:
+                    return True, pid
+            except Exception:
+                # 探测本身失败时保守处理，保留 PID 文件
+                return True, pid
 
     # 进程不存在，清理 PID 文件
     PID_FILE.unlink(missing_ok=True)
@@ -256,49 +292,102 @@ def _install_deps():
     return False
 
 
+def _frontend_input_mtime(frontend_dir):
+    """前端构建输入的最新修改时间（src 源码 + 构建配置 + public 资源）"""
+    newest = 0.0
+    source_exts = ('.vue', '.js', '.ts', '.jsx', '.tsx', '.css', '.scss', '.less')
+
+    for name, exts in (('src', source_exts), ('public', None)):
+        root_dir = frontend_dir / name
+        if not root_dir.exists():
+            continue
+        for root, _, files in os.walk(root_dir):
+            for f in files:
+                if exts and not f.endswith(exts):
+                    continue
+                try:
+                    newest = max(newest, (Path(root) / f).stat().st_mtime)
+                except OSError:
+                    pass
+
+    # 只比 src 会漏掉代理配置、路径别名、入口 HTML 的改动，dist 会一直是旧的
+    for name in (
+        'index.html', 'package.json', 'pnpm-lock.yaml', 'package-lock.json',
+        'vite.config.js', 'vite.config.ts', 'vite.config.mjs',
+    ):
+        fpath = frontend_dir / name
+        try:
+            if fpath.exists():
+                newest = max(newest, fpath.stat().st_mtime)
+        except OSError:
+            pass
+    return newest
+
+
+def _node_version_ok(version_text):
+    """Vite 8 要求 Node ^20.19.0 或 >= 22.12.0"""
+    match = re.match(r'v?(\d+)\.(\d+)', (version_text or '').strip())
+    if not match:
+        return True  # 版本号解析不了时不拦截，交给构建阶段报错
+    major, minor = int(match.group(1)), int(match.group(2))
+    if major in (20, 22):
+        return minor >= (19 if major == 20 else 12)
+    return major > 22
+
+
 def _build_frontend():
     """构建前端"""
-    dist_dir = BASE_DIR / 'frontend' / 'dist'
-    src_dir = BASE_DIR / 'frontend' / 'src'
-    dist_index = dist_dir / 'index.html'
+    frontend_dir = BASE_DIR / 'frontend'
+    dist_index = frontend_dir / 'dist' / 'index.html'
 
     # 判断是否需要构建
     need_build = not dist_index.exists()
-    if not need_build and src_dir.exists():
-        # 检查源码是否比 dist 新
-        dist_mtime = dist_index.stat().st_mtime
-        for root, _, files in os.walk(src_dir):
-            for f in files:
-                if f.endswith(('.vue', '.js', '.ts', '.css')):
-                    fpath = Path(root) / f
-                    if fpath.stat().st_mtime > dist_mtime:
-                        need_build = True
-                        break
-            if need_build:
-                break
+    if not need_build:
+        try:
+            need_build = _frontend_input_mtime(frontend_dir) > dist_index.stat().st_mtime
+        except OSError:
+            need_build = True
 
     if not need_build:
         return True
 
     _info('构建前端...')
-    frontend_dir = BASE_DIR / 'frontend'
     if not frontend_dir.exists():
         _warn('找不到 frontend 目录，跳过前端构建')
         return True
 
-    # 检查 node
+    # 检查 node 及版本（Vite 8 不再支持 Node 18，提前拦下避免构建阶段报错）
     node_cmd = _resolve_cmd('node')
     try:
-        subprocess.run([node_cmd, '--version'], capture_output=True, check=True)
+        node_version = subprocess.run(
+            [node_cmd, '--version'], capture_output=True, text=True, check=True,
+        ).stdout.strip()
     except (FileNotFoundError, subprocess.CalledProcessError):
-        _err('未找到 Node.js，请先安装 Node.js 18+')
+        _err('未找到 Node.js，请先安装 Node.js 20.19+（Vite 8 要求）')
+        return False
+
+    if not _node_version_ok(node_version):
+        _err(f'Node.js 版本过低：{node_version}，Vite 8 需要 >= 20.19 或 >= 22.12')
         return False
 
     # 安装依赖 / 构建：仓库统一用 pnpm（pnpm-lock.yaml），
     # 用 npm 会另生成 package-lock.json，并按另一套解析结果装包
     pnpm_cmd = shutil.which('pnpm')
     node_modules = frontend_dir / 'node_modules'
-    if not node_modules.exists():
+    need_install = not node_modules.exists()
+    if not need_install:
+        # 锁文件比 node_modules 新，说明依赖清单变过，需要重装
+        for lock_name in ('pnpm-lock.yaml', 'package-lock.json'):
+            lock_file = frontend_dir / lock_name
+            try:
+                if lock_file.exists() and lock_file.stat().st_mtime > node_modules.stat().st_mtime:
+                    need_install = True
+                    break
+            except OSError:
+                need_install = True
+                break
+
+    if need_install:
         _info('安装前端依赖...')
         try:
             if pnpm_cmd:
@@ -342,7 +431,6 @@ def _run_migrations():
         # 缺依赖的报错长得很像迁移失败（都在 Django 启动阶段抛出），
         # 这里单独点出来，避免用户去翻迁移文件和数据库
         if 'ModuleNotFoundError' in detail:
-            import re
             match = re.search(r"No module named '([^']+)'", detail)
             name = match.group(1) if match else '未知模块'
             _warn(f'实际原因是缺少 Python 依赖：{name}')
@@ -386,8 +474,44 @@ def _ensure_admin():
     否则任何知道项目的人都能在首次部署后直接登录超管。
     """
     username = os.environ.get('CSMP_ADMIN_USERNAME', 'admin')
-    password = os.environ.get('CSMP_ADMIN_PASSWORD') or _generate_password()
 
+    # 先探测用户名现状。createsuperuser 遇到同名账号只会抛 IntegrityError，
+    # 和真正的创建失败（数据库权限、连接）混在一起；原先一律静默吞掉，
+    # 部署后可能既没有超管、也没有任何提示。
+    probe_env = os.environ.copy()
+    probe_env['CSMP_ADMIN_PROBE'] = username
+    probe_code = (
+        'import os\n'
+        'from django.contrib.auth.models import User\n'
+        'u = User.objects.filter(username=os.environ["CSMP_ADMIN_PROBE"]).first()\n'
+        'if u is None:\n'
+        '    print("ABSENT")\n'
+        'elif u.is_superuser:\n'
+        '    print("EXISTS_SUPER")\n'
+        'else:\n'
+        '    print("EXISTS_USER")\n'
+    )
+    probe = subprocess.run(
+        [sys.executable, 'manage.py', 'shell', '-c', probe_code],
+        cwd=str(BASE_DIR), env=probe_env, capture_output=True, text=True,
+    )
+    state = ''
+    if probe.returncode == 0:
+        # shell -c 会额外打印「N objects imported automatically」，
+        # 不能直接取最后一行，按标记反向匹配
+        for line in reversed(probe.stdout.strip().splitlines()):
+            if line in ('ABSENT', 'EXISTS_SUPER', 'EXISTS_USER'):
+                state = line
+                break
+
+    if state == 'EXISTS_SUPER':
+        return
+    if state == 'EXISTS_USER':
+        _warn(f'用户名 {username} 已被非超管账号占用，跳过超管创建；'
+              '如需超管请把 CSMP_ADMIN_USERNAME 换成其他用户名')
+        return
+
+    password = os.environ.get('CSMP_ADMIN_PASSWORD') or _generate_password()
     env = os.environ.copy()
     env['DJANGO_SUPERUSER_PASSWORD'] = password
     result = subprocess.run(
@@ -402,6 +526,16 @@ def _ensure_admin():
         _warn(f'初始密码：{password}')
         _warn('该密码只显示这一次，请登录后立即修改')
         print('=' * 52)
+        return
+
+    detail = f'{result.stdout or ""}{result.stderr or ""}'.strip()
+    if 'UNIQUE constraint failed' in detail or 'already taken' in detail:
+        # 探测与创建之间被其他进程抢先创建，属于正常情况
+        return
+    _err(f'创建超级管理员失败（返回码 {result.returncode}）')
+    if detail:
+        print(detail[-2000:], file=sys.stderr)
+    _warn('请检查数据库连接/权限后重试，或手动执行：python manage.py createsuperuser')
 
 
 def _prepare():
@@ -483,7 +617,15 @@ def cmd_start(skip_prepare=False):
     proc = None
     log_f = None
     try:
-        log_f = open(LOG_FILE, 'w', encoding='utf-8')
+        # 历史日志保留：超过 5MB 轮转一次，避免每次启动都抹掉上次崩溃现场
+        if LOG_FILE.exists() and LOG_FILE.stat().st_size > LOG_MAX_BYTES:
+            try:
+                LOG_FILE.replace(LOG_FILE.with_name(LOG_FILE.name + '.1'))
+            except OSError:
+                pass
+        log_f = open(LOG_FILE, 'a', encoding='utf-8')
+        log_f.write(f'\n===== {time.strftime("%Y-%m-%d %H:%M:%S")} 启动服务 =====\n')
+        log_f.flush()
         if _is_windows():
             DETACHED_PROCESS = 0x00000008
             CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -518,10 +660,7 @@ def cmd_start(skip_prepare=False):
                 except Exception:
                     pass
         if LOG_FILE.exists():
-            try:
-                print(LOG_FILE.read_text(encoding='utf-8', errors='replace'))
-            except Exception:
-                pass
+            _print_log_tail()
         return False
     finally:
         # 父进程关闭文件句柄，避免资源泄漏
@@ -554,10 +693,7 @@ def cmd_start(skip_prepare=False):
             pass
         _err(f'服务启动失败，请查看日志: {LOG_FILE}')
         if LOG_FILE.exists():
-            try:
-                print(LOG_FILE.read_text(encoding='utf-8', errors='replace'))
-            except Exception:
-                pass
+            _print_log_tail()
         return False
 
 
@@ -598,8 +734,15 @@ def cmd_stop():
     else:
         # psutil 未安装时的降级方案
         if _is_windows():
-            _warn('psutil 未安装，无法在 Windows 下停止服务，请先安装依赖')
-            return False
+            # 用 taskkill 兜底：至少能停掉自己启动的服务，不必手动删 PID 文件
+            result = subprocess.run(
+                ['taskkill', '/PID', str(pid), '/F'],
+                capture_output=True, text=True,
+            )
+            # 128 = 进程不存在，视为已经停止
+            if result.returncode not in (0, 128):
+                _err(f'停止进程失败: {(result.stderr or result.stdout or "").strip()[:300]}')
+                return False
         else:
             try:
                 os.kill(pid, 15)  # SIGTERM
@@ -656,30 +799,39 @@ def cmd_status():
         print(f'  端口:    {PORT}')
         print(f'  访问:    http://localhost:{PORT}')
 
-        # 简单 HTTP 检查
+        # 简单 HTTP 检查；本地探活必须绕开系统代理，
+        # 否则 HTTP_PROXY 存在且 NO_PROXY 未包含 localhost 时，正常服务也会被判成异常
         try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
             req = urllib.request.Request(f'http://localhost:{PORT}/')
-            resp = urllib.request.urlopen(req, timeout=3)
-            if resp.status < 400:
-                _ok(f'HTTP 响应: 正常 ({resp.status})')
-            else:
-                _warn(f'HTTP 响应: 异常 ({resp.status})')
+            with opener.open(req, timeout=3) as resp:
+                if resp.status < 400:
+                    _ok(f'HTTP 响应: 正常 ({resp.status})')
+                else:
+                    _warn(f'HTTP 响应: 异常 ({resp.status})')
         except Exception:
             _warn('HTTP 响应: 异常')
     else:
         _err('运行状态: 已停止')
 
-    # 数据库信息
-    if DB_FILE.exists():
+    # 数据库信息（sqlite 看文件，其他数据库看连接参数）
+    engine = _db_engine()
+    if engine in ('postgres', 'postgresql', 'psql', 'mysql', 'mariadb'):
+        default_port = '3306' if engine in ('mysql', 'mariadb') else '5432'
+        host = os.environ.get('DB_HOST', 'localhost')
+        port = os.environ.get('DB_PORT', default_port)
+        name = os.environ.get('DB_NAME', 'csmp')
+        print(f'  数据库:  {engine} ({name}@{host}:{port})')
+    elif DB_FILE.exists():
         size = DB_FILE.stat().st_size
         mtime = time.strftime('%Y-%m-%d %H:%M', time.localtime(DB_FILE.stat().st_mtime))
-        print(f'  数据库:  {size:,} bytes (最后修改: {mtime})')
+        print(f'  数据库:  {DB_FILE} ({size:,} bytes, 最后修改: {mtime})')
     else:
-        _warn('数据库:  未找到 db.sqlite3')
+        _warn(f'数据库:  未找到 {DB_FILE}')
 
-    # 备份信息
+    # 备份信息（不同数据库扩展名不同，统一按 db_* 统计）
     if BACKUP_DIR.exists():
-        backups = sorted(BACKUP_DIR.glob('*.sqlite3'), key=lambda p: p.stat().st_mtime, reverse=True)
+        backups = sorted(BACKUP_DIR.glob('db_*'), key=lambda p: p.stat().st_mtime, reverse=True)
         print(f'  备份数:  {len(backups)} 份')
         if backups:
             latest = backups[0]
@@ -784,7 +936,10 @@ def _report_backup(backup_file):
     print('=' * 44)
 
     backups = sorted(
-        BACKUP_DIR.glob('db_*'), key=lambda p: p.stat().st_mtime, reverse=True,
+        # 恢复前快照单独保留，不参与「最近 30 份」轮转：
+        # 否则误恢复之后再备份几次，唯一的回退点就被清理掉了
+        (p for p in BACKUP_DIR.glob('db_*') if not p.name.startswith('db_pre_restore_')),
+        key=lambda p: p.stat().st_mtime, reverse=True,
     )
     if len(backups) > 30:
         _info('清理旧备份（保留最近 30 份）...')
@@ -798,7 +953,7 @@ def _report_backup(backup_file):
 
 def cmd_backup():
     """备份数据库 —— 按当前数据库类型选择备份方式"""
-    engine = os.environ.get('DB_ENGINE', 'sqlite').lower()
+    engine = _db_engine()
     _info(f'开始数据库备份（{engine}）...')
     BACKUP_DIR.mkdir(exist_ok=True)
     timestamp = time.strftime('%Y%m%d_%H%M%S')
@@ -929,10 +1084,11 @@ def cmd_restore(source=None):
         _err(f'备份文件不存在: {source}')
         return False
 
+    engine = _db_engine()
     print()
     _warn('即将用该备份覆盖当前数据库，现有数据将全部丢失！')
     print(f'  备份文件: {source}')
-    print(f'  数据库:   {os.environ.get("DB_ENGINE", "sqlite")}')
+    print(f'  数据库:   {engine}')
     try:
         confirm = input('\n确认请输入 RESTORE（其他任意输入取消）: ').strip()
     except (EOFError, KeyboardInterrupt):
@@ -941,35 +1097,45 @@ def cmd_restore(source=None):
         _warn('已取消，未做任何修改')
         return False
 
-    # 恢复前先把当前库另存一份，操作失误还能回退
-    engine = os.environ.get('DB_ENGINE', 'sqlite').lower()
+    # 恢复前先把当前库另存一份，操作失误还能回退。
+    # 这一步失败就不再继续 —— 没有回退副本的覆盖是不可逆的。
     timestamp = time.strftime('%Y%m%d_%H%M%S')
     _info('先备份当前数据库...')
     if engine in ('postgres', 'postgresql', 'psql'):
-        _backup_postgres(f'pre_restore_{timestamp}')
+        if not _backup_postgres(f'pre_restore_{timestamp}'):
+            _err('恢复前备份失败，已取消恢复')
+            return False
     elif engine in ('mysql', 'mariadb'):
-        _backup_mysql(f'pre_restore_{timestamp}')
+        if not _backup_mysql(f'pre_restore_{timestamp}'):
+            _err('恢复前备份失败，已取消恢复')
+            return False
     else:
         if DB_FILE.exists():
-            import sqlite3
-            snapshot = BACKUP_DIR / f'db_pre_restore_{timestamp}.sqlite3'
-            src = sqlite3.connect(str(DB_FILE))
-            dst = sqlite3.connect(str(snapshot))
             try:
-                with dst:
-                    src.backup(dst)
-            finally:
-                src.close()
-                dst.close()
+                import sqlite3
+                snapshot = BACKUP_DIR / f'db_pre_restore_{timestamp}.sqlite3'
+                src = sqlite3.connect(str(DB_FILE))
+                dst = sqlite3.connect(str(snapshot))
+                try:
+                    with dst:
+                        src.backup(dst)
+                finally:
+                    src.close()
+                    dst.close()
+            except Exception as e:
+                _err(f'恢复前备份失败，已取消恢复: {e}')
+                return False
             _ok(f'当前库已备份: {snapshot.name}')
         else:
             _warn(f'当前库不存在，跳过备份: {DB_FILE}')
 
-    # 服务运行中恢复会因文件占用失败，先停服务
+    # 服务运行中恢复会因文件占用/缓存不一致出问题，必须确认已停服
     running, _ = _is_running()
     if running:
         _info('停止服务...')
-        cmd_stop()
+        if not cmd_stop():
+            _err('服务停止失败，已取消恢复；请手动停止服务后重试')
+            return False
         time.sleep(1)
 
     _info('开始恢复...')
