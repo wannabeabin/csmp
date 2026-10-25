@@ -569,7 +569,6 @@ class Migration(migrations.Migration):
                 ('can_import', models.BooleanField(default=False, verbose_name='批量导入')),
                 ('can_export', models.BooleanField(default=False, verbose_name='导出Excel')),
                 ('can_manage_users', models.BooleanField(default=False, verbose_name='用户管理')),
-                ('can_view_payback', models.BooleanField(default=False, verbose_name='回本预测')),
                 ('can_view_logs', models.BooleanField(default=False, verbose_name='查看操作日志')),
                 ('created_at', models.DateTimeField(auto_now_add=True, verbose_name='创建时间')),
                 ('updated_at', models.DateTimeField(auto_now=True, verbose_name='更新时间')),
