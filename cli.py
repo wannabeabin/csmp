@@ -624,8 +624,40 @@ def _ensure_admin():
     _warn('请检查数据库连接/权限后重试，或手动执行：python manage.py createsuperuser')
 
 
+def _ensure_env_file():
+    """首次运行时生成 .env
+
+    DEBUG 默认 False 后，没有 .env 的新部署会被启动校验拦下。CLI 是
+    「开箱即用」入口，这里生成一份可运行的配置：随机密钥 + 生产模式
+    + 允许所有主机（内网/局域网直接访问）。用户可随时编辑该文件。
+    """
+    env_path = BASE_DIR / '.env'
+    if env_path.exists():
+        return
+    content = (
+        '# 由 cli.py 首次启动自动生成，可按需修改\n'
+        f'DJANGO_SECRET_KEY={secrets.token_urlsafe(50)}\n'
+        'DJANGO_DEBUG=False\n'
+        'ALLOWED_HOSTS=*\n'
+        'CSMP_ADMIN_USERNAME=admin\n'
+        'CSMP_ADMIN_EMAIL=admin@example.com\n'
+        'PORT=8000\n'
+    )
+    try:
+        env_path.write_text(content, encoding='utf-8')
+        _info('未找到 .env，已自动生成（DEBUG=False，随机密钥）')
+        # 让当前进程也拿到新配置，后续 _ensure_admin 等读取同一套值
+        _load_env_file(env_path)
+    except OSError as e:
+        _warn(f'生成 .env 失败：{e}；请手动复制 .env.example 为 .env')
+
+
 def _prepare():
     """环境准备：检查依赖、构建前端、迁移数据库"""
+    # 首次运行先生成 .env，否则 DEBUG 默认 False 时服务会因缺少
+    # 密钥/ALLOWED_HOSTS 拒绝启动
+    _ensure_env_file()
+
     # 逐个核对关键依赖，缺任意一个就整体补装一次
     missing = _missing_deps()
     if missing:

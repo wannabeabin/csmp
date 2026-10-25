@@ -35,7 +35,7 @@
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
+          <el-button type="primary" @click="handleQuery"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
           <el-button
             v-if="canExport"
@@ -367,13 +367,17 @@ const props = defineProps({
 
 const userStore = useUserStore()
 
+// 汽车/单车结算是两个独立权限模块（car_settlements / bike_settlements）
+const settlementModule = computed(() =>
+  props.settlementType === 'car' ? 'car_settlements' : 'bike_settlements'
+)
 const canEdit = computed(() =>
   props.settlementType === 'car'
     ? userStore.hasPerm('can_edit_car_settlements')
     : userStore.hasPerm('can_edit_bike_settlements')
 )
-const canImport = computed(() => userStore.hasPerm('can_import'))
-const canExport = computed(() => userStore.hasPerm('can_export'))
+const canImport = computed(() => userStore.hasModulePerm(settlementModule.value, 'import'))
+const canExport = computed(() => userStore.hasModulePerm(settlementModule.value, 'export'))
 const feeTypeOptions = ref([])
 
 const paymentMethodOptions = ['银行转账', '微信', '支付宝', '现金', '其他']
@@ -498,6 +502,12 @@ const loadList = async () => {
   } finally {
     loading.value = false
   }
+}
+
+// 查询时回到第一页，避免在第 N 页查到空结果
+const handleQuery = () => {
+  currentPage.value = 1
+  loadList()
 }
 
 const resetFilter = () => {

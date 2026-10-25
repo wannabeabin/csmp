@@ -23,10 +23,10 @@
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
+          <el-button type="primary" @click="handleQuery"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
           <el-button
-            v-if="userStore.hasPerm('can_export')"
+            v-if="canExport"
             type="success"
             :loading="exportLoading"
             @click="handleExportExcel"
@@ -42,14 +42,14 @@
       <div class="table-toolbar">
         <div class="toolbar-left">
           <el-button
-            v-if="canEdit"
+            v-if="canCreate"
             type="primary"
             @click="handleAdd"
           >
             <el-icon><Plus /></el-icon>新增合同
           </el-button>
           <el-button
-            v-if="canEdit"
+            v-if="canCreate"
             @click="handleBatchAdd"
           >
             <el-icon><DocumentCopy /></el-icon>批量新增
@@ -59,13 +59,6 @@
             @click="handleImport"
           >
             <el-icon><Upload /></el-icon>导入
-          </el-button>
-          <el-button
-            v-if="canExport"
-            type="success"
-            @click="handleExport"
-          >
-            <el-icon><Download /></el-icon>导出
           </el-button>
         </div>
         <div class="toolbar-right">
@@ -106,14 +99,14 @@
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="handleView(row)">查看</el-button>
             <el-button
-              v-if="canEdit"
+              v-if="canUpdate"
               link
               type="primary"
               size="small"
               @click="handleEdit(row)"
             >编辑</el-button>
             <el-button
-              v-if="canEdit"
+              v-if="canDelete"
               link
               type="danger"
               size="small"
@@ -311,7 +304,7 @@
             <div v-else>
               <el-alert
                 v-if="dialogMode === 'add'"
-                title="合同记录创建后不可删除，请确认上传的文件正确。"
+                title="合同记录创建后不可删除；附件可选，后续可在编辑时补充。"
                 type="warning"
                 show-icon
                 :closable="false"
@@ -354,7 +347,7 @@
       <template #footer>
         <el-button @click="dialogVisible = false">{{ dialogMode === 'view' ? '关闭' : '取消' }}</el-button>
         <el-button
-          v-if="dialogMode !== 'view' && canEdit"
+          v-if="dialogMode !== 'view' && canSubmit"
           type="primary"
           :loading="submitLoading"
           @click="handleSubmit"
@@ -387,7 +380,6 @@ import {
   deleteContract,
   uploadContractFile,
   downloadContractFile,
-  exportData,
   exportQueryExcel,
 } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -403,13 +395,15 @@ const props = defineProps({
 
 const userStore = useUserStore()
 
-const canEdit = computed(() =>
-  props.contractType === 'car'
-    ? userStore.hasPerm('can_edit_car_contracts')
-    : userStore.hasPerm('can_edit_bike_contracts')
+// 汽车/单车合同是两个独立权限模块（car_contracts / bike_contracts）
+const contractModule = computed(() =>
+  props.contractType === 'car' ? 'car_contracts' : 'bike_contracts'
 )
-const canImport = computed(() => userStore.hasPerm('can_import'))
-const canExport = computed(() => userStore.hasPerm('can_export'))
+const canCreate = computed(() => userStore.hasModulePerm(contractModule.value, 'create'))
+const canUpdate = computed(() => userStore.hasModulePerm(contractModule.value, 'update'))
+const canDelete = computed(() => userStore.hasModulePerm(contractModule.value, 'delete'))
+const canImport = computed(() => userStore.hasModulePerm(contractModule.value, 'import'))
+const canExport = computed(() => userStore.hasModulePerm(contractModule.value, 'export'))
 
 const statusOptions = ['进行中', '已终止']
 const typeOptions = ['项目合同', '框架协议', '补充协议', '施工', '借款', '通知', '撤场转让']
@@ -478,6 +472,12 @@ const loadList = async () => {
   }
 }
 
+// 查询时回到第一页，避免在第 N 页查到空结果
+const handleQuery = () => {
+  currentPage.value = 1
+  loadList()
+}
+
 const resetFilter = () => {
   filterForm.status = ''
   filterForm.contract_type = ''
@@ -500,6 +500,9 @@ const handleSizeChange = (size) => {
 // 新增/编辑弹窗
 const dialogVisible = ref(false)
 const dialogMode = ref('add') // add / edit / view
+const canSubmit = computed(() =>
+  dialogMode.value === 'add' ? canCreate.value : canUpdate.value
+)
 const formRef = ref(null)
 const submitLoading = ref(false)
 const activeTab = ref('basic')
@@ -605,12 +608,6 @@ const handleSubmit = async () => {
   } catch (e) {
     return
   }
-  // 新增模式：文件必填
-  if (dialogMode.value === 'add' && !selectedFile.value) {
-    ElMessage.warning('请上传合同文件')
-    activeTab.value = 'file'
-    return
-  }
   submitLoading.value = true
   try {
     const isAdd = dialogMode.value === 'add'
@@ -683,22 +680,6 @@ const importDialogVisible = ref(false)
 
 const handleImport = () => {
   importDialogVisible.value = true
-}
-
-// 导出
-const handleExport = async () => {
-  const dataType = `${props.contractType}-contracts`
-  const params = {
-    status: filterForm.status,
-    contract_type: filterForm.contract_type,
-    search: filterForm.search,
-  }
-  try {
-    await exportData(dataType, params)
-    ElMessage.success('导出成功')
-  } catch (e) {
-    ElMessage.error(e.message || '导出失败')
-  }
 }
 
 // 导出Excel（查询结果）

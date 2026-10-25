@@ -26,7 +26,7 @@
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
           <el-button
-            v-if="userStore.hasPerm('can_export')"
+            v-if="canExport"
             type="success"
             :loading="exportLoading"
             @click="handleExportExcel"
@@ -303,11 +303,16 @@ const props = defineProps({
 })
 
 const userStore = useUserStore()
+// 汽车/单车项目文件是两个独立权限模块（car_project_files / bike_project_files）
+const fileModule = computed(() =>
+  props.fileType === 'car' ? 'car_project_files' : 'bike_project_files'
+)
 const canEdit = computed(() =>
   props.fileType === 'car'
     ? userStore.hasPerm('can_edit_car_project_files')
     : userStore.hasPerm('can_edit_bike_project_files')
 )
+const canExport = computed(() => userStore.hasModulePerm(fileModule.value, 'export'))
 
 const isCar = computed(() => props.fileType === 'car')
 

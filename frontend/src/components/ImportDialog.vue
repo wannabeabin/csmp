@@ -36,11 +36,8 @@
           show-icon
         />
         <div v-if="importResult.errors?.length" class="error-list">
-          <div v-for="(err, i) in importResult.errors.slice(0, 10)" :key="i" class="error-item">
+          <div v-for="(err, i) in importResult.errors" :key="i" class="error-item">
             {{ err }}
-          </div>
-          <div v-if="importResult.errors.length > 10" class="error-more">
-            ...还有 {{ importResult.errors.length - 10 }} 条错误
           </div>
         </div>
       </div>
@@ -123,3 +120,19 @@ const handleSubmit = async () => {
   }
 }
 </script>
+
+<style scoped>
+/* 后端最多返回 100 条错误，全部展示并限制高度，避免弹窗被撑爆 */
+.error-list {
+  margin-top: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 13px;
+  color: var(--el-color-danger);
+  line-height: 1.6;
+}
+
+.error-item {
+  padding: 2px 0;
+}
+</style>

@@ -74,7 +74,7 @@
         <el-tab-pane :label="'重置申请' + (pendingCount > 0 ? ' (' + pendingCount + ')' : '')" name="reset">
           <div class="table-toolbar">
             <div class="toolbar-left">
-              <el-radio-group v-model="resetFilter" size="small" @change="loadResetList">
+              <el-radio-group v-model="resetFilter" size="small" @change="handleResetFilterChange">
                 <el-radio-button label="">全部</el-radio-button>
                 <el-radio-button label="pending">待处理</el-radio-button>
                 <el-radio-button label="approved">已重置</el-radio-button>
@@ -120,6 +120,18 @@
               </template>
             </el-table-column>
           </el-table>
+
+          <div class="pagination">
+            <el-pagination
+              v-model:current-page="resetPage"
+              v-model:page-size="resetPageSize"
+              :page-sizes="[10, 20, 50]"
+              :total="resetTotal"
+              layout="total, sizes, prev, pager, next, jumper"
+              @size-change="handleResetPageSizeChange"
+              @current-change="handleResetPageChange"
+            />
+          </div>
         </el-tab-pane>
       </el-tabs>
     </el-card>
@@ -246,6 +258,9 @@ const resetFilter = ref('')
 const resetLoading = ref(false)
 const resetList = ref([])
 const pendingCount = ref(0)
+const resetPage = ref(1)
+const resetPageSize = ref(20)
+const resetTotal = ref(0)
 
 const handleTabChange = (tab) => {
   if (tab === 'reset') {
@@ -256,14 +271,35 @@ const handleTabChange = (tab) => {
 const loadResetList = async () => {
   resetLoading.value = true
   try {
-    const params = {}
+    const params = {
+      page: resetPage.value,
+      page_size: resetPageSize.value,
+    }
     if (resetFilter.value) params.status = resetFilter.value
     const res = await getPasswordResetList(params)
     resetList.value = res.results || []
+    resetTotal.value = res.count || 0
     pendingCount.value = res.pending_count || 0
   } finally {
     resetLoading.value = false
   }
+}
+
+// 切换筛选条件时回到第一页
+const handleResetFilterChange = () => {
+  resetPage.value = 1
+  loadResetList()
+}
+
+const handleResetPageChange = (page) => {
+  resetPage.value = page
+  loadResetList()
+}
+
+const handleResetPageSizeChange = (size) => {
+  resetPageSize.value = size
+  resetPage.value = 1
+  loadResetList()
 }
 
 const handleApprove = async (row) => {

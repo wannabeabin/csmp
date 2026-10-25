@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from django.contrib.auth.models import User
 from django.core.exceptions import ObjectDoesNotExist
@@ -947,8 +948,12 @@ class PasswordResetRequest(models.Model):
     reason = models.TextField('申请原因', max_length=500, blank=True, null=True)
     status = models.CharField('状态', max_length=20, choices=STATUS_CHOICES, default='pending')
 
-    # 处理结果
-    temp_password = models.CharField('临时密码', max_length=50, blank=True, null=True)
+    # 临时密码用 Django signing 封装后存储，不在库里留明文；
+    # 处理完成 7 天内管理员列表仍可解密查看，逾期不再下发。
+    temp_password = models.TextField(
+        '临时密码', blank=True, null=True,
+        help_text='签名封装后的临时密码，仅处理完成 7 天内可解密展示',
+    )
     handled_by = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
@@ -1011,6 +1016,7 @@ class OperationLog(models.Model):
         ('user_profiles', '用户账号'),
         ('roles', '角色权限'),
         ('business_types', '类型字典'),
+        ('password_reset_requests', '密码重置申请'),
     ]
 
     user = models.ForeignKey(
@@ -1051,11 +1057,24 @@ class OperationLog(models.Model):
 
     @staticmethod
     def _request_meta(request):
-        """从请求中提取操作人与来源 IP"""
+        """从请求中提取操作人与来源 IP
+
+        X-Forwarded-For 是客户端可伪造的请求头。只有部署在可信反向代理
+        后、并显式设置 NUM_PROXIES（代理层数）时才采信，且按层数从右往左
+        取，不能直接拿第一段——否则攻击者填一个假 IP 就能污染审计记录。
+        """
         user = request.user if request.user.is_authenticated else None
         username = user.username if user else '匿名'
+        num_proxies = getattr(settings, 'REQUEST_NUM_PROXIES', 0)
         xff = request.META.get('HTTP_X_FORWARDED_FOR')
-        ip = xff.split(',')[0].strip() if xff else request.META.get('REMOTE_ADDR', '')
+        if xff and num_proxies > 0:
+            parts = [part.strip() for part in xff.split(',') if part.strip()]
+            if len(parts) >= num_proxies:
+                ip = parts[-num_proxies]
+            else:
+                ip = parts[0] if parts else ''
+        else:
+            ip = request.META.get('REMOTE_ADDR', '')
         return user, username, ip
 
     @staticmethod

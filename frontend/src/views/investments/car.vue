@@ -38,7 +38,7 @@
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
           <el-button
-            v-if="userStore.hasPerm('can_export')"
+            v-if="canExport"
             type="success"
             :loading="exportLoading"
             @click="handleExport"
@@ -54,7 +54,7 @@
       <div class="table-toolbar">
         <div class="toolbar-left">
           <el-button
-            v-if="canEdit"
+            v-if="canCreate"
             type="primary"
             @click="handleAdd"
           >
@@ -99,14 +99,14 @@
         <el-table-column label="操作" width="140" fixed="right" align="center">
           <template #default="{ row }">
             <el-button
-              v-if="canEdit"
+              v-if="canUpdate"
               link
               type="primary"
               size="small"
               @click="handleEdit(row)"
             >编辑</el-button>
             <el-button
-              v-if="canEdit"
+              v-if="canDelete"
               link
               type="danger"
               size="small"
@@ -295,7 +295,7 @@
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button
-          v-if="canEdit"
+          v-if="canSubmit"
           type="primary"
           :loading="submitLoading"
           @click="handleSubmit"
@@ -328,7 +328,14 @@ const props = defineProps({
 })
 
 const userStore = useUserStore()
-const canEdit = computed(() => userStore.hasPerm('can_edit_investments'))
+// 汽车/单车投入是两个独立权限模块（car_investments / bike_investments）
+const investModule = computed(() =>
+  props.investmentType === 'car' ? 'car_investments' : 'bike_investments'
+)
+const canExport = computed(() => userStore.hasModulePerm(investModule.value, 'export'))
+const canCreate = computed(() => userStore.hasModulePerm(investModule.value, 'create'))
+const canUpdate = computed(() => userStore.hasModulePerm(investModule.value, 'update'))
+const canDelete = computed(() => userStore.hasModulePerm(investModule.value, 'delete'))
 
 const investmentTypeOptions = ref([])
 
@@ -456,6 +463,9 @@ const handleSizeChange = (size) => {
 // 弹窗
 const dialogVisible = ref(false)
 const dialogMode = ref('add')
+const canSubmit = computed(() =>
+  dialogMode.value === 'add' ? canCreate.value : canUpdate.value
+)
 const formRef = ref(null)
 const submitLoading = ref(false)
 

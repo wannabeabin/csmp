@@ -100,10 +100,24 @@ class ContractExpiryWarningView(APIView):
         # 按剩余天数升序排列
         all_list.sort(key=lambda x: x['days_left'])
 
+        # 预警名单可能很长（一次到期几十上百个小区），分页返回避免整包撑大响应
+        try:
+            page = int(request.query_params.get('page', 1))
+            page_size = int(request.query_params.get('page_size', 50))
+        except (ValueError, TypeError):
+            page, page_size = 1, 50
+        page = max(page, 1)
+        page_size = min(max(page_size, 1), 200)
+
+        total = len(all_list)
+        start = (page - 1) * page_size
+
         return Response({
             'warning_days': days,
-            'total_count': len(all_list),
+            'total_count': total,
             'car_count': len(car_list),
             'bike_count': len(bike_list),
-            'list': all_list,
+            'page': page,
+            'page_size': page_size,
+            'list': all_list[start:start + page_size],
         })

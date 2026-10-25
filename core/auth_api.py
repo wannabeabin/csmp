@@ -1,6 +1,7 @@
 """
 认证相关 API：登录、登出、获取当前用户信息
 """
+import logging
 from datetime import timedelta
 
 from drf_spectacular.utils import extend_schema, OpenApiTypes
@@ -8,6 +9,7 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.views import APIView
@@ -16,8 +18,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authtoken.models import Token
 from rest_framework.throttling import ScopedRateThrottle
 
-from .models import PasswordResetRequest, UserProfile
+from .models import OperationLog, PasswordResetRequest, UserProfile
+from .password_reset_api import _seal_temp_password
 from . import rbac
+
+logger = logging.getLogger(__name__)
 
 
 def get_user_permissions(user):
@@ -89,8 +94,11 @@ class LoginView(APIView):
         # 临时密码只能在一周内使用，且用过即从库里清掉：
         # 原实现只在申请列表里隐藏 7 天后的明文，认证侧没有过期判断，
         # 数据库里的明文也永久保留，泄露后可以长期登录
+        # 库中存的是签名封装值；同时匹配明文分支以兼容升级前的历史记录
         temp_req = PasswordResetRequest.objects.filter(
-            requester=user, status='approved', temp_password=password,
+            requester=user, status='approved',
+        ).filter(
+            Q(temp_password=_seal_temp_password(password)) | Q(temp_password=password)
         ).order_by('-handled_at').first()
         if temp_req:
             deadline = timezone.now() - timedelta(days=7)
@@ -200,6 +208,17 @@ class UserInfoView(APIView):
             # 密码变更后旧令牌一律作废，强制重新登录
             Token.objects.filter(user=user).delete()
             profile.save()
+
+            # 改密属于账号安全操作，必须留痕；审计失败不影响改密结果
+            try:
+                OperationLog.log(
+                    request, 'update', 'user_profiles', user.id,
+                    record_desc=f'修改密码：{user.username}',
+                    changes={'password': ['已修改', '已修改']},
+                )
+            except Exception:
+                logger.warning('修改密码操作日志写入失败（%s）', user.username, exc_info=True)
+
             return Response({'message': '密码修改成功，请重新登录'})
 
         user.save()

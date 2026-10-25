@@ -116,7 +116,7 @@
       :close-on-press-escape="false"
     >
       <el-alert
-        :title="`您有 ${warningList.length} 份合同将在 ${warningDays} 天内到期，请及时处理`"
+        :title="`您有 ${warningTotal} 份合同将在 ${warningDays} 天内到期，请及时处理`"
         type="warning"
         show-icon
         style="margin-bottom: 16px"
@@ -136,6 +136,9 @@
         </el-table-column>
         <el-table-column prop="status" label="状态" width="80" align="center" />
       </el-table>
+      <div v-if="warningTotal > warningList.length" class="warning-more-tip">
+        共 {{ warningTotal }} 条，此处仅展示最近到期的 {{ warningList.length }} 条，完整名单请到合同列表按到期日筛选。
+      </div>
       <template #footer>
         <el-button type="primary" @click="warningVisible = false">我知道了</el-button>
       </template>
@@ -150,6 +153,7 @@ import { getDashboard, getExpiryWarning } from '@/api'
 
 const dashboard = ref(null)
 const warningList = ref([])
+const warningTotal = ref(0)
 const warningVisible = ref(false)
 // 预警天数由后端 settings.CONTRACT_EXPIRE_WARNING_DAYS 决定，前端不要再写死
 const warningDays = ref(60)
@@ -180,7 +184,8 @@ const loadWarning = async () => {
     const res = await getExpiryWarning()
     warningDays.value = res.warning_days ?? 60
     warningList.value = res.list || []
-    if (warningList.value.length > 0) {
+    warningTotal.value = res.total_count ?? warningList.value.length
+    if (warningTotal.value > 0) {
       warningVisible.value = true
     }
   } catch (e) {
@@ -406,5 +411,11 @@ onBeforeUnmount(() => {
 
 .summary-value.unpaid {
   color: var(--el-color-danger);
+}
+
+.warning-more-tip {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 </style>

@@ -35,7 +35,10 @@ _SECRET_KEY_INSECURE_DEFAULT = 'django-insecure-8nqgl_nx-x+z#ch4)fo9!gr7^(hi53!!
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', _SECRET_KEY_INSECURE_DEFAULT)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
+# 默认 False：忘记配置时按生产模式启动并接受启动校验，而不是带着
+# 可预测密钥、ALLOWED_HOSTS=* 和全放开 CORS 直接上线。
+# 本地开发在 .env 中显式设置 DJANGO_DEBUG=True 即可。
+DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() in ('true', '1', 'yes')
 
 # 生产配置问题先收集，不在 settings 里直接抛异常。
 # settings 在每条 manage.py 命令时都会导入，在这里 raise 会让

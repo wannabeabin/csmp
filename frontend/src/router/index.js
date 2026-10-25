@@ -72,13 +72,13 @@ const routes = [
         path: 'car-investments',
         name: 'CarInvestments',
         component: () => import('@/views/investments/car.vue'),
-        meta: { title: '汽车投入', icon: 'Coin', perm: 'can_view_investments' },
+        meta: { title: '汽车投入', icon: 'Coin', perm: 'can_view_car_investments' },
       },
       {
         path: 'bike-investments',
         name: 'BikeInvestments',
         component: () => import('@/views/investments/bike.vue'),
-        meta: { title: '单车投入', icon: 'CreditCard', perm: 'can_view_investments' },
+        meta: { title: '单车投入', icon: 'CreditCard', perm: 'can_view_bike_investments' },
       },
       {
         path: 'misc',

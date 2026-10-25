@@ -81,7 +81,7 @@ class ProjectImportTests(APITestCase):
         content = build_xlsx(
             PROJECT_HEADERS,
             [['P701', '第二次改名', '未设置', '未设置', '66好运', '广州帝能云科技股份有限公司',
-              '', '', '', '', '已撤场', '', '', '']],
+              '', '', '', '', '已撤场', '', '2024-06-01 00:00:00', '']],
         )
         self._upload(content)
 

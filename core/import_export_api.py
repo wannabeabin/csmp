@@ -4,6 +4,8 @@
 """
 from drf_spectacular.utils import extend_schema, OpenApiTypes
 import io
+import logging
+import zipfile
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from django.db import models
@@ -28,7 +30,9 @@ from .models import (
     BusinessType,
 )
 from .permissions import user_has_perm
-from .views.common import excel_text
+from .views.common import excel_text, MAX_EXPORT_ROWS
+
+logger = logging.getLogger(__name__)
 
 # 单次导入行数上限：超过后请求会长时间占用 worker，且错误信息难以阅读
 MAX_IMPORT_ROWS = 5000
@@ -36,6 +40,10 @@ MAX_IMPORT_ROWS = 5000
 # 导入文件大小上限：load_workbook 会把整个 zip 解压进内存，
 # 一个几百 MB 的 xlsx 足以把 worker 拖死，必须在解析前拦截
 MAX_IMPORT_FILE_SIZE = 10 * 1024 * 1024
+
+# 解压后的总大小上限：xlsx 本质是 zip，10MB 的压缩包可能解压出
+# 几 GB 内容（压缩炸弹），只看上传文件大小拦不住，必须看解压总大小。
+MAX_IMPORT_UNCOMPRESSED_SIZE = 100 * 1024 * 1024
 
 
 # 数据类型 → 操作日志的表名（与 OperationLog.TABLE_CHOICES 保持一致）
@@ -515,7 +523,22 @@ class ImportView(APIView):
             )
 
         try:
-            wb = load_workbook(file_obj, data_only=True)
+            # xlsx 是 zip 容器：先看解压后的总大小，防止 10MB 的压缩炸弹
+            # 在 load_workbook 里膨胀成几 GB
+            file_obj.seek(0)
+            with zipfile.ZipFile(file_obj) as archive:
+                uncompressed = sum(item.file_size for item in archive.infolist())
+            if uncompressed > MAX_IMPORT_UNCOMPRESSED_SIZE:
+                return Response(
+                    {'error': (
+                        f'文件解压后超过 {MAX_IMPORT_UNCOMPRESSED_SIZE // (1024 * 1024)}MB，'
+                        '请拆分后分批导入'
+                    )},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            file_obj.seek(0)
+            # read_only 模式按行流式读取，避免把整张工作表一次性载入内存
+            wb = load_workbook(file_obj, data_only=True, read_only=True)
             ws = wb.active
         except Exception as e:
             return Response({'error': f'文件解析失败: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
@@ -530,6 +553,7 @@ class ImportView(APIView):
             all_rows.append(row)
             if len(all_rows) > MAX_IMPORT_ROWS + 2:
                 break
+        wb.close()
         if not all_rows:
             return Response({'error': '文件中没有数据'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -680,7 +704,9 @@ class ImportView(APIView):
                     items,
                 )
             except Exception:
-                pass
+                logger.warning(
+                    '导入操作日志写入失败（%s）', data_type, exc_info=True,
+                )
 
         return Response({
             'message': (
@@ -789,6 +815,17 @@ class ExportView(APIView):
                 )
 
         queryset = queryset.order_by('-id')
+
+        # 行数上限：openpyxl 会整表驻留内存，超过上限先让用户缩小范围
+        total = queryset.count()
+        if total > MAX_EXPORT_ROWS:
+            return Response(
+                {'error': (
+                    f'本次导出 {total} 行，超过单次上限 {MAX_EXPORT_ROWS} 行；'
+                    '请缩小筛选范围后重试'
+                )},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         # 生成 Excel
         wb = Workbook()

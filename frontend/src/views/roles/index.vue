@@ -6,7 +6,7 @@
           <el-button v-if="canEdit" type="primary" @click="handleAdd">
             <el-icon><Plus /></el-icon>新增角色
           </el-button>
-          <span class="toolbar-count">共 {{ roles.length }} 个角色</span>
+          <span class="toolbar-count">共 {{ total }} 个角色</span>
         </div>
         <div class="toolbar-right">
           <el-button :loading="loading" @click="loadRoles">
@@ -51,6 +51,18 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <div class="pagination">
+        <el-pagination
+          v-model:current-page="currentPage"
+          v-model:page-size="pageSize"
+          :page-sizes="[10, 20, 50, 100]"
+          :total="total"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="handleSizeChange"
+          @current-change="handlePageChange"
+        />
+      </div>
     </el-card>
 
     <el-dialog
@@ -151,6 +163,9 @@ const loading = ref(false)
 const metaLoading = ref(false)
 const submitLoading = ref(false)
 const roles = ref([])
+const currentPage = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
 
 const meta = reactive({ modules: [], actions: [], scopes: [], ceiling: {}, isSuperuser: true })
 const matrixRows = computed(() =>
@@ -215,11 +230,26 @@ const loadMeta = async () => {
 const loadRoles = async () => {
   loading.value = true
   try {
-    const res = await getRoleList()
+    const res = await getRoleList({
+      page: currentPage.value,
+      page_size: pageSize.value,
+    })
     roles.value = res.results || res || []
+    total.value = res.count ?? roles.value.length
   } finally {
     loading.value = false
   }
+}
+
+const handlePageChange = (page) => {
+  currentPage.value = page
+  loadRoles()
+}
+
+const handleSizeChange = (size) => {
+  pageSize.value = size
+  currentPage.value = 1
+  loadRoles()
 }
 
 /** 把已保存的矩阵补齐成完整表格：未设置的键一律 'none' */

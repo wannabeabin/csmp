@@ -1,14 +1,14 @@
 Django>=5.2,<5.3
-djangorestframework>=3.18,<3.19
+djangorestframework>=3.16,<3.19
 django-cors-headers>=4.9,<4.10
-django-filter>=26.1,<26.2
+django-filter>=25,<27
 openpyxl>=3.1
 psutil>=5.9
 python-dotenv>=1.0
 # 生产 WSGI 服务器（Windows 不支持，cli.py 会自动回退 runserver）
 gunicorn>=21.2; sys_platform != "win32"
 # OpenAPI 3 文档（/api/docs/）
-drf-spectacular>=0.30
+drf-spectacular>=0.28,<0.31
 
 # ---------- 数据库驱动 ----------
 # SQLite 无需额外驱动（默认）。切换数据库时必须单独安装，本文件不默认安装：

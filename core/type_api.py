@@ -44,6 +44,10 @@ class BusinessTypeSerializer(serializers.ModelSerializer):
 
     def get_used_count(self, obj) -> int:
         """已被多少条业务记录使用，用于提示「不能直接删」"""
+        # 列表接口已用子查询批量标注，避免每条类型各打 7 次 COUNT
+        annotated = getattr(obj, 'used_total', None)
+        if annotated is not None:
+            return annotated
         return _used_count(obj)
 
     def validate_name(self, value):
@@ -85,6 +89,45 @@ def _used_count(biz_type):
     )
 
 
+# (业务模型, 指向 BusinessType 的字段)
+_TYPE_REFERENCES = [
+    (CarSettlement, 'fee_type'),
+    (BikeSettlement, 'fee_type'),
+    (CarProjectInvestment, 'investment_type'),
+    (BikeProjectInvestment, 'investment_type'),
+    (CarProjectFile, 'file_type'),
+    (BikeProjectFile, 'file_type'),
+    (MiscRecord, 'record_type'),
+]
+
+
+def _with_used_count(queryset):
+    """用相关子查询给列表批量标注引用次数
+
+    列表一页可能几十条类型，逐条调用 ``_used_count`` 就是几十 × 7 次
+    COUNT；这里每条类型只跑一次带子查询的 SELECT。
+    """
+    from django.db.models import Count, IntegerField, OuterRef, Subquery, Value
+    from django.db.models.functions import Coalesce
+
+    def count_for(model, field):
+        return Coalesce(
+            Subquery(
+                model.objects.filter(**{field: OuterRef('pk')})
+                .values(field)
+                .annotate(total=Count('pk'))
+                .values('total'),
+                output_field=IntegerField(),
+            ),
+            Value(0),
+        )
+
+    total = count_for(*_TYPE_REFERENCES[0])
+    for model, field in _TYPE_REFERENCES[1:]:
+        total = total + count_for(model, field)
+    return queryset.annotate(used_total=total)
+
+
 class BusinessTypeViewSet(viewsets.ModelViewSet):
     """类型字典的增删改查"""
 
@@ -94,7 +137,7 @@ class BusinessTypeViewSet(viewsets.ModelViewSet):
     serializer_class = BusinessTypeSerializer
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        queryset = _with_used_count(super().get_queryset())
         scope = self.request.query_params.get('scope')
         if scope in dict(BusinessType.SCOPE_CHOICES):
             queryset = queryset.filter(scope=scope)

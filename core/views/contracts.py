@@ -461,6 +461,11 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
                 status=status.HTTP_400_BAD_REQUEST,
             )
         queryset = self.get_queryset().filter(contract_code=contract_code)
+        # 批量新增按项目逐条建合同，同一编号可能对应上百条记录，需分页
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
 

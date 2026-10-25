@@ -120,14 +120,12 @@ class PartnerDropdownTests(FixBaseTests):
             name='某公司', bank_name='工商银行', bank_account='6222001234567890',
         )
 
-    def test_active_without_permission_returns_names_only(self):
-        """没有往来单位权限也要能拿到下拉选项（结算表单要选收款方）"""
+    def test_active_requires_related_module_permission(self):
+        """与结算/投入无关的用户不能借下拉接口枚举往来单位"""
         user = self._user('fix_misc')
         self._assign(user, self._role('fix_r4', {'misc.view': 'all'}))
         response = self._as(user).get('/api/business-partners/active/')
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(set(response.data[0]), {'id', 'name'})
+        self.assertEqual(response.status_code, 403)
 
     def test_active_includes_bank_info_for_viewers(self):
         """有 partners.view 的用户需要带出账号（结算表单自动填充）"""

@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin
 from .models import (
     BusinessPartner,
@@ -24,8 +25,48 @@ from .models import (
 # 项目管理 Admin
 # ============================================================
 
+class BaseProjectAdminForm(forms.ModelForm):
+    """后台保存项目时复用与 API 一致的关键校验
+
+    Admin 走的是 ModelForm，不经过 DRF 序列化器；不补这一层，后台就能
+    把项目改成「已撤场却没有撤场时间」，或在还有进行中合同时直接撤场。
+    """
+
+    class Meta:
+        fields = '__all__'
+
+    def clean(self):
+        cleaned = super().clean()
+        status = cleaned.get('status') or getattr(self.instance, 'status', None)
+        built = cleaned.get('built_at', getattr(self.instance, 'built_at', None))
+        end = cleaned.get('end_at', getattr(self.instance, 'end_at', None))
+
+        if built and end and end < built:
+            self.add_error('end_at', '撤场时间不能早于建站时间')
+        if status == '已撤场' and not end:
+            self.add_error('end_at', '项目状态为「已撤场」时必须填写撤场时间')
+
+        if (
+            self.instance.pk
+            and status == '已撤场'
+            and self.instance.status != '已撤场'
+        ):
+            active = self.instance.contracts.filter(status='进行中')
+            count = active.count()
+            if count:
+                codes = list(active.values_list('contract_code', flat=True)[:5])
+                suffix = ' 等' if count > len(codes) else ''
+                self.add_error(
+                    'status',
+                    f'该项目还有 {count} 份进行中的合同（{"、".join(codes)}{suffix}），'
+                    '请先全部终止后再撤场',
+                )
+        return cleaned
+
+
 class BaseProjectAdmin(admin.ModelAdmin):
     """项目主数据通用 Admin"""
+    form = BaseProjectAdminForm
     list_display = [
         'project_id', 'project_name', 'platform_tag', 'cooperation_mode',
         'city', 'status', 'built_at', 'is_active',
@@ -79,8 +120,68 @@ class BikeProjectAdmin(BaseProjectAdmin):
 # 合同管理 Admin
 # ============================================================
 
+class BaseContractAdminForm(forms.ModelForm):
+    """后台保存合同时复用与 API 一致的关键校验
+
+    合同编号在同一项目内必须唯一（导入按「项目 + 编号」定位记录），
+    日期与押金字段的自洽关系也不能只在 API 层拦。
+    """
+
+    class Meta:
+        fields = '__all__'
+
+    def clean(self):
+        cleaned = super().clean()
+        project = cleaned.get('project') or getattr(self.instance, 'project', None)
+        code = cleaned.get('contract_code', getattr(self.instance, 'contract_code', ''))
+
+        start = cleaned.get('start_date', getattr(self.instance, 'start_date', None))
+        end = cleaned.get('end_date', getattr(self.instance, 'end_date', None))
+        if start and end and end < start:
+            self.add_error('end_date', '结束日期不能早于开始日期')
+
+        deposit_status = (
+            cleaned.get('deposit_status')
+            or getattr(self.instance, 'deposit_status', '未支付')
+        )
+        amount = cleaned.get(
+            'deposit_amount', getattr(self.instance, 'deposit_amount', None),
+        )
+        paid = cleaned.get(
+            'deposit_paid_date', getattr(self.instance, 'deposit_paid_date', None),
+        )
+        returned = cleaned.get(
+            'deposit_return_date', getattr(self.instance, 'deposit_return_date', None),
+        )
+        if deposit_status != '未支付' and amount is not None and amount <= 0:
+            self.add_error('deposit_amount', '押金状态不是「未支付」时，押金金额必须大于 0')
+        if deposit_status in ('已支付', '已退还') and not paid:
+            self.add_error('deposit_paid_date', '押金已支付或已退还时必须填写支付日期')
+        if deposit_status == '已退还' and not returned:
+            self.add_error('deposit_return_date', '押金已退还时必须填写退还日期')
+        if paid and returned and returned < paid:
+            self.add_error('deposit_return_date', '押金退还日期不能早于支付日期')
+
+        if project and code:
+            duplicates = self._meta.model.objects.filter(
+                project=project, contract_code=code,
+            )
+            if self.instance.pk:
+                duplicates = duplicates.exclude(pk=self.instance.pk)
+            if duplicates.exists():
+                self.add_error('contract_code', '同一项目下已存在相同合同编号')
+
+        # 已撤场项目不再接受新合同；编辑历史合同不受限
+        if project and project.status == '已撤场' and not self.instance.pk:
+            self.add_error(
+                'project', f'项目「{project.project_name}」已撤场，不能新增合同',
+            )
+        return cleaned
+
+
 class BaseContractAdmin(admin.ModelAdmin):
     """合同管理通用 Admin"""
+    form = BaseContractAdminForm
     list_display = [
         'contract_code', 'project', 'contract_type', 'status', 'party_b',
         'sign_date', 'end_date', 'device_count',
@@ -537,7 +638,16 @@ class PasswordResetRequestAdmin(admin.ModelAdmin):
     list_display = ['requester', 'status', 'handled_by', 'created_at']
     list_filter = ['status', 'created_at']
     search_fields = ['requester__username', 'reason']
-    readonly_fields = ['created_at', 'updated_at', 'temp_password']
+    # 库里存的是签名封装值，后台不展示原始字段，改为解密后只读展示
+    exclude = ['temp_password']
+    readonly_fields = ['created_at', 'updated_at', 'temp_password_display']
+
+    def temp_password_display(self, obj):
+        from .password_reset_api import _reveal_temp_password
+
+        return _reveal_temp_password(obj.temp_password) or '—'
+
+    temp_password_display.short_description = '临时密码'
 
     def has_add_permission(self, request):
         return False

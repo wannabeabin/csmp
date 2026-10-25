@@ -75,9 +75,9 @@
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="合同文件" required>
+        <el-form-item label="合同文件">
           <el-alert
-            title="合同记录创建后不可删除，请确认上传的文件正确。"
+            title="合同记录创建后不可删除；附件可选，后续可在编辑时补充。"
             type="warning"
             show-icon
             :closable="false"
@@ -202,10 +202,6 @@ const handleSubmit = async () => {
     ElMessage.warning('请至少选择一个项目')
     return
   }
-  if (!batchFile.value) {
-    ElMessage.warning('请上传合同文件')
-    return
-  }
 
   loading.value = true
   try {
@@ -217,7 +213,10 @@ const handleSubmit = async () => {
         data.append(key, value)
       }
     }
-    data.append('file', batchFile.value)
+    // 附件可选，未选择时不传 file 字段
+    if (batchFile.value) {
+      data.append('file', batchFile.value)
+    }
 
     const res = await batchCreateContract(props.contractType, data)
     ElMessage.success(res.message || '批量创建成功')

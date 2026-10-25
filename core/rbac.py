@@ -86,6 +86,11 @@ LEGACY_VIEW_MAP = {
     'can_view_car_settlements': ['car_settlements.view'],
     'can_view_bike_settlements': ['bike_settlements.view'],
     'can_view_investments': ['car_investments.view', 'bike_investments.view'],
+    # 投入按业务线拆分后的细粒度键。UserProfile 上没有对应布尔位，
+    # legacy_matrix 取不到时按 False 处理，不影响旧数据；这里定义是为了
+    # 让 legacy_permissions 把它下发给前端（菜单/路由按此键判断）。
+    'can_view_car_investments': ['car_investments.view'],
+    'can_view_bike_investments': ['bike_investments.view'],
     'can_view_car_project_files': ['car_project_files.view'],
     'can_view_bike_project_files': ['bike_project_files.view'],
     # 「项目文件」旧位已被按业务线拆分的两个模块取代。保留映射，
@@ -106,6 +111,13 @@ LEGACY_EDIT_MAP = {
     'can_edit_bike_settlements': ['bike_settlements.create', 'bike_settlements.update', 'bike_settlements.delete'],
     'can_edit_investments': [
         'car_investments.create', 'car_investments.update', 'car_investments.delete',
+        'bike_investments.create', 'bike_investments.update', 'bike_investments.delete',
+    ],
+    # 与 can_view_car_investments 同理：仅供 legacy_permissions 下发前端
+    'can_edit_car_investments': [
+        'car_investments.create', 'car_investments.update', 'car_investments.delete',
+    ],
+    'can_edit_bike_investments': [
         'bike_investments.create', 'bike_investments.update', 'bike_investments.delete',
     ],
     'can_edit_car_project_files': [

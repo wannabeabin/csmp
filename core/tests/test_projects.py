@@ -59,7 +59,11 @@ class ProjectApiTests(APITestCase):
         pid = r.data['id']
         CarContract.objects.create(project_id='PA1', contract_code='HT-PA1')
 
-        r = self.client.patch(f'/api/car-projects/{pid}/', {'status': '已撤场'}, format='json')
+        r = self.client.patch(
+            f'/api/car-projects/{pid}/',
+            {'status': '已撤场', 'end_at': '2024-06-01 00:00:00'},
+            format='json',
+        )
         self.assertEqual(r.status_code, 400)
         self.assertIn('进行中的合同', str(r.data))
         self.assertIn('HT-PA1', str(r.data))
@@ -73,15 +77,32 @@ class ProjectApiTests(APITestCase):
             project_id='PA2', contract_code='HT-PA2', status='已终止',
         )
 
-        r = self.client.patch(f'/api/car-projects/{pid}/', {'status': '已撤场'}, format='json')
+        r = self.client.patch(
+            f'/api/car-projects/{pid}/',
+            {'status': '已撤场', 'end_at': '2024-06-01 00:00:00'},
+            format='json',
+        )
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(r.data['status'], '已撤场')
 
     def test_can_archive_project_without_contracts(self):
         r = self._create(project_id='PA3', project_name='无合同小区')
         pid = r.data['id']
-        r = self.client.patch(f'/api/car-projects/{pid}/', {'status': '已撤场'}, format='json')
+        r = self.client.patch(
+            f'/api/car-projects/{pid}/',
+            {'status': '已撤场', 'end_at': '2024-06-01 00:00:00'},
+            format='json',
+        )
         self.assertEqual(r.status_code, 200, r.data)
+
+    def test_archive_without_end_date_rejected(self):
+        """「已撤场」必须带撤场时间，否则报表无法按月份统计退出"""
+        r = self._create(project_id='PA4', project_name='缺撤场时间小区')
+        pid = r.data['id']
+        r = self.client.patch(f'/api/car-projects/{pid}/', {'status': '已撤场'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('end_at', r.data)
+        self.assertEqual(CarProject.objects.get(id=pid).status, '运营中')
 
     def test_unset_fields_roundtrip(self):
         r = self._create(project_id='P002', platform_tag='未设置', cooperation_mode='自营')

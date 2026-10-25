@@ -4,10 +4,12 @@
 - 管理员查看申请列表、处理申请（重置密码/拒绝）
 """
 from drf_spectacular.utils import extend_schema, OpenApiTypes
+import logging
 import secrets
 import string
 from datetime import timedelta
 from django.contrib.auth.models import User
+from django.core import signing
 from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework import status
@@ -17,7 +19,46 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.authtoken.models import Token
 from rest_framework.throttling import ScopedRateThrottle
 
-from .models import PasswordResetRequest
+from .models import OperationLog, PasswordResetRequest
+
+logger = logging.getLogger(__name__)
+
+# 临时密码在库中只保存签名封装后的值，避免数据库备份/误查泄露可直接登录的口令
+TEMP_PASSWORD_SALT = 'csmp.password-reset.temp'
+
+
+def _seal_temp_password(password):
+    """把临时密码签名封装后入库（同一密码输出稳定，便于登录时反查）"""
+    return signing.dumps(password, salt=TEMP_PASSWORD_SALT)
+
+
+def _reveal_temp_password(value):
+    """还原临时密码
+
+    升级前写入的历史记录是明文，解密失败时按原值返回，保证仍能展示；
+    新产生的记录都是封装值。
+    """
+    if not value:
+        return None
+    try:
+        return signing.loads(value, salt=TEMP_PASSWORD_SALT)
+    except signing.BadSignature:
+        return value
+
+
+def _write_log(request, req, action_desc, changes):
+    """写操作日志；审计失败不能影响重置密码本身"""
+    try:
+        OperationLog.log(
+            request,
+            'update',
+            'password_reset_requests',
+            req.id,
+            record_desc=f'{action_desc}：{req.requester.username}',
+            changes=changes,
+        )
+    except Exception:
+        logger.warning('密码重置操作日志写入失败（申请 #%s）', req.id, exc_info=True)
 
 
 def _is_admin(user, action='view'):
@@ -147,7 +188,7 @@ class PasswordResetListView(APIView):
                 'status': req.status,
                 'status_label': req.get_status_display(),
                 'temp_password': (
-                    req.temp_password
+                    _reveal_temp_password(req.temp_password)
                     if req.status == 'approved' and req.handled_at and req.handled_at >= reveal_deadline
                     else None
                 ),
@@ -200,11 +241,16 @@ class PasswordResetHandleView(APIView):
             Token.objects.filter(user=req.requester).delete()
 
             req.status = 'approved'
-            req.temp_password = temp_pwd
+            req.temp_password = _seal_temp_password(temp_pwd)
             req.handled_by = request.user
             req.handled_at = timezone.now()
             req.handle_remark = remark[:200]
             req.save()
+
+            _write_log(request, req, '重置密码', {
+                'status': ['pending', 'approved'],
+                'requester': req.requester.username,
+            })
 
             return Response({
                 'message': '密码已重置',
@@ -217,6 +263,12 @@ class PasswordResetHandleView(APIView):
             req.handled_at = timezone.now()
             req.handle_remark = remark[:200]
             req.save()
+
+            _write_log(request, req, '拒绝重置申请', {
+                'status': ['pending', 'rejected'],
+                'requester': req.requester.username,
+                'remark': req.handle_remark,
+            })
 
             return Response({'message': '已拒绝该申请'})
 

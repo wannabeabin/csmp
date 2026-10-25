@@ -82,5 +82,10 @@ class OperationLogViewSet(ExcelExportMixin, ScopedQuerysetMixin, viewsets.ReadOn
             table_name=table_name,
             record_id=record_id,
         )
+        # 一条记录被反复编辑时历史可能很长，与列表接口保持同样的分页
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)

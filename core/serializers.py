@@ -132,6 +132,12 @@ class BaseProjectSerializer(serializers.ModelSerializer):
 
         # 栈式退出：合同后进，必须先出；项目才能撤场
         new_status = attrs.get('status', getattr(self.instance, 'status', None))
+        # 状态是撤场时必须有撤场时间：否则「已撤场」成了没有时间锚点的状态，
+        # 报表无法按月份统计退出项目，也无法判断建站/撤场的先后。
+        if new_status == '已撤场' and not end:
+            raise serializers.ValidationError({
+                'end_at': '项目状态为「已撤场」时必须填写撤场时间',
+            })
         if (self.instance is not None
                 and new_status == '已撤场'
                 and self.instance.status != '已撤场'):
@@ -221,6 +227,37 @@ class BaseContractSerializer(serializers.ModelSerializer):
         end = attrs.get('end_date', getattr(self.instance, 'end_date', None))
         if start and end and end < start:
             raise serializers.ValidationError({'end_date': '结束日期不能早于开始日期'})
+
+        # 押金状态与金额/日期必须自洽：只改状态、不填日期会让「已支付」
+        # 「已退还」成为无法核对的空壳，财务报表按状态汇总时全部失真。
+        deposit_status = attrs.get(
+            'deposit_status', getattr(self.instance, 'deposit_status', '未支付'),
+        )
+        deposit_amount = attrs.get(
+            'deposit_amount', getattr(self.instance, 'deposit_amount', None),
+        )
+        deposit_paid = attrs.get(
+            'deposit_paid_date', getattr(self.instance, 'deposit_paid_date', None),
+        )
+        deposit_returned = attrs.get(
+            'deposit_return_date', getattr(self.instance, 'deposit_return_date', None),
+        )
+        if deposit_status != '未支付' and deposit_amount is not None and deposit_amount <= 0:
+            raise serializers.ValidationError({
+                'deposit_amount': '押金状态不是「未支付」时，押金金额必须大于 0',
+            })
+        if deposit_status in ('已支付', '已退还') and not deposit_paid:
+            raise serializers.ValidationError({
+                'deposit_paid_date': '押金已支付或已退还时必须填写支付日期',
+            })
+        if deposit_status == '已退还' and not deposit_returned:
+            raise serializers.ValidationError({
+                'deposit_return_date': '押金已退还时必须填写退还日期',
+            })
+        if deposit_paid and deposit_returned and deposit_returned < deposit_paid:
+            raise serializers.ValidationError({
+                'deposit_return_date': '押金退还日期不能早于支付日期',
+            })
 
         # 项目已撤场是终态：合同不能从「已终止」恢复为「进行中」，
         # 否则会绕过「项目撤场前必须终止全部合同」的约束
@@ -331,10 +368,12 @@ class ContractBatchCreateSerializer(serializers.Serializer):
 
 
 class ContractBatchUpdateSerializer(serializers.Serializer):
-    """批量更新合同 — 按 contract_code 更新所有副本"""
+    """批量更新合同 — 按 contract_code 更新副本"""
     contract_code = serializers.CharField(max_length=50)
+    # 默认只更新单条：同一编号可能在不同项目下存在多份副本，
+    # 未显式确认就批量覆盖会把别的小区的合同一起改掉。
     update_all = serializers.BooleanField(
-        default=True,
+        default=False,
         help_text='true: 更新所有相同编号的副本; false: 仅更新单条（需传 id）',
     )
     id = serializers.IntegerField(required=False, allow_null=True)
@@ -399,6 +438,14 @@ class BaseSettlementSerializer(AuditInfoMixin, serializers.ModelSerializer):
         end = attrs.get('period_end', getattr(self.instance, 'period_end', None))
         if start and end and end < start:
             raise serializers.ValidationError({'period_end': '结算结束日期不能早于开始日期'})
+
+        # 已付必须有付款日期：否则「已付」只是勾选状态，无法对账
+        is_paid = attrs.get('is_paid', getattr(self.instance, 'is_paid', False))
+        paid_date = attrs.get('paid_date', getattr(self.instance, 'paid_date', None))
+        if is_paid and not paid_date:
+            raise serializers.ValidationError({
+                'paid_date': '标记为已付时必须填写付款日期',
+            })
         return attrs
 
     def validate_fee_type(self, value):

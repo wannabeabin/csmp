@@ -85,6 +85,23 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
         from ..rbac import has_action
 
         show_bank = has_action(request.user, 'partners', 'view')
+        # 下拉只服务于结算/投入的录入表单：没有任何一条业务线的写权限时
+        # 不该借这个免权限接口读到全部往来单位名称（数据范围对主数据无意义，
+        # partners 只支持 none/all，按范围过滤会把表单下拉直接变成空列表）。
+        can_fill_business = any(
+            has_action(request.user, module, action)
+            for module in (
+                'car_settlements', 'bike_settlements',
+                'car_investments', 'bike_investments',
+            )
+            for action in ('view', 'create', 'update')
+        )
+        if not can_fill_business and not show_bank:
+            return Response(
+                {'error': '没有权限'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         # 不能复用 get_queryset()：没有 partners.view 的用户其范围是 none，
         # 查出来是空列表，结算/投入表单的收款方下拉会直接空白。
         # 往来单位是主数据、无项目归属，下拉只需要启用项，敏感字段已在

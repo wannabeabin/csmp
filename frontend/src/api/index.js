@@ -38,13 +38,38 @@ const parseFilename = (disposition, fallback) => {
   return fallback
 }
 
+/** 从下载错误响应中提取可读信息（error / detail / message） */
+const extractDownloadError = async (res) => {
+  try {
+    const data = await res.json()
+    const message = data?.error || data?.detail || data?.message
+    return typeof message === 'string' ? message : ''
+  } catch (e) {
+    return ''
+  }
+}
+
 /** 带 Token 拉取文件并触发下载 */
 const downloadWithToken = async (url, fallbackFilename) => {
   const token = localStorage.getItem('token')
   const res = await fetch(url, {
     headers: { Authorization: `Token ${token}` },
   })
-  if (!res.ok) throw new Error('下载失败')
+  if (res.status === 401) {
+    // 下载用 fetch 绕过了 axios 拦截器，401 时需自行清理登录态并跳登录页
+    localStorage.removeItem('token')
+    localStorage.removeItem('userInfo')
+    localStorage.removeItem('permissions')
+    localStorage.removeItem('matrix')
+    if (window.location.pathname !== '/login') {
+      window.location.href = '/login'
+    }
+    throw new Error('登录已过期，请重新登录')
+  }
+  if (!res.ok) {
+    const message = await extractDownloadError(res)
+    throw new Error(message || `下载失败（HTTP ${res.status}）`)
+  }
   const filename = parseFilename(res.headers.get('Content-Disposition'), fallbackFilename)
   triggerDownload(await res.blob(), filename)
 }

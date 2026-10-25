@@ -48,6 +48,7 @@
 ├── core/                        # 核心业务 App
 │   ├── models.py                # 数据模型（17 张表 + 6 个抽象基类）
 │   ├── serializers.py           # DRF 序列化器
+│   ├── urls.py                  # 路由注册（ViewSet 与自定义端点）
 │   ├── rbac.py                  # 权限矩阵、数据范围、内置角色
 │   ├── scoping.py               # 查询层数据范围过滤
 │   ├── permissions.py           # 动作级权限类
@@ -67,6 +68,8 @@
 │   ├── import_export_api.py     # Excel 导入导出
 │   ├── type_api.py              # 类型字典（四类用途共用）
 │   ├── user_api.py              # 用户管理
+│   ├── role_api.py              # 角色管理
+│   ├── meta_api.py              # 权限矩阵、选项字典、日志表等元数据
 │   ├── password_reset_api.py    # 密码重置
 │   ├── admin.py                 # Admin 后台
 │   └── management/commands/     # 管理命令
@@ -127,6 +130,8 @@ python cli.py backup    # 备份数据库
 
 脚本自动完成：安装依赖 → 构建前端 → 数据库迁移 → 收集静态文件 → 启动服务
 
+首次启动若缺少 `.env`，脚本会自动生成一份（随机 `DJANGO_SECRET_KEY`、`DEBUG=False`、`ALLOWED_HOSTS=*`），无需手工复制。
+
 > Windows / Linux / macOS 通用，需先安装 Python 3.10+
 > 交互模式下操作完成后会提示按回车键返回，窗口不会一闪而过
 
@@ -134,6 +139,7 @@ python cli.py backup    # 备份数据库
 
 ```bash
 # 后端
+cp .env.example .env                       # 手动启动需先准备配置（CLI 启动会自动生成）
 pip install -r requirements.txt --break-system-packages
 python manage.py migrate
 python manage.py createsuperuser
@@ -147,7 +153,7 @@ pnpm dev
 
 ### 初始管理员
 
-首次启动时若库中没有超级管理员，`cli.py` 会自动创建一个：
+**只有 `python cli.py start` 会自动创建**：首次启动时若库中没有超级管理员，`cli.py` 会创建一个：
 
 - 用户名取环境变量 `CSMP_ADMIN_USERNAME`（默认 `admin`）
 - 密码取 `CSMP_ADMIN_PASSWORD`；**未设置时随机生成，并在启动日志中只打印一次**
@@ -159,6 +165,13 @@ pnpm dev
 | `CSMP_ADMIN_PASSWORD` | 初始超管密码，留空则随机生成 |
 | `CSMP_ADMIN_EMAIL` | 初始超管邮箱 |
 
+> **Docker 部署不会自动创建超管**：镜像启动命令只执行 `migrate` + `gunicorn`，不包含 `_ensure_admin`。
+> 首次部署后需手动创建：
+>
+> ```bash
+> docker compose exec web python manage.py createsuperuser
+> ```
+>
 > 首次登录后请立即修改密码。登录令牌默认 30 天过期，可通过 `TOKEN_TTL_DAYS` 调整。
 
 ## 服务管理
@@ -199,7 +212,7 @@ pnpm dev
 | 导入导出 | `/api/{type}/template/` `/import/` `/export/` | 模板下载、导入、导出 |
 | Excel 导出 | `/api/{endpoint}/export-excel/` | 业务列表导出（类型字典、用户、角色不提供） |
 | 用户管理 | `/api/users/` | 用户 CRUD、权限配置（仅超管；`/api/users/options/` 下拉除外） |
-| 密码重置 | `/api/password-reset/` | 申请、列表、处理 |
+| 密码重置 | `/api/password-reset/request/` `/list/` `/<pk>/handle/` | 申请、列表、处理（列表与处理仅超管可用） |
 | 操作日志 | `/api/operation-logs/` | 审计日志查询、按记录追溯 |
 | 角色管理 | `/api/roles/` | 角色 CRUD、权限矩阵（仅超管） |
 | 权限元数据 | `/api/meta/permission-matrix/` | 模块、动作、范围定义与本人授予上限；另有 `/api/meta/permissions/`、`/api/meta/business-types/`、`/api/meta/log-tables/` |
@@ -215,7 +228,7 @@ pnpm dev
 | `/api/redoc/` | ReDoc，适合阅读 |
 | `/api/schema/` | OpenAPI 3 原始 schema（YAML） |
 
-文档按「项目 / 合同 / 结算 / 投入 / 文件 / 往来单位 / 看板 / 用户与角色 / 系统」分组。内网默认开启，公网部署建议设 `API_DOCS_ENABLED=false`。
+文档按「认证 / 项目 / 合同 / 结算 / 投入 / 文件 / 往来单位 / 看板 / 用户与角色 / 系统」分组。内网默认开启，公网部署建议设 `API_DOCS_ENABLED=false`。
 
 ## 数据库表
 
@@ -261,8 +274,9 @@ python3 manage.py rename_project P0010 P010 --line car
 |------|------|
 | 文件格式 | 仅支持 `.xlsx`（Excel 2007 及以上），单次最多 5000 行 |
 | 表头 | 按表头名称匹配列，调换列序不影响；缺少必填列会整批拒绝 |
-| 项目导入 | 同一小区ID再次导入是**更新**；但空单元格会被忽略，想清空某列需要重新录入，不能靠留空 |
-| 合同/结算导入 | 每行都是新增，重复导入同一份文件会重复建记录，金额会翻倍 |
+| 项目导入 | 按 `project_id` 匹配：已存在则**更新**；空单元格会被忽略，想清空某列需要重新录入，不能靠留空 |
+| 合同导入 | 按 `project_id` + `contract_code` 业务键匹配：已存在则**更新**，重复导入同一份文件不会新增记录，结果保持一致 |
+| 结算导入 | 按 `project_id` / 费用类型 / 结算周期 / 金额 / 收款方名称判重：命中的记录**跳过**，重复导入不会重复插入，金额不会翻倍 |
 | 费用类型 | 结算导入按名称匹配「结算」分组的类型；同名类型属于不同分组时不会取错 |
 
 
@@ -317,7 +331,8 @@ python3 manage.py rename_project P0010 P010 --line car
 
 ### 环境配置（.env）
 
-复制 `.env.example` 为 `.env` 并修改对应值，脚本会自动读取：
+`python cli.py start` 首次启动会自动生成 `.env`（随机 `DJANGO_SECRET_KEY`、`DEBUG=False`、`ALLOWED_HOSTS=*`）。
+手动部署时需先复制模板再修改对应值，脚本会自动读取：
 
 ```bash
 cp .env.example .env
@@ -326,19 +341,19 @@ cp .env.example .env
 | 变量 | 说明 |
 |------|------|
 | `DJANGO_SECRET_KEY` | **生产必须改为随机值**（生成命令见 `.env.example` 内注释） |
-| `DJANGO_DEBUG` | **生产必须设为 `False`** |
+| `DJANGO_DEBUG` | 是否开启调试，**默认 `False`**（生产安全）；本地开发可在 `.env` 设为 `True` |
 | `DB_ENGINE` | `sqlite`（默认）/ `postgres` / `mysql` / `mariadb` |
 | `DB_NAME` `DB_USER` `DB_PASSWORD` `DB_HOST` `DB_PORT` | 非 SQLite 时的数据库连接信息 |
 | `ALLOWED_HOSTS` | 允许的主机名，逗号分隔（生产建议限制） |
-| `CORS_ALLOWED_ORIGINS` | 允许的跨域来源，逗号分隔（留空则允许所有） |
+| `CORS_ALLOWED_ORIGINS` | 允许的跨域来源，逗号分隔（留空时**仅 `DEBUG=True`** 放开全部来源；`DEBUG=False` 不放开跨域，需显式配置） |
 | `PORT` | 服务监听端口（默认 8000） |
 | `GUNICORN_WORKERS` | gunicorn 工作进程数（默认 2，SQLite 下不宜过大） |
 | `TOKEN_TTL_DAYS` | 登录令牌有效期（天，默认 30；0 表示不过期） |
 | `HTTPS_ENABLED` | 设为 `true` 时启用 HSTS、Secure Cookie、SSL 重定向 |
 | `LOG_LEVEL` | 日志级别（默认 `INFO`） |
 | `API_DOCS_ENABLED` | 是否开启 `/api/docs/` 等文档端点（默认 `true`） |
-| `SQLITE_PATH` | SQLite 库文件路径，容器部署时指向挂载卷 |
-| `CSMP_ADMIN_USERNAME` / `CSMP_ADMIN_PASSWORD` | 首次部署自动创建的超管账号，密码留空则随机生成 |
+| `SQLITE_PATH` | SQLite 库文件路径（默认 `db.sqlite3`），容器部署时指向挂载卷 `/app/data/db.sqlite3` |
+| `CSMP_ADMIN_USERNAME` / `CSMP_ADMIN_PASSWORD` | `cli.py start` 首次启动时自动创建的超管账号，密码留空则随机生成（Docker 部署需手动 `createsuperuser`） |
 | `CONTRACT_EXPIRE_WARNING_DAYS` | 合同到期预警天数（默认 60） |
 | `FILE_UPLOAD_MAX_MEMORY_SIZE` | 上传内存阈值，字节（默认 2.5MB） |
 
@@ -355,7 +370,7 @@ pnpm build
 
 ```bash
 pip install -r requirements.txt   # 已包含 gunicorn（Windows 自动跳过）
-pip install psycopg2-binary      # 使用 PostgreSQL 时需安装驱动
+pip install "psycopg[binary]>=3.1"   # 使用 PostgreSQL 时需安装驱动（psycopg2-binary 亦可）
 python manage.py migrate
 python manage.py collectstatic --noinput
 gunicorn config.wsgi:application -b 0.0.0.0:8000 -w 2 --timeout 120
@@ -446,7 +461,7 @@ curl -s http://127.0.0.1:8000/api/health/
 ### 备份与恢复
 
 ```bash
-python cli.py backup                      # 生成 backups/db_YYYYmmdd_HHMMSS.sqlite3
+python cli.py backup                      # 生成 backups/db_YYYYmmdd_HHMMSS_ffffff.sqlite3（末尾 6 位为微秒）
 python cli.py restore                     # 交互式选择备份
 python cli.py restore backups/db_xxx.sqlite3   # 指定文件
 ```
@@ -468,6 +483,7 @@ python cli.py restore backups/db_xxx.sqlite3   # 指定文件
 | 位置 | 说明 |
 |------|------|
 | 控制台 | 前台运行或 `docker compose logs -f` |
+| `service.log` | `cli.py` 启动过程的输出（依赖安装、前端构建、迁移、启动结果），5MB 轮转为 `service.log.1` |
 | `logs/app.log` | 文件日志，5MB 轮转，保留 5 份 |
 
 级别由 `LOG_LEVEL` 控制（`DEBUG` / `INFO` / `WARNING` / `ERROR`）。`django.request` 单独收敛到 `WARNING`，避免调试信息刷屏。
@@ -481,7 +497,7 @@ docker compose logs -f
 ```
 
 - 镜像多阶段构建，前端在 Node 阶段产出 `dist`，运行镜像只带 Python 与静态产物
-- 容器启动时自动执行 `migrate`，无需手工介入
+- 容器启动时自动执行 `migrate`；**不会自动创建超管**，首次部署需手动执行 `docker compose exec web python manage.py createsuperuser`
 - 数据持久化在宿主目录：`data/`（SQLite）、`media/`、`logs/`、`backups/`
 - 内置 `HEALTHCHECK`，每 30 秒请求一次 `/api/health/`
 
@@ -503,7 +519,7 @@ bash scripts/check.sh
 单独运行：
 
 ```bash
-python manage.py test          # 后端测试（246 个用例）
+python manage.py test          # 后端测试（274 个用例）
 cd frontend && pnpm lint       # 前端静态检查
 cd frontend && pnpm format     # 按 .prettierrc 格式化
 ```

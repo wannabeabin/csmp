@@ -17,6 +17,7 @@ from django.http import HttpResponse, FileResponse, Http404
 from django.conf import settings
 from urllib.parse import quote
 import json
+import logging
 import os
 import posixpath
 import uuid
@@ -54,6 +55,12 @@ from ..serializers import (
     OperationLogSerializer,
 )
 from ..permissions import HasModelPermission, user_has_perm
+
+logger = logging.getLogger(__name__)
+
+# 单次导出的行数上限：openpyxl 会把整张表放在内存里，几十万行足以
+# 让 worker 被 OOM 杀掉。超过上限时返回 400，让用户先缩小筛选范围。
+MAX_EXPORT_ROWS = 50000
 
 
 def excel_text(value):
@@ -190,6 +197,15 @@ class ExcelExportMixin:
             queryset = scope_queryset(queryset, request.user, module, 'view')
 
         # 序列化数据
+        total = queryset.count()
+        if total > MAX_EXPORT_ROWS:
+            return Response(
+                {'error': (
+                    f'本次导出 {total} 行，超过单次上限 {MAX_EXPORT_ROWS} 行；'
+                    '请缩小筛选范围后重试'
+                )},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         serializer = self.get_serializer(queryset, many=True)
         data = serializer.data
 
@@ -300,7 +316,7 @@ class OperationLogMixin(ExcelExportMixin):
                 instance.id, self._get_desc(instance),
             )
         except Exception:
-            pass
+            logger.warning('操作日志写入失败（create）', exc_info=True)
 
     def _log_update(self, instance, old_snapshot):
         new_snapshot = self._snapshot(instance)
@@ -318,7 +334,7 @@ class OperationLogMixin(ExcelExportMixin):
                 instance.id, self._get_desc(instance), changes,
             )
         except Exception:
-            pass
+            logger.warning('操作日志写入失败（update）', exc_info=True)
 
     def _log_delete(self, record_id, desc, old_snapshot):
         try:
@@ -327,7 +343,7 @@ class OperationLogMixin(ExcelExportMixin):
                 record_id, desc, {'before': old_snapshot},
             )
         except Exception:
-            pass
+            logger.warning('操作日志写入失败（delete）', exc_info=True)
 
     def perform_create(self, serializer):
         instance = serializer.save()
@@ -494,7 +510,7 @@ class FileUploadDownloadMixin:
                 {'file_name': file.name, 'file_size': file.size},
             )
         except Exception:
-            pass
+            logger.warning('操作日志写入失败（upload）', exc_info=True)
 
         return Response({
             'message': '文件上传成功',
@@ -524,7 +540,7 @@ class FileUploadDownloadMixin:
                 obj.id, desc, {'file_name': obj.file_name},
             )
         except Exception:
-            pass
+            logger.warning('操作日志写入失败（download）', exc_info=True)
 
         filename = obj.file_name or '文件'
         encoded = quote(filename)
@@ -574,7 +590,7 @@ class FileUploadDownloadMixin:
                 obj.id, desc, {'file_name': old_name},
             )
         except Exception:
-            pass
+            logger.warning('操作日志写入失败（remove_file）', exc_info=True)
 
         return Response({'message': '文件已移除'})
 
