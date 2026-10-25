@@ -592,9 +592,11 @@ def cmd_start(skip_prepare=False):
         cmd_status()
         return True
 
-    # 启动服务：Linux/macOS 优先 gunicorn，Windows 回退 runserver
+    # 启动服务：Linux/macOS 优先 gunicorn，Windows 回退 runserver。
+    # runserver 一律带 -u：启动信息写在 stdout，重定向到文件后若是块缓冲，
+    # SIGTERM 结束进程时这些日志会整段丢失，排查启动问题只剩空白。
     if _is_windows():
-        cmd = [sys.executable, 'manage.py', 'runserver', f'0.0.0.0:{PORT}', '--noreload']
+        cmd = [sys.executable, '-u', 'manage.py', 'runserver', f'0.0.0.0:{PORT}', '--noreload']
     elif _has_gunicorn():
         try:
             workers = int(os.environ.get('GUNICORN_WORKERS', '2'))
@@ -612,7 +614,7 @@ def cmd_start(skip_prepare=False):
     else:
         _warn('未安装 gunicorn，回退到 runserver（不建议生产使用）')
         _warn('安装后可获得多进程与超时保护：pip install gunicorn')
-        cmd = [sys.executable, 'manage.py', 'runserver', f'0.0.0.0:{PORT}', '--noreload']
+        cmd = [sys.executable, '-u', 'manage.py', 'runserver', f'0.0.0.0:{PORT}', '--noreload']
 
     proc = None
     log_f = None
