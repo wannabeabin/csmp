@@ -11,7 +11,7 @@
 
 有效权限 = 该用户所有角色权限的并集（取最大范围）。
 用户在兼容期内可以没有任何角色，此时回退到 ``UserProfile`` 上的
-26 个布尔位，保证老数据与老前端继续可用。
+布尔位，保证老数据与老前端继续可用。
 """
 
 CORE_APP_LABEL = 'core'
@@ -88,6 +88,9 @@ LEGACY_VIEW_MAP = {
     'can_view_investments': ['car_investments.view', 'bike_investments.view'],
     'can_view_car_project_files': ['car_project_files.view'],
     'can_view_bike_project_files': ['bike_project_files.view'],
+    # 「项目文件」旧位已被按业务线拆分的两个模块取代。保留映射，
+    # 升级前勾过该位的老用户才不会突然失去项目文件访问权。
+    'can_view_documents': ['car_project_files.view', 'bike_project_files.view'],
     'can_view_misc': ['misc.view'],
     'can_view_business_partners': ['partners.view'],
     'can_view_logs': ['logs.view'],
@@ -109,6 +112,10 @@ LEGACY_EDIT_MAP = {
         'car_project_files.create', 'car_project_files.update', 'car_project_files.delete',
     ],
     'can_edit_bike_project_files': [
+        'bike_project_files.create', 'bike_project_files.update', 'bike_project_files.delete',
+    ],
+    'can_edit_documents': [
+        'car_project_files.create', 'car_project_files.update', 'car_project_files.delete',
         'bike_project_files.create', 'bike_project_files.update', 'bike_project_files.delete',
     ],
     'can_edit_misc': ['misc.create', 'misc.update', 'misc.delete'],
@@ -177,7 +184,7 @@ def merge_permissions(*matrices):
 
 
 def legacy_matrix(profile):
-    """把 26 个布尔位翻译成权限矩阵（兼容期使用）"""
+    """把旧布尔位翻译成权限矩阵（兼容期使用）"""
     matrix = {}
     for field, keys in LEGACY_VIEW_MAP.items():
         if getattr(profile, field, False):
@@ -302,7 +309,6 @@ def legacy_permissions(user):
         )
     result['can_import'] = any(allowed(code, 'import') for code in IMPORT_MODULES)
     result['can_export'] = any(allowed(code, 'export') for code in EXPORT_MODULES)
-    result['can_view_payback'] = getattr(get_profile(user), 'can_view_payback', False)
     return result
 
 

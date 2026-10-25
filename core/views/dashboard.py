@@ -47,54 +47,67 @@ class DashboardViewSet(viewsets.ViewSet):
         return Response(payload)
 
     def _build_payload(self):
-        from ..scoping import visible_ids_by_module
+        from .. import rbac
+        from ..scoping import scope_queryset, visible_ids_by_module
 
         # 必须用本地日期：timezone.now() 是 UTC，北京时间每月 1 号 0-8 点
         # 取到的还是上月最后一天，「本月已付」会整段错到上个月
         today = timezone.localdate()
         first_day_of_month = today.replace(day=1)
 
-        # 看板按自己的范围取可见项目；None 表示该业务线不限制
-        car_ids, bike_ids = visible_ids_by_module(self.request.user, 'dashboard')
+        # 两层过滤缺一不可：
+        # 1. 看板自己的范围决定能看哪些项目，None 表示该业务线不限制；
+        # 2. 业务模块的 view 权限决定这些数据能不能出现在看板上。
+        # 只做第 1 层的话，仅授 dashboard.view 的人也能看到合同数、
+        # 结算金额与费用分布 —— 等于绕过了业务模块的权限。
+        user = self.request.user
+        car_ids, bike_ids = visible_ids_by_module(user, 'dashboard')
 
-        def car(queryset):
-            return queryset if car_ids is None else queryset.filter(project_id__in=car_ids)
+        def visible(queryset, module, project_ids):
+            if not rbac.has_action(user, module, 'view'):
+                return queryset.none()
+            queryset = scope_queryset(queryset, user, module, 'view')
+            if project_ids is not None:
+                queryset = queryset.filter(project_id__in=project_ids)
+            return queryset
 
-        def bike(queryset):
-            return queryset if bike_ids is None else queryset.filter(project_id__in=bike_ids)
+        car_contract_qs = visible(CarContract.objects, 'car_contracts', car_ids)
+        bike_contract_qs = visible(BikeContract.objects, 'bike_contracts', bike_ids)
+        car_settlement_qs = visible(CarSettlement.objects, 'car_settlements', car_ids)
+        bike_settlement_qs = visible(BikeSettlement.objects, 'bike_settlements', bike_ids)
 
         # 本月已付（按付款日期）
-        car_paid_this_month = car(CarSettlement.objects).filter(
+        car_paid_this_month = car_settlement_qs.filter(
             paid_date__gte=first_day_of_month,
             paid_date__lte=today,
             is_paid=True,
         ).aggregate(total=Sum('amount'))['total'] or 0
-        bike_paid_this_month = bike(BikeSettlement.objects).filter(
+        bike_paid_this_month = bike_settlement_qs.filter(
             paid_date__gte=first_day_of_month,
             paid_date__lte=today,
             is_paid=True,
         ).aggregate(total=Sum('amount'))['total'] or 0
 
         # —— 汽车合同统计 ——
-        car_total = car(CarContract.objects).values('contract_code').distinct().count()
-        car_active = car(CarContract.objects).filter(
+        car_total = car_contract_qs.values('contract_code').distinct().count()
+        car_active = car_contract_qs.filter(
             status='进行中'
         ).values('contract_code').distinct().count()
-        car_devices = car(CarContract.objects).filter(
+        car_devices = car_contract_qs.filter(
             status='进行中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
 
         # —— 单车合同统计 ——
-        bike_total = bike(BikeContract.objects).values('contract_code').distinct().count()
-        bike_active = bike(BikeContract.objects).filter(
+        bike_total = bike_contract_qs.values('contract_code').distinct().count()
+        bike_active = bike_contract_qs.filter(
             status='进行中'
         ).values('contract_code').distinct().count()
-        bike_devices = bike(BikeContract.objects).filter(
+        bike_devices = bike_contract_qs.filter(
             status='进行中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
 
         # —— 汽车结算统计 ——
-        car_agg = car(CarSettlement.objects).aggregate(
+        car_agg = car_settlement_qs.aggregate(
             total_amount=Sum('amount'),
             unpaid_amount=Sum('amount', filter=Q(is_paid=False)),
             paid_amount=Sum('amount', filter=Q(is_paid=True)),
@@ -102,7 +115,7 @@ class DashboardViewSet(viewsets.ViewSet):
         car_settlements = {k: (v or 0) for k, v in car_agg.items()}
 
         # —— 单车结算统计 ——
-        bike_agg = bike(BikeSettlement.objects).aggregate(
+        bike_agg = bike_settlement_qs.aggregate(
             total_amount=Sum('amount'),
             unpaid_amount=Sum('amount', filter=Q(is_paid=False)),
             paid_amount=Sum('amount', filter=Q(is_paid=True)),
@@ -113,7 +126,7 @@ class DashboardViewSet(viewsets.ViewSet):
         # 输出键仍是 fee_type（值为类型名称），前端图表无需改动
         car_fee_breakdown = [
             {'fee_type': row['fee_type__name'], 'amount': row['amount'] or 0}
-            for row in car(CarSettlement.objects).values('fee_type__name')
+            for row in car_settlement_qs.values('fee_type__name')
             .annotate(amount=Sum('amount'))
             .order_by('-amount')
         ]
@@ -121,7 +134,7 @@ class DashboardViewSet(viewsets.ViewSet):
         # —— 单车费用类型分布 ——
         bike_fee_breakdown = [
             {'fee_type': row['fee_type__name'], 'amount': row['amount'] or 0}
-            for row in bike(BikeSettlement.objects).values('fee_type__name')
+            for row in bike_settlement_qs.values('fee_type__name')
             .annotate(amount=Sum('amount'))
             .order_by('-amount')
         ]
@@ -130,14 +143,14 @@ class DashboardViewSet(viewsets.ViewSet):
         # 按合同编号去重，与顶部「合同数」口径一致：
         # 一份合同可能关联多个小区，按记录数统计会明显多于合同数
         car_status_breakdown = list(
-            car(CarContract.objects).values('status')
+            car_contract_qs.values('status')
             .annotate(count=Count('contract_code', distinct=True))
             .order_by('-count')
         )
 
         # —— 单车合同状态分布 ——
         bike_status_breakdown = list(
-            bike(BikeContract.objects).values('status')
+            bike_contract_qs.values('status')
             .annotate(count=Count('contract_code', distinct=True))
             .order_by('-count')
         )

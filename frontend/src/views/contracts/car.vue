@@ -679,15 +679,19 @@ const handleImport = () => {
 }
 
 // 导出
-const handleExport = () => {
+const handleExport = async () => {
   const dataType = `${props.contractType}-contracts`
   const params = {
     status: filterForm.status,
     contract_type: filterForm.contract_type,
     search: filterForm.search,
   }
-  exportData(dataType, params)
-  ElMessage.success('导出中，请稍候...')
+  try {
+    await exportData(dataType, params)
+    ElMessage.success('导出成功')
+  } catch (e) {
+    ElMessage.error(e.message || '导出失败')
+  }
 }
 
 // 导出Excel（查询结果）

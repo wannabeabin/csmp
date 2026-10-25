@@ -536,6 +536,8 @@ const handleSubmit = async () => {
     const submitData = { ...formData }
     // 去掉只读展示字段
     delete submitData.created_by_name
+    // 未选择日期时选择器给的是空串，后端 DateField 不接受空串，需转成 null
+    if (submitData.paid_date === '') submitData.paid_date = null
 
     if (dialogMode.value === 'add') {
       await createInvestment(props.investmentType, submitData)

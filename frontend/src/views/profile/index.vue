@@ -106,11 +106,6 @@
                     {{ permissions.can_export ? '有权限' : '无权限' }}
                   </el-tag>
                 </el-descriptions-item>
-                <el-descriptions-item label="回本预测">
-                  <el-tag :type="permissions.can_view_payback ? 'success' : 'info'" size="small">
-                    {{ permissions.can_view_payback ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
               </el-descriptions>
             </el-tab-pane>
           </el-tabs>

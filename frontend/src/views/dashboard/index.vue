@@ -116,7 +116,7 @@
       :close-on-press-escape="false"
     >
       <el-alert
-        :title="`您有 ${warningList.length} 份合同将在 60 天内到期，请及时处理`"
+        :title="`您有 ${warningList.length} 份合同将在 ${warningDays} 天内到期，请及时处理`"
         type="warning"
         show-icon
         style="margin-bottom: 16px"
@@ -129,7 +129,7 @@
         <el-table-column prop="end_date" label="到期日期" width="110" align="center" />
         <el-table-column label="剩余天数" width="100" align="center">
           <template #default="{ row }">
-            <el-tag :type="row.days_left <= 30 ? 'danger' : row.days_left <= 60 ? 'warning' : 'info'">
+            <el-tag :type="row.days_left <= 30 ? 'danger' : row.days_left <= warningDays ? 'warning' : 'info'">
               {{ row.days_left }} 天
             </el-tag>
           </template>
@@ -151,6 +151,8 @@ import { getDashboard, getExpiryWarning } from '@/api'
 const dashboard = ref(null)
 const warningList = ref([])
 const warningVisible = ref(false)
+// 预警天数由后端 settings.CONTRACT_EXPIRE_WARNING_DAYS 决定，前端不要再写死
+const warningDays = ref(60)
 const feeChartRef = ref(null)
 const statusChartRef = ref(null)
 
@@ -175,7 +177,8 @@ const loadDashboard = async () => {
 
 const loadWarning = async () => {
   try {
-    const res = await getExpiryWarning(60)
+    const res = await getExpiryWarning()
+    warningDays.value = res.warning_days ?? 60
     warningList.value = res.list || []
     if (warningList.value.length > 0) {
       warningVisible.value = true

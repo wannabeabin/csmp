@@ -899,7 +899,6 @@ class UserProfile(models.Model):
     can_import = models.BooleanField('批量导入', default=False)
     can_export = models.BooleanField('导出Excel', default=False)
     can_manage_users = models.BooleanField('用户管理', default=False)
-    can_view_payback = models.BooleanField('回本预测', default=False)
     can_view_logs = models.BooleanField('查看操作日志', default=False)
 
     created_at = models.DateTimeField('创建时间', auto_now_add=True)

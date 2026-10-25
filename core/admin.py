@@ -14,6 +14,9 @@ from .models import (
     CarSettlement,
     MiscRecord,
     OperationLog,
+    PasswordResetRequest,
+    Role,
+    UserProfile,
 )
 
 
@@ -462,3 +465,46 @@ class MiscRecordAdmin(admin.ModelAdmin):
             'classes': ['collapse'],
         }),
     ]
+
+
+# ============================================================
+# 用户权限 / 角色 / 密码重置 Admin
+# ============================================================
+
+@admin.register(UserProfile)
+class UserProfileAdmin(admin.ModelAdmin):
+    """用户扩展信息 —— 兼容期的旧权限位仍需要后台入口"""
+    list_display = ['user', 'real_name', 'department', 'rbac_enabled']
+    list_filter = ['rbac_enabled', 'department']
+    search_fields = ['user__username', 'real_name', 'phone']
+    filter_horizontal = ['roles']
+    readonly_fields = ['created_at', 'updated_at']
+
+
+@admin.register(Role)
+class RoleAdmin(admin.ModelAdmin):
+    """角色 Admin —— 与前端角色页共用同一份权限矩阵"""
+    list_display = ['name', 'code', 'is_system', 'sort_order', 'user_count']
+    list_filter = ['is_system']
+    search_fields = ['name', 'code']
+    readonly_fields = ['created_at', 'updated_at']
+
+    def user_count(self, obj):
+        return obj.users.count()
+
+    user_count.short_description = '用户数'
+
+
+@admin.register(PasswordResetRequest)
+class PasswordResetRequestAdmin(admin.ModelAdmin):
+    """密码重置申请 —— 处理流程在前端完成，后台只查看与清理"""
+    list_display = ['requester', 'status', 'handled_by', 'created_at']
+    list_filter = ['status', 'created_at']
+    search_fields = ['requester__username', 'reason']
+    readonly_fields = ['created_at', 'updated_at', 'temp_password']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

@@ -33,7 +33,14 @@
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
+            <!-- 内置角色只有超级管理员能改，其余人点了也会被后端 403 -->
+            <el-button
+              v-if="!row.is_system || meta.isSuperuser"
+              link
+              type="primary"
+              size="small"
+              @click="handleEdit(row)"
+            >编辑</el-button>
             <el-button
               v-if="!row.is_system"
               link

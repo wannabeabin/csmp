@@ -30,7 +30,15 @@ class OperationLogViewSet(ExcelExportMixin, ScopedQuerysetMixin, viewsets.ReadOn
     queryset = OperationLog.objects.all()
     serializer_class = OperationLogSerializer
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['action', 'table_name', 'user']
+    # created_at 用区间筛选：前端按「起止日期」传 created_at__gte/lte。
+    # 之前只列了 action/table_name/user，django-filter 会静默丢掉
+    # 未声明的参数，日期筛选看起来生效、实际返回全部日志。
+    filterset_fields = {
+        'action': ['exact'],
+        'table_name': ['exact'],
+        'user': ['exact'],
+        'created_at': ['gte', 'lte'],
+    }
     search_fields = ['username', 'record_desc', 'ip_address']
     ordering_fields = ['created_at']
     ordering = ['-created_at']

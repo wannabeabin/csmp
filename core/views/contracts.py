@@ -379,6 +379,13 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
 
         targets = list(queryset)
         if not targets:
+            # 带 id 却查不到，说明 id 与合同编号不匹配，属于参数冲突（400）；
+            # 只有整份合同编号都不存在时才是 404
+            if not update_all:
+                return Response(
+                    {'error': f'合同「{contract_code}」下不存在 id={record_id} 的记录'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             return Response(
                 {'error': '记录不存在'},
                 status=status.HTTP_404_NOT_FOUND,

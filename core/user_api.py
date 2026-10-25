@@ -13,7 +13,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.authtoken.models import Token
 
 from .models import UserProfile, Role, OperationLog
@@ -53,12 +53,20 @@ def _apply_roles(profile, role_ids, operator):
     """
     if role_ids is None:
         return
+    if not isinstance(role_ids, (list, tuple)):
+        raise ValidationError({'role_ids': '角色 ID 必须是数组'})
     try:
         ids = {int(rid) for rid in role_ids}
     except (TypeError, ValueError):
-        return
+        # 静默 return 会让接口返回 200、角色却没变，调用方以为保存成功
+        raise ValidationError({'role_ids': '角色 ID 必须是整数'})
 
     requested = list(Role.objects.filter(id__in=ids))
+    missing = ids - {role.id for role in requested}
+    if missing:
+        # 不存在的 ID 不能当成「空角色」静默处理，否则会把已有角色清空
+        ids_text = '、'.join(str(i) for i in sorted(missing))
+        raise ValidationError({'role_ids': f'角色不存在：{ids_text}'})
     if operator.is_superuser:
         chosen = requested
     else:
@@ -108,7 +116,7 @@ def _role_payload(profile):
 def _default_role_ids():
     """新建用户的默认角色：只读
 
-    早前不传权限位时 26 个布尔位默认全为 True，新账号一建出来就能
+    早前不传权限位时布尔位默认全为 True，新账号一建出来就能
     看到全部合同金额与银行账号。有角色体系后改为最小权限。
     """
     return list(Role.objects.filter(code='viewer').values_list('id', flat=True))
@@ -163,8 +171,7 @@ def _filter_grantable(operator, perms, profile=None):
             continue
         mapped = rbac.LEGACY_VIEW_MAP.get(key) or rbac.LEGACY_EDIT_MAP.get(key)
         if not mapped:
-            # can_import / can_export 要配合业务写权限才生效，
-            # can_view_payback 只是前端路由开关，都不单独构成权限
+            # can_import / can_export 要配合业务写权限才生效，不单独构成权限
             continue
         if all(
             rbac.scope_rank(ceiling.get(k, 'none')) >= rbac.scope_rank('all')

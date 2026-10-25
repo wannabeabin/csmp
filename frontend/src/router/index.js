@@ -99,12 +99,6 @@ const routes = [
         meta: { title: '类型字典', icon: 'PriceTag', perm: 'can_view_settings' },
       },
       {
-        path: 'payback',
-        name: 'Payback',
-        component: () => import('@/views/payback/index.vue'),
-        meta: { title: '回本预测', icon: 'TrendCharts', perm: 'can_view_payback' },
-      },
-      {
         path: 'roles',
         name: 'Roles',
         component: () => import('@/views/roles/index.vue'),

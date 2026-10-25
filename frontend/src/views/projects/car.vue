@@ -433,6 +433,7 @@ const handleExport = async () => {
   exportLoading.value = true
   try {
     const params = {}
+    if (filterForm.city) params.city = filterForm.city
     if (filterForm.status) params.status = filterForm.status
     if (filterForm.search) params.search = filterForm.search
     const typeLabel = props.projectType === 'car' ? '汽车' : '单车'
