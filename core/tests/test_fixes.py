@@ -120,12 +120,14 @@ class PartnerDropdownTests(FixBaseTests):
             name='某公司', bank_name='工商银行', bank_account='6222001234567890',
         )
 
-    def test_active_without_permission_returns_empty(self):
+    def test_active_without_permission_returns_names_only(self):
+        """没有往来单位权限也要能拿到下拉选项（结算表单要选收款方）"""
         user = self._user('fix_misc')
         self._assign(user, self._role('fix_r4', {'misc.view': 'all'}))
         response = self._as(user).get('/api/business-partners/active/')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data, [])
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(set(response.data[0]), {'id', 'name'})
 
     def test_active_includes_bank_info_for_viewers(self):
         """有 partners.view 的用户需要带出账号（结算表单自动填充）"""
@@ -137,16 +139,20 @@ class PartnerDropdownTests(FixBaseTests):
         self.assertEqual(response.data[0]['bank_account'], '6222001234567890')
 
     def test_active_hides_bank_info_without_partner_permission(self):
-        """只给结算权限、没有往来单位权限时不能拿到银行账号"""
+        """只给结算权限、没有往来单位权限时不能拿到银行账号
+
+        下拉本身仍要返回 id + 名称，否则结算/投入表单的收款方
+        会选不到任何单位；敏感字段在响应里裁掉即可。
+        """
         user = self._user('fix_settle_only')
         self._assign(user, self._role('fix_r5b', {
             'car_settlements.view': 'all',
             'partners.view': 'none',
         }))
-        # partners.view 显式为 none 时下拉应为空
         response = self._as(user).get('/api/business-partners/active/')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data, [])
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(set(response.data[0]), {'id', 'name'})
 
     def test_list_requires_view_permission(self):
         user = self._user('fix_nopartner')

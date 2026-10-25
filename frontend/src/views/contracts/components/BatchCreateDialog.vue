@@ -95,7 +95,9 @@
               将文件拖到此处，或 <em>点击上传</em>
             </div>
             <template #tip>
-              <div class="el-upload__tip">格式不限，大小不超过 66MB。所有小区共享同一份文件</div>
+              <div class="el-upload__tip">
+                支持 PDF、Word、Excel、PPT、图片、压缩包等常见格式，大小不超过 66MB。所有小区共享同一份文件
+              </div>
             </template>
           </el-upload>
           <div v-if="batchFile" class="selected-file-info">

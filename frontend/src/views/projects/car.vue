@@ -23,7 +23,12 @@
         <el-form-item>
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
-          <el-button type="success" :loading="exportLoading" @click="handleExport">
+          <el-button
+            v-if="userStore.hasPerm('can_export')"
+            type="success"
+            :loading="exportLoading"
+            @click="handleExport"
+          >
             <el-icon><Download /></el-icon>导出Excel
           </el-button>
         </el-form-item>
@@ -417,13 +422,11 @@ const handleDelete = (row) => {
     { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' }
   )
     .then(async () => {
-      try {
-        await deleteProject(props.projectType, row.id)
-        ElMessage.success('删除成功')
-        loadList()
-      } catch (e) {
-        ElMessage.error(e.message || '删除失败')
-      }
+      // 失败提示由请求拦截器统一弹出（带后端的具体原因），
+      // 这里再弹一次 e.message 只会显示「status code 400」
+      await deleteProject(props.projectType, row.id)
+      ElMessage.success('删除成功')
+      loadList()
     })
     .catch(() => {})
 }

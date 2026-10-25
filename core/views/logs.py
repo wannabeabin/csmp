@@ -72,6 +72,12 @@ class OperationLogViewSet(ExcelExportMixin, ScopedQuerysetMixin, viewsets.ReadOn
                 {'error': 'record_id 必须是整数'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        # record_id 是 32 位整数列，超出 int4 的取值在 PG/MySQL 上同样会 500
+        if not 1 <= record_id <= 2147483647:
+            return Response(
+                {'error': 'record_id 超出有效范围'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         queryset = self.get_queryset().filter(
             table_name=table_name,
             record_id=record_id,

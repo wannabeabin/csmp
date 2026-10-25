@@ -37,7 +37,12 @@
         <el-form-item>
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
-          <el-button type="success" :loading="exportLoading" @click="handleExport">
+          <el-button
+            v-if="userStore.hasPerm('can_export')"
+            type="success"
+            :loading="exportLoading"
+            @click="handleExport"
+          >
             <el-icon><Download /></el-icon>导出Excel
           </el-button>
         </el-form-item>

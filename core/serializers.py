@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db.models import Q
 from rest_framework import serializers
 
@@ -282,7 +284,9 @@ class ContractBatchCreateSerializer(serializers.Serializer):
     )
 
     # 合同字段（小区名称、省市区地址、公众号均由项目表带出，不在此录入）
-    device_count = serializers.IntegerField(required=False, default=0)
+    # min_value 与模型层的 MinValueValidator 保持一致：批量入口不能成为
+    # 写入负数设备数的后门，否则看板设备数汇总会被污染
+    device_count = serializers.IntegerField(required=False, default=0, min_value=0)
 
     party_a = serializers.CharField(max_length=100, required=False, allow_null=True)
     party_b = serializers.CharField(max_length=100, required=False, allow_null=True)
@@ -304,7 +308,8 @@ class ContractBatchCreateSerializer(serializers.Serializer):
     end_date = serializers.DateField(required=False, allow_null=True)
 
     deposit_amount = serializers.DecimalField(
-        max_digits=12, decimal_places=2, required=False, default=0
+        max_digits=12, decimal_places=2, required=False, default=0,
+        min_value=Decimal('0'),
     )
     deposit_status = serializers.ChoiceField(
         choices=BaseContract.DEPOSIT_STATUS_CHOICES, required=False, default='未支付',

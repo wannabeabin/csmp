@@ -28,9 +28,14 @@ from .models import (
     BusinessType,
 )
 from .permissions import user_has_perm
+from .views.common import excel_text
 
 # 单次导入行数上限：超过后请求会长时间占用 worker，且错误信息难以阅读
 MAX_IMPORT_ROWS = 5000
+
+# 导入文件大小上限：load_workbook 会把整个 zip 解压进内存，
+# 一个几百 MB 的 xlsx 足以把 worker 拖死，必须在解析前拦截
+MAX_IMPORT_FILE_SIZE = 10 * 1024 * 1024
 
 
 # 数据类型 → 操作日志的表名（与 OperationLog.TABLE_CHOICES 保持一致）
@@ -292,6 +297,13 @@ def _parse_value(value, field_name):
             return str(int(value))
         return str(value).strip()
 
+    # 导出时空值写成「未设置」便于阅读，重复导入时若不还原成空值，
+    # 项目表里就会真的存下「未设置」这三个字，筛选与统计都不再认得出
+    if field_name in ('platform_tag', 'cooperation_mode'):
+        if is_empty or str(value).strip() == '未设置':
+            return None
+        return str(value).strip()
+
     # 默认当字符串
     if is_empty:
         return None
@@ -496,6 +508,11 @@ class ImportView(APIView):
         file_obj = request.FILES.get('file')
         if not file_obj:
             return Response({'error': '请上传文件'}, status=status.HTTP_400_BAD_REQUEST)
+        if file_obj.size and file_obj.size > MAX_IMPORT_FILE_SIZE:
+            return Response(
+                {'error': f'文件不能超过 {MAX_IMPORT_FILE_SIZE // (1024 * 1024)}MB，请拆分后分批导入'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         try:
             wb = load_workbook(file_obj, data_only=True)
@@ -506,7 +523,13 @@ class ImportView(APIView):
         # 一次性读出全部行，再定位表头与数据起始行。
         # 不能硬编码「数据从第 3 行开始」：用户按模板删掉第 2 行「*必填」
         # 标记后（很常见），真实数据会被整段跳过并报「没有数据」。
-        all_rows = list(ws.iter_rows(values_only=True))
+        # 边读边计数并提前截断：MAX_IMPORT_ROWS 的判断不能等到 list()
+        # 把几十万行全部读进内存之后再做，否则内存早已被吃满。
+        all_rows = []
+        for row in ws.iter_rows(values_only=True):
+            all_rows.append(row)
+            if len(all_rows) > MAX_IMPORT_ROWS + 2:
+                break
         if not all_rows:
             return Response({'error': '文件中没有数据'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -540,10 +563,15 @@ class ImportView(APIView):
             )
 
         created_count = 0
+        skipped_count = 0
         errors = []
-        # 按动作分组：项目表走「已存在则更新」的幂等导入，
+        # 按动作分组：项目/合同走「已存在则更新」的幂等导入，
         # 全部记成 create 会让审计看不出哪些行是覆盖
         log_items = {'create': [], 'update': []}
+
+        # 已存在的记录必须在自己范围内才能覆盖，否则等于越权改写他人数据
+        from .scoping import project_in_scope
+        module = TYPE_MODULES.get(data_type)
 
         for row_idx, row in enumerate(rows, start=data_start + 1):
             # 跳过真正的空行（注意别把「全 0 / False」这类有效数据行判成空行）
@@ -572,8 +600,6 @@ class ImportView(APIView):
                     ).first()
 
                     # 已存在的项目必须在自己的数据范围内，否则拒绝覆盖
-                    from .scoping import project_in_scope
-                    module = TYPE_MODULES.get(data_type)
                     if module and not project_in_scope(
                         user, module, data['project_id'], 'update',
                     ):
@@ -581,6 +607,35 @@ class ImportView(APIView):
                             f"第{row_idx}行：项目「{data['project_id']}」不在你的数据范围内"
                         )
                         continue
+
+                # 合同没有唯一约束，重复导入会整批再插一遍；
+                # 「项目 + 合同编号」可以唯一确定一份合同，命中则更新
+                elif data_type in ('car-contracts', 'bike-contracts'):
+                    if data.get('project_id') and data.get('contract_code'):
+                        instance = model_class.objects.filter(
+                            project_id=data['project_id'],
+                            contract_code=data['contract_code'],
+                        ).first()
+                        if instance is not None and module and not project_in_scope(
+                            user, module, data['project_id'], 'update',
+                        ):
+                            errors.append(
+                                f"第{row_idx}行：合同「{data['contract_code']}」不在你的数据范围内"
+                            )
+                            continue
+
+                # 结算没有编号，用业务键（项目/类型/周期/金额/收款方）判重：
+                # 完全相同的一行视为重复导入，直接跳过
+                elif data_type in ('car-settlements', 'bike-settlements'):
+                    dedup_keys = (
+                        'project_id', 'fee_type', 'period_start', 'period_end', 'amount',
+                    )
+                    if all(k in data for k in dedup_keys):
+                        filters = {k: data[k] for k in dedup_keys}
+                        filters['payee_name'] = data.get('payee_name')
+                        if model_class.objects.filter(**filters).exists():
+                            skipped_count += 1
+                            continue
 
                 # 新建项目默认由导入人负责，避免「本人」范围的人导完看不到
                 if data_type in ('car-projects', 'bike-projects') and instance is None:
@@ -628,8 +683,13 @@ class ImportView(APIView):
                 pass
 
         return Response({
-            'message': f'导入完成，成功 {created_count} 条，失败 {len(errors)} 条',
+            'message': (
+                f'导入完成，成功 {created_count} 条'
+                + (f'，跳过重复 {skipped_count} 条' if skipped_count else '')
+                + f'，失败 {len(errors)} 条'
+            ),
             'success_count': created_count,
+            'skipped_count': skipped_count,
             'error_count': len(errors),
             'errors': errors[:100],  # 最多返回100条错误
         })
@@ -746,7 +806,7 @@ class ExportView(APIView):
                 # fee_type 是外键，直接取是模型实例，openpyxl 无法写入会 500；
                 # 导出列要的是类型名称
                 if field_name == 'fee_type':
-                    row.append(obj.fee_type.name if obj.fee_type else '')
+                    row.append(excel_text(obj.fee_type.name) if obj.fee_type else '')
                     continue
                 val = getattr(obj, field_name, '')
                 if field_name in ('platform_tag', 'cooperation_mode') and not val:
@@ -758,6 +818,10 @@ class ExportView(APIView):
                 elif isinstance(val, datetime):
                     # openpyxl 不接受带时区的 datetime，统一转本地时区后去掉 tzinfo
                     val = timezone.localtime(val).replace(tzinfo=None) if timezone.is_aware(val) else val
+                elif isinstance(val, str):
+                    # 备注、名称等用户可控文本以 = 开头会被写成公式，
+                    # 管理员打开导出表即在本机执行
+                    val = excel_text(val)
                 row.append(val)
             ws.append(row)
 

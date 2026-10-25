@@ -25,7 +25,12 @@
         <el-form-item>
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
-          <el-button type="success" :loading="exportLoading" @click="handleExportExcel">
+          <el-button
+            v-if="userStore.hasPerm('can_export')"
+            type="success"
+            :loading="exportLoading"
+            @click="handleExportExcel"
+          >
             <el-icon><Download /></el-icon>导出Excel
           </el-button>
         </el-form-item>
@@ -323,7 +328,9 @@
                   将文件拖到此处，或 <em>点击上传</em>
                 </div>
                 <template #tip>
-                  <div class="el-upload__tip">格式不限，大小不超过 66MB</div>
+                  <div class="el-upload__tip">
+                    支持 PDF、Word、Excel、PPT、图片、压缩包等常见格式，大小不超过 66MB
+                  </div>
                 </template>
               </el-upload>
               <div v-if="selectedFile" class="selected-file-info">

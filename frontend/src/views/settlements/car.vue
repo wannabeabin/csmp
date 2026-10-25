@@ -37,7 +37,12 @@
         <el-form-item>
           <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
-          <el-button type="success" :loading="exportLoading" @click="handleExportExcel">
+          <el-button
+            v-if="canExport"
+            type="success"
+            :loading="exportLoading"
+            @click="handleExportExcel"
+          >
             <el-icon><Download /></el-icon>导出Excel
           </el-button>
         </el-form-item>
@@ -369,7 +374,6 @@ const canEdit = computed(() =>
 )
 const canImport = computed(() => userStore.hasPerm('can_import'))
 const canExport = computed(() => userStore.hasPerm('can_export'))
-
 const feeTypeOptions = ref([])
 
 const paymentMethodOptions = ['银行转账', '微信', '支付宝', '现金', '其他']
@@ -569,7 +573,7 @@ const handleEdit = (row) => {
   resetPickers()
   dialogMode.value = 'edit'
   dialogVisible.value = true
-  loadFeeTypes()
+  loadFeeTypes().then(() => addHistoricalFeeType(row))
 }
 
 const handleView = (row) => {
@@ -579,6 +583,21 @@ const handleView = (row) => {
   resetPickers()
   dialogMode.value = 'view'
   dialogVisible.value = true
+  loadFeeTypes().then(() => addHistoricalFeeType(row))
+}
+
+// 字典下拉只返回启用项；历史单据若用了已停用的类型，
+// 不补进选项编辑/查看时下拉就是空白，用户会以为数据丢了
+const addHistoricalFeeType = (row) => {
+  if (
+    row.fee_type &&
+    !feeTypeOptions.value.some((t) => t.id === row.fee_type)
+  ) {
+    feeTypeOptions.value.push({
+      id: row.fee_type,
+      name: row.fee_type_name,
+    })
+  }
 }
 
 const handleSubmit = async () => {
@@ -659,10 +678,16 @@ const settleFilterParams = () => {
   return params
 }
 
-const handleExport = () => {
+const handleExport = async () => {
   const dataType = `${props.settlementType}-settlements`
-  exportData(dataType, settleFilterParams())
-  ElMessage.success('导出中，请稍候...')
+  try {
+    // 必须等下载真正完成再提示：原实现同步弹「导出中」，
+    // 后端 403/参数错误时同样提示成功，用户拿不到文件也不知道原因
+    await exportData(dataType, settleFilterParams())
+    ElMessage.success('导出成功')
+  } catch (e) {
+    // 错误提示由请求拦截器统一弹出
+  }
 }
 
 // 导出Excel（查询结果）

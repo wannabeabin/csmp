@@ -70,43 +70,27 @@
             </el-tab-pane>
 
             <el-tab-pane label="我的权限" name="perms">
-              <el-descriptions :column="2" border>
-                <el-descriptions-item label="首页看板">
-                  <el-tag :type="permissions.can_view_dashboard ? 'success' : 'info'" size="small">
-                    {{ permissions.can_view_dashboard ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
-                <el-descriptions-item label="汽车合同">
-                  <el-tag :type="permissions.can_view_car_contracts ? 'success' : 'info'" size="small">
-                    {{ permissions.can_view_car_contracts ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
-                <el-descriptions-item label="单车合同">
-                  <el-tag :type="permissions.can_view_bike_contracts ? 'success' : 'info'" size="small">
-                    {{ permissions.can_view_bike_contracts ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
-                <el-descriptions-item label="汽车结算">
-                  <el-tag :type="permissions.can_view_car_settlements ? 'success' : 'info'" size="small">
-                    {{ permissions.can_view_car_settlements ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
-                <el-descriptions-item label="单车结算">
-                  <el-tag :type="permissions.can_view_bike_settlements ? 'success' : 'info'" size="small">
-                    {{ permissions.can_view_bike_settlements ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
-                <el-descriptions-item label="批量导入">
-                  <el-tag :type="permissions.can_import ? 'success' : 'info'" size="small">
-                    {{ permissions.can_import ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
-                <el-descriptions-item label="导出Excel">
-                  <el-tag :type="permissions.can_export ? 'success' : 'info'" size="small">
-                    {{ permissions.can_export ? '有权限' : '无权限' }}
-                  </el-tag>
-                </el-descriptions-item>
-              </el-descriptions>
+              <el-table :data="permissionRows" size="small" border v-loading="permLoading">
+                <el-table-column prop="label" label="模块" width="150" fixed />
+                <el-table-column
+                  v-for="action in permissionActions"
+                  :key="action.code"
+                  :label="action.label"
+                  align="center"
+                  min-width="82"
+                >
+                  <template #default="{ row }">
+                    <el-tag
+                      v-if="row.scopes[action.code]"
+                      :type="row.scopes[action.code] === 'none' ? 'info' : 'success'"
+                      size="small"
+                    >
+                      {{ scopeLabels[row.scopes[action.code]] || row.scopes[action.code] }}
+                    </el-tag>
+                    <span v-else class="text-disabled">—</span>
+                  </template>
+                </el-table-column>
+              </el-table>
             </el-tab-pane>
           </el-tabs>
         </el-card>
@@ -118,12 +102,43 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { useUserStore } from '@/stores/user'
-import { updateUserInfo } from '@/api'
+import { updateUserInfo, getPermissionMatrixMeta } from '@/api'
 import { ElMessage } from 'element-plus'
 
 const userStore = useUserStore()
 const userInfo = ref(userStore.userInfo)
-const permissions = ref(userStore.permissions)
+
+// 「我的权限」按权限矩阵展示：旧的布尔位只覆盖 7 个模块，
+// 项目文件、投入、杂项、往来单位、日志、用户、字典都看不到
+const permissionRows = ref([])
+const permissionActions = ref([])
+const scopeLabels = ref({})
+const permLoading = ref(false)
+
+const loadPermissionMatrix = async () => {
+  permLoading.value = true
+  try {
+    const meta = await getPermissionMatrixMeta()
+    const actions = meta.actions || []
+    permissionActions.value = actions
+    scopeLabels.value = Object.fromEntries(
+      (meta.scopes || []).map((item) => [item.code, item.label]),
+    )
+    // ceiling 就是当前用户自己的权限矩阵（超管为全量）
+    const ceiling = meta.ceiling || {}
+    permissionRows.value = (meta.modules || []).map((module) => {
+      const scopes = {}
+      ;(module.actions || []).forEach((action) => {
+        scopes[action] = ceiling[`${module.code}.${action}`] || 'none'
+      })
+      return { code: module.code, label: module.label, scopes }
+    })
+  } catch (e) {
+    permissionRows.value = []
+  } finally {
+    permLoading.value = false
+  }
+}
 
 const activeTab = ref('basic')
 const submitLoading = ref(false)
@@ -168,7 +183,6 @@ const handleSaveBasic = async () => {
     await updateUserInfo(formData)
     await userStore.fetchUserInfo()
     userInfo.value = userStore.userInfo
-    permissions.value = userStore.permissions
     ElMessage.success('保存成功')
   } finally {
     submitLoading.value = false
@@ -197,10 +211,10 @@ const handleChangePwd = async () => {
 }
 
 onMounted(async () => {
+  loadPermissionMatrix()
   if (!userInfo.value) {
     await userStore.fetchUserInfo()
     userInfo.value = userStore.userInfo
-    permissions.value = userStore.permissions
   }
 })
 </script>

@@ -1,6 +1,8 @@
 """
 认证相关 API：登录、登出、获取当前用户信息
 """
+from datetime import timedelta
+
 from drf_spectacular.utils import extend_schema, OpenApiTypes
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
@@ -14,7 +16,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.authtoken.models import Token
 from rest_framework.throttling import ScopedRateThrottle
 
-from .models import UserProfile
+from .models import PasswordResetRequest, UserProfile
 from . import rbac
 
 
@@ -53,6 +55,15 @@ class LoginView(APIView):
         username = request.data.get('username')
         password = request.data.get('password')
 
+        # 非字符串的密码会让 ModelBackend 在「用户不存在」分支走
+        # set_password 而抛 TypeError 500，但「用户存在」分支只会返回 401，
+        # 形成稳定的用户名枚举信号；同时匿名请求可被稳定打出 500
+        if not isinstance(username, str) or not isinstance(password, str):
+            return Response(
+                {'error': '用户名或密码格式不正确'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         if not username or not password:
             return Response(
                 {'error': '请输入用户名和密码'},
@@ -74,6 +85,21 @@ class LoginView(APIView):
                 {'error': '用户名或密码错误'},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
+
+        # 临时密码只能在一周内使用，且用过即从库里清掉：
+        # 原实现只在申请列表里隐藏 7 天后的明文，认证侧没有过期判断，
+        # 数据库里的明文也永久保留，泄露后可以长期登录
+        temp_req = PasswordResetRequest.objects.filter(
+            requester=user, status='approved', temp_password=password,
+        ).order_by('-handled_at').first()
+        if temp_req:
+            deadline = timezone.now() - timedelta(days=7)
+            if temp_req.handled_at and temp_req.handled_at < deadline:
+                return Response(
+                    {'error': '临时密码已过期，请重新提交密码重置申请'},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+            PasswordResetRequest.objects.filter(pk=temp_req.pk).update(temp_password='')
 
         # 生成/获取 Token
         token, created = Token.objects.get_or_create(user=user)

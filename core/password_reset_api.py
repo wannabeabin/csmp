@@ -49,6 +49,19 @@ class PasswordResetRequestView(APIView):
         username = request.data.get('username')
         reason = request.data.get('reason', '')
 
+        # 非字符串的 username/reason 会在 ORM 过滤或 reason[:500] 处抛
+        # TypeError 500；且「用户名存在→500、不存在→200」可被用来枚举账号
+        if not isinstance(username, str):
+            return Response(
+                {'error': '请输入用户名'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if reason is not None and not isinstance(reason, str):
+            return Response(
+                {'error': '申请原因格式不正确'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         if not username:
             return Response(
                 {'error': '请输入用户名'},

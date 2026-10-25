@@ -48,7 +48,7 @@
               <el-button link type="primary" size="small" @click="handlePerm(row)">角色</el-button>
             </template>
             <el-button
-              v-if="!row.is_superuser"
+              v-if="!row.is_superuser && row.id !== userStore.userInfo?.id"
               link
               type="danger"
               size="small"

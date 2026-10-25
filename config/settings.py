@@ -261,7 +261,16 @@ except ValueError:
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # REST Framework
+# 限流标识默认只取 REMOTE_ADDR：DRF 在 NUM_PROXIES 未设置时会把客户端
+# 可伪造的 X-Forwarded-For 整串当作限流键，登录/密码重置限流可被绕过。
+# 部署在可信反向代理后时，把 NUM_PROXIES 设为代理层数。
+try:
+    REQUEST_NUM_PROXIES = int(os.environ.get('NUM_PROXIES', '0'))
+except ValueError:
+    REQUEST_NUM_PROXIES = 0
+
 REST_FRAMEWORK = {
+    'NUM_PROXIES': REQUEST_NUM_PROXIES,
     # OpenAPI 3 schema 由 drf-spectacular 生成
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DEFAULT_AUTHENTICATION_CLASSES': [

@@ -47,13 +47,16 @@ class BaseProjectAdmin(admin.ModelAdmin):
 
     fieldsets = [
         ('平台信息', {
-            'fields': ['project_id', 'project_name', 'platform_tag', 'cooperation_mode']
+            'fields': [
+                'project_id', 'project_name', 'platform_tag', 'cooperation_mode',
+                'wechat_public', 'operating_company',
+            ]
         }),
         ('地址', {
             'fields': [('province', 'city', 'district'), 'address']
         }),
         ('生命周期', {
-            'fields': [('status', 'is_active'), ('built_at', 'end_at')]
+            'fields': ['owner', ('status', 'is_active'), ('built_at', 'end_at')]
         }),
         ('其他', {
             'fields': ['remark', ('created_at', 'updated_at')],
@@ -86,7 +89,12 @@ class BaseContractAdmin(admin.ModelAdmin):
     list_filter = ['status', 'contract_type', 'project__province', 'project__city', 'deposit_status']
     search_fields = ['contract_code', 'contract_name', 'project__project_name', 'party_b', 'file_name']
     date_hierarchy = 'sign_date'
-    readonly_fields = ['created_at', 'updated_at', 'file_uploaded_at']
+    # 附件三件套由上传接口写入：手工改 file_path 会指向不存在的文件，
+    # 改 file_size/name 则与磁盘上的真实文件不一致
+    readonly_fields = [
+        'created_at', 'updated_at', 'file_uploaded_at',
+        'file_name', 'file_path', 'file_size',
+    ]
 
     fieldsets = [
         ('基础信息', {
@@ -162,7 +170,8 @@ class BaseSettlementAdmin(admin.ModelAdmin):
         'payment_reference', 'payee_name', 'payer_name',
     ]
     date_hierarchy = 'period_end'
-    readonly_fields = ['created_at', 'updated_at']
+    # 录入人由接口按登录用户写入，后台不允许改写
+    readonly_fields = ['created_at', 'updated_at', 'created_by']
 
     fieldsets = [
         ('基本信息', {
@@ -190,7 +199,7 @@ class BaseSettlementAdmin(admin.ModelAdmin):
             'fields': ['remark']
         }),
         ('系统字段', {
-            'fields': [('created_at', 'updated_at')],
+            'fields': ['created_by', ('created_at', 'updated_at')],
             'classes': ['collapse'],
         }),
     ]
@@ -225,7 +234,8 @@ class BaseProjectInvestmentAdmin(admin.ModelAdmin):
         'payment_reference', 'payee_name', 'payer_name',
     ]
     date_hierarchy = 'paid_date'
-    readonly_fields = ['created_at', 'updated_at']
+    # 录入人由接口按登录用户写入，后台不允许改写
+    readonly_fields = ['created_at', 'updated_at', 'created_by']
 
     fieldsets = [
         ('项目信息', {
@@ -257,7 +267,7 @@ class BaseProjectInvestmentAdmin(admin.ModelAdmin):
             'fields': ['remark']
         }),
         ('系统字段', {
-            'fields': [('created_at', 'updated_at')],
+            'fields': ['created_by', ('created_at', 'updated_at')],
             'classes': ['collapse'],
         }),
     ]
@@ -343,7 +353,9 @@ class OperationLogAdmin(admin.ModelAdmin):
     """操作日志 Admin"""
     list_display = ['username', 'action', 'table_name', 'record_id', 'record_desc', 'ip_address', 'created_at']
     list_filter = ['action', 'table_name', 'created_at']
-    search_fields = ['username', 'record_desc', 'record_id', 'ip_address']
+    # record_id 是整数列，放进 search_fields 会生成 LIKE/icontains，
+    # 在 PostgreSQL 上直接类型不匹配 500
+    search_fields = ['username', 'record_desc', 'ip_address']
     date_hierarchy = 'created_at'
     readonly_fields = ['user', 'username', 'action', 'table_name', 'record_id', 'record_desc', 'changes', 'ip_address', 'created_at']
     ordering = ['-created_at']
@@ -471,8 +483,32 @@ class MiscRecordAdmin(admin.ModelAdmin):
 # 用户权限 / 角色 / 密码重置 Admin
 # ============================================================
 
+class SuperuserOnlyAdmin(admin.ModelAdmin):
+    """用户权限与角色只允许超管维护
+
+    普通 staff 被授予 core.change_userprofile / core.change_role 的 model
+    权限后，可以在后台给自己挂角色或直接改权限矩阵 —— 等同于绕过 RBAC
+    自我提权，因此这两个模型在后台直接限定超管。
+    """
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser
+
+    def has_change_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
+
+
 @admin.register(UserProfile)
-class UserProfileAdmin(admin.ModelAdmin):
+class UserProfileAdmin(SuperuserOnlyAdmin):
     """用户扩展信息 —— 兼容期的旧权限位仍需要后台入口"""
     list_display = ['user', 'real_name', 'department', 'rbac_enabled']
     list_filter = ['rbac_enabled', 'department']
@@ -482,7 +518,7 @@ class UserProfileAdmin(admin.ModelAdmin):
 
 
 @admin.register(Role)
-class RoleAdmin(admin.ModelAdmin):
+class RoleAdmin(SuperuserOnlyAdmin):
     """角色 Admin —— 与前端角色页共用同一份权限矩阵"""
     list_display = ['name', 'code', 'is_system', 'sort_order', 'user_count']
     list_filter = ['is_system']

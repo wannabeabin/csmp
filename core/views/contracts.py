@@ -2,6 +2,8 @@
 
 import posixpath
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+
 from .common import (
     BikeContract,
     BikeContractSerializer,
@@ -318,7 +320,21 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
             try:
                 # project_id 这类外键 attname 取不到 get_field，需要按外键字段转换
                 field = attname_fields.get(name) or model_class._meta.get_field(name)
-                cleaned[name] = field.to_python(value)
+                converted = field.to_python(value)
+                # update() 不触发数据库约束前的模型校验，也不检查 null/blank：
+                # JSON null 落到非空列会直接 IntegrityError 500，必须在这里拦
+                if converted is None:
+                    if not field.null:
+                        raise ValueError('该字段不能为空')
+                else:
+                    if (isinstance(converted, str) and not converted.strip()
+                            and not field.blank):
+                        raise ValueError('该字段不能为空')
+                    # 模型层校验器（min_value 等）在 update() 下同样不会执行
+                    field.run_validators(converted)
+                cleaned[name] = converted
+            except DjangoValidationError as exc:
+                field_errors[name] = '；'.join(exc.messages)
             except Exception as exc:
                 field_errors[name] = str(exc)
 

@@ -56,6 +56,20 @@ from ..serializers import (
 from ..permissions import HasModelPermission, user_has_perm
 
 
+def excel_text(value):
+    """把文本转成安全的 Excel 单元格内容
+
+    openpyxl 会把以 = 开头的字符串写成真正的公式（data_type='f'），
+    用户可控的备注、名称里写入 =HYPERLINK(...) 会在管理员打开导出表时
+    执行；+ - @ 开头的值在部分表格软件里也会被当作公式起手符。
+    前置单引号强制按文本展示。
+    """
+    text = str(value)
+    if text.startswith(('=', '+', '-', '@')):
+        return "'" + text
+    return text
+
+
 # 允许上传的附件类型。刻意排除 html/svg/js 等可被浏览器执行的类型：
 # 若生产环境用 Nginx 托管 /media/，上传 .html 会形成同源 XSS，进而窃取 Token。
 ALLOWED_UPLOAD_EXTENSIONS = {
@@ -160,9 +174,20 @@ class ExcelExportMixin:
                     {'error': '没有该业务线的导出权限'},
                     status=status.HTTP_403_FORBIDDEN,
                 )
+            # 导出范围不能宽于查看范围：只给 export=all、view=own 的角色
+            # 否则能导出全表（含银行账号），列表里却只看得到本人数据
+            if not has_action(request.user, module, 'view'):
+                return Response(
+                    {'error': '没有该业务线的查看权限'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         # 获取过滤后的查询集（与 list 使用相同的过滤逻辑）
         queryset = self.filter_queryset(self.get_queryset())
+        if module:
+            from ..scoping import scope_queryset
+            # get_queryset() 按 export 范围裁剪过，这里再按 view 范围收一次
+            queryset = scope_queryset(queryset, request.user, module, 'view')
 
         # 序列化数据
         serializer = self.get_serializer(queryset, many=True)
@@ -193,9 +218,9 @@ class ExcelExportMixin:
                     try:
                         val = float(val)
                     except (TypeError, ValueError):
-                        val = str(val)
+                        val = excel_text(val)
                 else:
-                    val = str(val)
+                    val = excel_text(val)
                 row.append(val)
             ws.append(row)
 
@@ -314,11 +339,13 @@ class OperationLogMixin(ExcelExportMixin):
         self._log_update(instance, old_snapshot)
 
     def perform_destroy(self, instance):
+        # 先删后记：删除失败（锁等待、连接中断）时不能留下「已删除」的假日志，
+        # 与项目视图保持同一口径
         record_id = instance.id
         desc = self._get_desc(instance)
         old_snapshot = self._snapshot(instance)
-        self._log_delete(record_id, desc, old_snapshot)
         instance.delete()
+        self._log_delete(record_id, desc, old_snapshot)
 
 
 class FileUploadDownloadMixin:

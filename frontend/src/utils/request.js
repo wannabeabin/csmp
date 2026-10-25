@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import { useUserStore } from '@/stores/user'
 
 // 从后端错误响应中提取可读的错误信息（兼容 DRF 字段级错误格式）
 const extractBizError = (data) => {
@@ -56,10 +57,11 @@ request.interceptors.response.use(
         ElMessage.error(bizError || '用户名或密码错误')
         return Promise.reject(error)
       }
-      // token 失效，跳转到登录
-      localStorage.removeItem('token')
-      localStorage.removeItem('userInfo')
-      localStorage.removeItem('permissions')
+      // token 失效，清理登录态并跳转到登录
+      // 必须走 store.clearAuth()：只删 localStorage 时 Pinia 内存里的
+      // token 仍在，isLoggedIn 依旧为 true，路由守卫会把跳回 /login 的
+      // 请求再次弹回业务页，形成「已过期却退不出去」的状态
+      useUserStore().clearAuth()
       if (!redirectingToLogin) {
         redirectingToLogin = true
         ElMessage.error('登录已过期，请重新登录')

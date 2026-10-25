@@ -85,7 +85,11 @@ class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.Mo
         from ..rbac import has_action
 
         show_bank = has_action(request.user, 'partners', 'view')
-        partners = self.get_queryset().filter(is_active=True).order_by('name')
+        # 不能复用 get_queryset()：没有 partners.view 的用户其范围是 none，
+        # 查出来是空列表，结算/投入表单的收款方下拉会直接空白。
+        # 往来单位是主数据、无项目归属，下拉只需要启用项，敏感字段已在
+        # 下面按 show_bank 单独裁剪。
+        partners = BusinessPartner.objects.filter(is_active=True).order_by('name')
 
         data = []
         for partner in partners:
