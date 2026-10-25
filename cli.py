@@ -27,14 +27,74 @@ from pathlib import Path
 
 # ---------- 基础配置 ----------
 BASE_DIR = Path(__file__).resolve().parent
+
+
+def _load_env_file(env_path):
+    """加载 .env，与 settings.py 使用同一份配置
+
+    cli 负责端口、备份、恢复和超管创建，必须和 Django 读到同一套环境变量。
+    否则 .env 里配了 DB_ENGINE=postgres 时，Django 连 PG，cli 却按 sqlite
+    备份本地文件，还会提示「备份成功」。
+
+    首次部署时 python-dotenv 可能还没安装（cli 自己负责装依赖），
+    这里带一个最小解析兜底；已存在的真实环境变量优先，不覆盖。
+    """
+    if not env_path.exists():
+        return
+
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(env_path, override=False)
+        return
+    except ImportError:
+        pass
+
+    # 依赖未安装时的最小解析：KEY=VALUE / export KEY=VALUE / # 注释
+    try:
+        content = env_path.read_text(encoding='utf-8')
+    except OSError:
+        return
+    for raw in content.splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('export '):
+            line = line[7:].lstrip()
+        if '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        key = key.strip()
+        if not key:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+            value = value[1:-1]
+        else:
+            for marker in (' #', '\t#'):
+                cut = value.find(marker)
+                if cut != -1:
+                    value = value[:cut].rstrip()
+                    break
+        os.environ.setdefault(key, value)
+
+
+_load_env_file(BASE_DIR / '.env')
+
 PID_FILE = BASE_DIR / '.service.pid'
-# 与 settings.py 一致：SQLITE_PATH 支持 ~ 展开，否则备份/状态会去找字面量「~」目录
-DB_FILE = pathlib.Path(
+# 与 settings.py 一致：SQLITE_PATH 支持 ~ 展开，否则备份/状态会去找字面量「~」目录。
+# 相对路径按 BASE_DIR 解析：服务以 cwd=BASE_DIR 启动，否则从其他目录运行 cli
+# 会备份/恢复到另一个文件上。
+_db_path = Path(
     os.path.expanduser(os.environ.get('SQLITE_PATH') or str(BASE_DIR / 'db.sqlite3'))
 )
+DB_FILE = _db_path if _db_path.is_absolute() else BASE_DIR / _db_path
 BACKUP_DIR = BASE_DIR / 'backups'
 LOG_FILE = BASE_DIR / 'service.log'
 LOG_MAX_BYTES = 5 * 1024 * 1024
+# 只认这三种扩展名：backups/ 里同前缀的无关文件不能被计数，更不能被轮转删掉
+BACKUP_SUFFIXES = ('.sqlite3', '.dump', '.sql')
+PRE_RESTORE_PREFIX = 'db_pre_restore_'
+PRE_RESTORE_KEEP = 10
 try:
     PORT = int(os.environ.get('PORT', '8000'))
 except (ValueError, TypeError):
@@ -93,6 +153,32 @@ def _is_windows():
 def _db_engine():
     """当前数据库类型，判断口径与 settings.py 保持一致"""
     return os.environ.get('DB_ENGINE', 'sqlite').lower()
+
+
+def _mtime(path):
+    """文件修改时间；读不到时排在最后，避免排序时抛异常"""
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _backup_files():
+    """backups/ 下真正的备份文件，按修改时间倒序"""
+    files = [
+        p for p in BACKUP_DIR.glob('db_*')
+        if p.is_file() and p.suffix.lower() in BACKUP_SUFFIXES
+    ]
+    return sorted(files, key=_mtime, reverse=True)
+
+
+def _timestamp():
+    """备份文件名时间戳（带微秒），同一秒内的两次操作不会互相覆盖"""
+    now = time.time()
+    return (
+        time.strftime('%Y%m%d_%H%M%S', time.localtime(now))
+        + f'_{int(now * 1_000_000) % 1_000_000:06d}'
+    )
 
 
 def _resolve_cmd(cmd):
@@ -833,12 +919,16 @@ def cmd_status():
 
     # 备份信息（不同数据库扩展名不同，统一按 db_* 统计）
     if BACKUP_DIR.exists():
-        backups = sorted(BACKUP_DIR.glob('db_*'), key=lambda p: p.stat().st_mtime, reverse=True)
-        print(f'  备份数:  {len(backups)} 份')
-        if backups:
-            latest = backups[0]
+        backups = _backup_files()
+        regular = [p for p in backups if not p.name.startswith(PRE_RESTORE_PREFIX)]
+        snapshots = [p for p in backups if p.name.startswith(PRE_RESTORE_PREFIX)]
+        print(f'  备份数:  {len(regular)} 份')
+        if regular:
+            latest = regular[0]
             size = latest.stat().st_size
             print(f'  最新:    {latest.name} ({size:,} bytes)')
+        if snapshots:
+            print(f'  恢复前快照: {len(snapshots)} 份（独立保留，不参与轮转）')
     else:
         print('  备份数:  0 份')
 
@@ -937,19 +1027,27 @@ def _report_backup(backup_file):
     print(f'  文件大小: {size:,} bytes')
     print('=' * 44)
 
-    backups = sorted(
-        # 恢复前快照单独保留，不参与「最近 30 份」轮转：
-        # 否则误恢复之后再备份几次，唯一的回退点就被清理掉了
-        (p for p in BACKUP_DIR.glob('db_*') if not p.name.startswith('db_pre_restore_')),
-        key=lambda p: p.stat().st_mtime, reverse=True,
-    )
-    if len(backups) > 30:
+    backups = _backup_files()
+    regular = [p for p in backups if not p.name.startswith(PRE_RESTORE_PREFIX)]
+    snapshots = [p for p in backups if p.name.startswith(PRE_RESTORE_PREFIX)]
+
+    if len(regular) > 30:
         _info('清理旧备份（保留最近 30 份）...')
-        for old in backups[30:]:
+        for old in regular[30:]:
             try:
                 old.unlink(missing_ok=True)
             except OSError:
                 _warn(f'清理旧备份失败: {old.name}')
+
+    # 恢复前快照不参与 30 份轮转（否则误恢复后的唯一回退点会被清掉），
+    # 但也不能无限累积，单独保留最近 N 份
+    if len(snapshots) > PRE_RESTORE_KEEP:
+        _info(f'清理旧恢复前快照（保留最近 {PRE_RESTORE_KEEP} 份）...')
+        for old in snapshots[PRE_RESTORE_KEEP:]:
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                _warn(f'清理旧快照失败: {old.name}')
     return True
 
 
@@ -958,7 +1056,7 @@ def cmd_backup():
     engine = _db_engine()
     _info(f'开始数据库备份（{engine}）...')
     BACKUP_DIR.mkdir(exist_ok=True)
-    timestamp = time.strftime('%Y%m%d_%H%M%S')
+    timestamp = _timestamp()
 
     if engine in ('postgres', 'postgresql', 'psql'):
         return _backup_postgres(timestamp)
@@ -1047,27 +1145,32 @@ def _restore_mysql(source):
 
 def _pick_backup():
     """交互式选择要恢复的备份文件"""
-    backups = sorted(
-        BACKUP_DIR.glob('db_*'), key=lambda p: p.stat().st_mtime, reverse=True,
-    )
+    backups = _backup_files()
     if not backups:
         _err(f'没有找到备份文件（目录: {BACKUP_DIR}）')
         return None
 
+    # 普通备份排在前面；恢复前快照按时间往往最新，混排时会排在第一，
+    # 容易被误当成「最新备份」选中（它其实是上次恢复前的旧状态）
+    regular = [p for p in backups if not p.name.startswith(PRE_RESTORE_PREFIX)]
+    snapshots = [p for p in backups if p.name.startswith(PRE_RESTORE_PREFIX)]
+    ordered = regular + snapshots
+
     print()
     print('可用备份：')
-    for i, path in enumerate(backups[:15], 1):
+    for i, path in enumerate(ordered[:15], 1):
         size = path.stat().st_size
-        print(f'  {i}. {path.name}  ({size:,} bytes)')
+        label = '  [恢复前快照]' if path.name.startswith(PRE_RESTORE_PREFIX) else ''
+        print(f'  {i}. {path.name}{label}  ({size:,} bytes)')
 
     try:
         choice = input('\n请输入序号（直接回车取消）: ').strip()
     except (EOFError, KeyboardInterrupt):
         return None
-    if not choice.isdigit() or not (1 <= int(choice) <= min(15, len(backups))):
+    if not choice.isdigit() or not (1 <= int(choice) <= min(15, len(ordered))):
         _warn('已取消')
         return None
-    return backups[int(choice) - 1]
+    return ordered[int(choice) - 1]
 
 
 def cmd_restore(source=None):
@@ -1101,7 +1204,7 @@ def cmd_restore(source=None):
 
     # 恢复前先把当前库另存一份，操作失误还能回退。
     # 这一步失败就不再继续 —— 没有回退副本的覆盖是不可逆的。
-    timestamp = time.strftime('%Y%m%d_%H%M%S')
+    timestamp = _timestamp()
     _info('先备份当前数据库...')
     if engine in ('postgres', 'postgresql', 'psql'):
         if not _backup_postgres(f'pre_restore_{timestamp}'):
