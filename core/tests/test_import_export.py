@@ -112,10 +112,20 @@ class ProjectImportTests(APITestCase):
         self.assertIsNone(project.operating_company)
 
     def test_import_row_limit(self):
-        rows = [[''] * len(PROJECT_HEADERS) for _ in range(5001)]
+        """上限按非空行计算：5001 行真实数据才拒绝，全空行不算"""
+        rows = [
+            [f'RL{i}', f'行数小区{i}'] + [''] * (len(PROJECT_HEADERS) - 2)
+            for i in range(5001)
+        ]
         r = self._upload(build_xlsx(PROJECT_HEADERS, rows))
         self.assertEqual(r.status_code, 400)
         self.assertIn('5000', r.data['error'])
+
+    def test_all_blank_rows_reports_no_data(self):
+        rows = [[''] * len(PROJECT_HEADERS) for _ in range(10)]
+        r = self._upload(build_xlsx(PROJECT_HEADERS, rows))
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.data['error'], '文件中没有数据')
 
     def test_import_missing_name_rejected(self):
         content = build_xlsx(
@@ -232,3 +242,125 @@ class DeviceCountImportTests(APITestCase):
         response = self._import(12)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['success_count'], 1)
+
+
+class ImportRowCollectionTests(APITestCase):
+    """导入行收集：空行不占额度、行号保持真实"""
+
+    def setUp(self):
+        self.user = User.objects.create_superuser('row_admin', 'a@a.com', 'Passw0rd!x')
+        self.client.force_authenticate(self.user)
+
+    def _upload(self, content):
+        return self.client.post(
+            '/api/car-projects/import/',
+            {'file': SimpleUploadedFile('projects.xlsx', content)},
+            format='multipart',
+        )
+
+    def test_trailing_blank_rows_not_counted(self):
+        """Excel 格式残留的空行不能把 3 行数据顶成「超过 5000 行」"""
+        from unittest import mock
+
+        wb = Workbook()
+        ws = wb.active
+        ws.append(['小区ID', '小区名称'])
+        for i in range(3):
+            ws.append([f'RB{i}', f'空行小区{i}'])
+        # 模拟格式残留：空单元格也带上样式，max_row 被撑到 30
+        for row in range(5, 31):
+            ws.cell(row=row, column=1).value = None
+            ws.cell(row=row, column=2).value = None
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+
+        # 把上限压到 5，空行若仍计数会得到 26 行而整批拒绝
+        with mock.patch('core.import_export_api.MAX_IMPORT_ROWS', 5):
+            response = self._upload(buffer.getvalue())
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['success_count'], 3)
+
+    def test_error_row_number_keeps_excel_position(self):
+        """跳过空行后，报错行号仍是 Excel 中的真实行号"""
+        wb = Workbook()
+        ws = wb.active
+        ws.append(['小区ID', '小区名称'])
+        ws.append([None, None])   # 第 2 行空
+        ws.append(['', ''])       # 第 3 行空
+        ws.append(['RW1', ''])    # 第 4 行缺小区名称
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+
+        response = self._upload(buffer.getvalue())
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn('第4行', response.data['errors'][0])
+
+
+class ExportSearchParityTests(APITestCase):
+    """旧导出接口的搜索口径与列表一致"""
+
+    def setUp(self):
+        self.user = User.objects.create_superuser('exp_admin', 'a@a.com', 'Passw0rd!x')
+        self.client.force_authenticate(self.user)
+        self.project = CarProject.objects.create(
+            project_id='EX-P1', project_name='导出搜索小区',
+        )
+        from core.models import BusinessType, CarSettlement
+
+        fee = BusinessType.objects.filter(scope='settlement').first()
+        CarSettlement.objects.create(
+            project=self.project, fee_type=fee, amount=100,
+            period_start='2026-01-01', period_end='2026-01-31',
+        )
+
+    def _export_rows(self, data_type, search):
+        response = self.client.get(f'/api/{data_type}/export/', {'search': search})
+        self.assertEqual(response.status_code, 200)
+        return load_workbook(io.BytesIO(response.content)).active.max_row - 1
+
+    def test_settlement_export_search_by_project_id(self):
+        """列表按小区ID能搜到，导出也必须能"""
+        listed = self.client.get('/api/car-settlements/', {'search': 'EX-P1'})
+        self.assertEqual(listed.data['count'], 1)
+        self.assertEqual(self._export_rows('car-settlements', 'EX-P1'), 1)
+
+    def test_project_export_search_by_platform_tag(self):
+        CarProject.objects.filter(pk=self.project.pk).update(platform_tag='TAG-9')
+        self.assertEqual(self._export_rows('car-projects', 'TAG-9'), 1)
+
+
+class ImportOnlyRoleTests(APITestCase):
+    """只有 import 权限的角色，导入更新已有记录不应被 update 范围挡住"""
+
+    def setUp(self):
+        from core.models import Role, UserProfile
+
+        CarProject.objects.create(project_id='IO1', project_name='导入专用小区')
+        role = Role.objects.create(
+            code='import_only', name='仅导入',
+            permissions={'car_projects.view': 'all', 'car_projects.import': 'all'},
+        )
+        user = User.objects.create_user('import_only', password='Passw0rd!x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.roles.add(role)
+        profile.rbac_enabled = True
+        profile.save()
+        self.client.force_authenticate(user)
+
+    def test_import_updates_existing_project(self):
+        content = build_xlsx(
+            PROJECT_HEADERS[
+                :2], [['IO1', '导入改名后']],
+        )
+        response = self.client.post(
+            '/api/car-projects/import/',
+            {'file': SimpleUploadedFile('p.xlsx', content)},
+            format='multipart',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+        self.assertEqual(
+            CarProject.objects.get(project_id='IO1').project_name, '导入改名后',
+        )

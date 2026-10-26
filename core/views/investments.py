@@ -88,7 +88,7 @@ class BaseProjectInvestmentViewSet(AmountSummaryMixin, OperationLogMixin, Scoped
 class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     """汽车项目投入 API"""
     queryset = CarProjectInvestment.objects.select_related(
-        'project', 'created_by',
+        'project', 'investment_type', 'created_by',
     )
     serializer_class = CarProjectInvestmentSerializer
     filterset_class = CarInvestmentFilter
@@ -100,7 +100,7 @@ class CarProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
 class BikeProjectInvestmentViewSet(BaseProjectInvestmentViewSet):
     """单车项目投入 API"""
     queryset = BikeProjectInvestment.objects.select_related(
-        'project', 'created_by',
+        'project', 'investment_type', 'created_by',
     )
     serializer_class = BikeProjectInvestmentSerializer
     filterset_class = BikeInvestmentFilter

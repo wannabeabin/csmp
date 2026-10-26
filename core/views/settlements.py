@@ -95,7 +95,7 @@ class BaseSettlementViewSet(AmountSummaryMixin, OperationLogMixin, ScopedQueryse
 @extend_schema(tags=['结算'])
 class CarSettlementViewSet(BaseSettlementViewSet):
     """汽车结算 API"""
-    queryset = CarSettlement.objects.select_related('project', 'created_by')
+    queryset = CarSettlement.objects.select_related('project', 'fee_type', 'created_by')
     serializer_class = CarSettlementSerializer
     filterset_class = CarSettlementFilter
     LOG_TABLE_NAME = 'car_settlements'
@@ -105,7 +105,7 @@ class CarSettlementViewSet(BaseSettlementViewSet):
 @extend_schema(tags=['结算'])
 class BikeSettlementViewSet(BaseSettlementViewSet):
     """单车结算 API"""
-    queryset = BikeSettlement.objects.select_related('project', 'created_by')
+    queryset = BikeSettlement.objects.select_related('project', 'fee_type', 'created_by')
     serializer_class = BikeSettlementSerializer
     filterset_class = BikeSettlementFilter
     LOG_TABLE_NAME = 'bike_settlements'

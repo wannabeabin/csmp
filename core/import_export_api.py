@@ -543,28 +543,36 @@ class ImportView(APIView):
         except Exception as e:
             return Response({'error': f'文件解析失败: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # 一次性读出全部行，再定位表头与数据起始行。
-        # 不能硬编码「数据从第 3 行开始」：用户按模板删掉第 2 行「*必填」
-        # 标记后（很常见），真实数据会被整段跳过并报「没有数据」。
-        # 边读边计数并提前截断：MAX_IMPORT_ROWS 的判断不能等到 list()
-        # 把几十万行全部读进内存之后再做，否则内存早已被吃满。
-        all_rows = []
-        for row in ws.iter_rows(values_only=True):
-            all_rows.append(row)
-            if len(all_rows) > MAX_IMPORT_ROWS + 2:
-                break
-        wb.close()
-        if not all_rows:
+        # 流式读取：表头单独取，之后只收集非空行，并保留真实行号。
+        # 两个坑：
+        # 1. 不能硬编码「数据从第 3 行开始」——用户按模板删掉第 2 行
+        #    「*必填」标记后（很常见），真实数据会被整段跳过。
+        # 2. 不能把表格里的空行算进 5000 行上限——Excel 常因格式残留
+        #    留下几千个空行（max_row 虚高），只有几行数据的文件会被
+        #    误判「超过 5000 行」。空行直接跳过，行号单独计数。
+        iterator = ws.iter_rows(values_only=True)
+        try:
+            header_row = next(iterator)
+        except StopIteration:
+            wb.close()
             return Response({'error': '文件中没有数据'}, status=status.HTTP_400_BAD_REQUEST)
 
-        header_row = all_rows[0]
-        data_start = 2 if _is_marker_row(all_rows[1] if len(all_rows) > 1 else ()) else 1
-        rows = all_rows[data_start:]
+        rows = []
+        for row_number, row in enumerate(iterator, start=2):
+            # 第 2 行若是模板的「*必填」标记行则跳过
+            if row_number == 2 and _is_marker_row(row):
+                continue
+            if _is_empty_row(row):
+                continue
+            rows.append((row_number, row))
+            if len(rows) > MAX_IMPORT_ROWS:
+                break
+        wb.close()
         if not rows:
             return Response({'error': '文件中没有数据'}, status=status.HTTP_400_BAD_REQUEST)
         if len(rows) > MAX_IMPORT_ROWS:
             return Response(
-                {'error': f'单次最多导入 {MAX_IMPORT_ROWS} 行（当前 {len(rows)} 行），请分批导入'},
+                {'error': f'单次最多导入 {MAX_IMPORT_ROWS} 行，请分批导入'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -597,11 +605,7 @@ class ImportView(APIView):
         from .scoping import project_in_scope
         module = TYPE_MODULES.get(data_type)
 
-        for row_idx, row in enumerate(rows, start=data_start + 1):
-            # 跳过真正的空行（注意别把「全 0 / False」这类有效数据行判成空行）
-            if _is_empty_row(row):
-                continue
-
+        for row_idx, row in rows:
             try:
                 data = {}
                 for i, field_name in col_map.items():
@@ -625,7 +629,7 @@ class ImportView(APIView):
 
                     # 已存在的项目必须在自己的数据范围内，否则拒绝覆盖
                     if module and not project_in_scope(
-                        user, module, data['project_id'], 'update',
+                        user, module, data['project_id'], 'import',
                     ):
                         errors.append(
                             f"第{row_idx}行：项目「{data['project_id']}」不在你的数据范围内"
@@ -641,7 +645,7 @@ class ImportView(APIView):
                             contract_code=data['contract_code'],
                         ).first()
                         if instance is not None and module and not project_in_scope(
-                            user, module, data['project_id'], 'update',
+                            user, module, data['project_id'], 'import',
                         ):
                             errors.append(
                                 f"第{row_idx}行：合同「{data['contract_code']}」不在你的数据范围内"
@@ -746,7 +750,9 @@ class ExportView(APIView):
 
         # 构造查询（支持简单筛选）
         queryset = model_class.objects.all()
-        if data_type not in ('car-projects', 'bike-projects'):
+        if data_type in ('car-settlements', 'bike-settlements'):
+            queryset = queryset.select_related('project', 'fee_type')
+        elif data_type not in ('car-projects', 'bike-projects'):
             queryset = queryset.select_related('project')
 
         # 数据范围：导出口径必须与列表一致，否则会出现「列表看不到、导出全都有」
@@ -800,10 +806,12 @@ class ExportView(APIView):
                     models.Q(project_name__icontains=search)
                     | models.Q(project_id__icontains=search)
                     | models.Q(address__icontains=search)
+                    | models.Q(platform_tag__icontains=search)
                 )
             elif data_type in ('car-contracts', 'bike-contracts'):
                 queryset = queryset.filter(
                     models.Q(project__project_name__icontains=search)
+                    | models.Q(project__project_id__icontains=search)
                     | models.Q(contract_code__icontains=search)
                     | models.Q(contract_name__icontains=search)
                     | models.Q(party_b__icontains=search)
@@ -811,6 +819,7 @@ class ExportView(APIView):
             else:
                 queryset = queryset.filter(
                     models.Q(project__project_name__icontains=search)
+                    | models.Q(project__project_id__icontains=search)
                     | models.Q(remark__icontains=search)
                 )
 
