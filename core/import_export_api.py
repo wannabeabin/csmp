@@ -397,8 +397,17 @@ class TemplateDownloadView(APIView):
         fields = _get_fields_by_type(data_type)
         if not fields:
             return Response({'error': '类型错误'}, status=status.HTTP_400_BAD_REQUEST)
-        if not _check_type_perm(request.user, data_type, 'view'):
-            return Response({'error': '没有该业务线的查看权限'}, status=status.HTTP_403_FORBIDDEN)
+        # 模板不含任何业务数据，只有列契约：为导入服务，因此「查看」或
+        # 「导入」任一权限即可。只给 import 的角色拿不到模板，等于让人
+        # 能导却不知道列怎么填。
+        if not (
+            _check_type_perm(request.user, data_type, 'view')
+            or _check_type_perm(request.user, data_type, 'import')
+        ):
+            return Response(
+                {'error': '没有该业务线的查看或导入权限'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         wb = Workbook()
         ws = wb.active

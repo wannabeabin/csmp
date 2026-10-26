@@ -364,3 +364,28 @@ class ImportOnlyRoleTests(APITestCase):
         self.assertEqual(
             CarProject.objects.get(project_id='IO1').project_name, '导入改名后',
         )
+
+
+class TemplatePermissionTests(APITestCase):
+    """模板是为导入服务的：只有 import 权也应能下载"""
+
+    def setUp(self):
+        from core.models import Role, UserProfile
+
+        role = Role.objects.create(
+            code='template_import_only', name='仅导入',
+            permissions={'car_projects.import': 'all'},
+        )
+        user = User.objects.create_user('template_import_only', password='Passw0rd!x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.roles.add(role)
+        profile.rbac_enabled = True
+        profile.save()
+        self.client.force_authenticate(user)
+
+    def test_import_only_can_download_template(self):
+        response = self.client.get('/api/car-projects/template/')
+        self.assertEqual(response.status_code, 200)
+
+    def test_import_only_still_cannot_list(self):
+        self.assertEqual(self.client.get('/api/car-projects/').status_code, 403)
