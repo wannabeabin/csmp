@@ -389,3 +389,116 @@ class TemplatePermissionTests(APITestCase):
 
     def test_import_only_still_cannot_list(self):
         self.assertEqual(self.client.get('/api/car-projects/').status_code, 403)
+
+
+class AllBusinessFieldTests(APITestCase):
+    """模板/导入/导出覆盖全部业务字段（系统字段除外）"""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('field_admin', 'a@a.com', 'Passw0rd!x')
+        self.other = User.objects.create_user('field_owner', password='Passw0rd!x')
+        self.client.force_authenticate(self.admin)
+
+    def _headers(self, data_type):
+        response = self.client.get(f'/api/{data_type}/template/')
+        self.assertEqual(response.status_code, 200)
+        return [cell.value for cell in load_workbook(io.BytesIO(response.content)).active[1]]
+
+    def _upload(self, data_type, headers, row):
+        wb = Workbook()
+        ws = wb.active
+        ws.append(headers)
+        ws.append(row)
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+        return self.client.post(
+            f'/api/{data_type}/import/',
+            {'file': SimpleUploadedFile('fields.xlsx', buffer.getvalue())},
+            format='multipart',
+        )
+
+    def test_project_template_has_owner_and_active(self):
+        headers = self._headers('car-projects')
+        self.assertIn('负责人(用户名)', headers)
+        self.assertIn('启用(是/否)', headers)
+
+    def test_settlement_template_has_payment_fields(self):
+        headers = self._headers('car-settlements')
+        self.assertIn('付款方式', headers)
+        self.assertIn('付款流水号', headers)
+
+    def test_project_import_sets_owner_by_username_and_active(self):
+        headers = self._headers('car-projects')
+        row = [
+            'BF1', '全字段小区', '未设置', '未设置', '', '',
+            '云南省', '昆明市', '五华区', '某路', '运营中', '', '',
+            'field_owner', '否', '备注',
+        ]
+        response = self._upload('car-projects', headers, row)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+
+        project = CarProject.objects.get(project_id='BF1')
+        self.assertEqual(project.owner.username, 'field_owner')
+        self.assertFalse(project.is_active)
+
+    def test_unknown_owner_reported_per_row(self):
+        headers = self._headers('car-projects')
+        row = ['BF2', '坏负责人', '', '', '', '', '', '', '', '', '运营中', '', '',
+               'no_such_user', '是', '']
+        response = self._upload('car-projects', headers, row)
+        self.assertEqual(response.data['success_count'], 0)
+        self.assertIn('负责人「no_such_user」不存在', response.data['errors'][0])
+        self.assertFalse(CarProject.objects.filter(project_id='BF2').exists())
+
+    def test_project_export_writes_owner_username(self):
+        CarProject.objects.create(
+            project_id='BF3', project_name='导出负责人', owner=self.other,
+            is_active=False,
+        )
+        response = self.client.get('/api/car-projects/export/')
+        self.assertEqual(response.status_code, 200)
+        ws = load_workbook(io.BytesIO(response.content)).active
+        headers = [cell.value for cell in ws[1]]
+        values = [cell.value for cell in ws[2]]
+        self.assertEqual(values[headers.index('负责人(用户名)')], 'field_owner')
+        self.assertEqual(values[headers.index('启用(是/否)')], '否')
+
+    def test_settlement_import_writes_payment_fields(self):
+        from core.models import BusinessType, CarSettlement
+
+        CarProject.objects.create(project_id='BF4', project_name='结算小区')
+        headers = self._headers('car-settlements')
+        row = [
+            'BF4', '2026-01-01', '2026-01-31', '电费', 100,
+            '', '', '', '', '', '',
+            '是', '2026-02-01', '银行转账', 'LS-BF4', '备注',
+        ]
+        response = self._upload('car-settlements', headers, row)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+        settlement = CarSettlement.objects.get(project_id='BF4')
+        self.assertEqual(settlement.payment_method, '银行转账')
+        self.assertEqual(settlement.payment_reference, 'LS-BF4')
+
+    def test_own_scope_cannot_assign_owner_to_others(self):
+        from core.models import Role, UserProfile
+
+        role = Role.objects.create(
+            code='field_own_import', name='本人导入',
+            permissions={'car_projects.import': 'own', 'car_projects.view': 'own'},
+        )
+        user = User.objects.create_user('field_own', password='Passw0rd!x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.roles.add(role)
+        profile.rbac_enabled = True
+        profile.save()
+        self.client.force_authenticate(user)
+
+        headers = self._headers('car-projects')
+        row = ['BF5', '指派他人', '', '', '', '', '', '', '', '', '运营中', '', '',
+               'field_owner', '是', '']
+        response = self._upload('car-projects', headers, row)
+        self.assertEqual(response.data['success_count'], 0)
+        self.assertIn('只能把负责人设为自己', response.data['errors'][0])

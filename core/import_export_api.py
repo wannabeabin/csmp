@@ -8,6 +8,7 @@ import logging
 import zipfile
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from django.contrib.auth.models import User
 from django.db import models
 from django.http import HttpResponse
 from django.utils import timezone
@@ -75,6 +76,9 @@ PROJECT_FIELDS = [
     ('status', '状态', False),
     ('built_at', '建站时间', False),
     ('end_at', '撤场时间', False),
+    # 负责人按登录用户名匹配：Excel 里填 id 没人记得住
+    ('owner', '负责人(用户名)', False),
+    ('is_active', '启用(是/否)', False),
     ('remark', '备注', False),
 ]
 
@@ -113,6 +117,8 @@ SETTLEMENT_FIELDS = [
     ('payer_bank_account', '付款账号', False),
     ('is_paid', '是否已付(是/否)', False),
     ('paid_date', '付款日期', False),
+    ('payment_method', '付款方式', False),
+    ('payment_reference', '付款流水号', False),
     ('remark', '备注', False),
 ]
 
@@ -288,8 +294,8 @@ def _parse_value(value, field_name):
             raise ValueError(f'金额格式不正确：{value}')
         return number
 
-    # 布尔字段：空值默认未付
-    if field_name == 'is_paid':
+    # 布尔字段：空值取默认（未付 / 启用）
+    if field_name in ('is_paid', 'is_active'):
         if is_empty:
             return False
         if isinstance(value, bool):
@@ -426,7 +432,7 @@ class TemplateDownloadView(APIView):
             sample = [
                 '10001', '示例小区', '未设置', '未设置', '66物联', '示例运营公司',
                 '云南省', '昆明市', '五华区', '示例路1号',
-                '运营中', '2023-12-09 09:38:47', '', '备注内容',
+                '运营中', '2023-12-09 09:38:47', '', 'zhangsan', '是', '备注内容',
             ]
         elif data_type in ('car-contracts', 'bike-contracts'):
             sample = [
@@ -443,7 +449,7 @@ class TemplateDownloadView(APIView):
                 '电费', 1200.50,
                 'XX物业', '中国银行昆明分行', '6222020000001234',
                 '我方运营公司', '工商银行昆明分行', '6222080000008888',
-                '否', '',
+                '否', '', '银行转账', 'LS2026001',
                 '备注',
             ]
         # 示例写在表头批注里，不再单独占一行：
@@ -629,6 +635,27 @@ class ImportView(APIView):
                 if 'fee_type' in data:
                     data['fee_type'] = _resolve_fee_type(data['fee_type'])
 
+                # 负责人按登录用户名匹配（填 id 没人记得住）
+                if 'owner' in data:
+                    owner_name = str(data['owner']).strip()
+                    owner = User.objects.filter(username=owner_name).first()
+                    if owner is None:
+                        errors.append(
+                            f'第{row_idx}行：负责人「{owner_name}」不存在，'
+                            '请填写登录用户名'
+                        )
+                        continue
+                    # 非全量范围只能把自己设为负责人：否则导入后项目
+                    # 立刻落到自己的可见范围之外，用户会以为数据丢了
+                    from .rbac import scope_of
+                    if (scope_of(user, module, 'import') not in ('all', 'line')
+                            and owner.pk != user.pk):
+                        errors.append(
+                            f'第{row_idx}行：你只能把负责人设为自己'
+                        )
+                        continue
+                    data['owner'] = owner.pk
+
                 # 项目表按小区ID幂等更新，便于反复导入平台数据
                 instance = None
                 if data_type in ('car-projects', 'bike-projects') and data.get('project_id'):
@@ -761,7 +788,9 @@ class ExportView(APIView):
         queryset = model_class.objects.all()
         if data_type in ('car-settlements', 'bike-settlements'):
             queryset = queryset.select_related('project', 'fee_type')
-        elif data_type not in ('car-projects', 'bike-projects'):
+        elif data_type in ('car-projects', 'bike-projects'):
+            queryset = queryset.select_related('owner')
+        else:
             queryset = queryset.select_related('project')
 
         # 数据范围：导出口径必须与列表一致，否则会出现「列表看不到、导出全都有」
@@ -858,8 +887,11 @@ class ExportView(APIView):
         for obj in queryset:
             row = []
             for field_name, _, _ in fields:
-                # fee_type 是外键，直接取是模型实例，openpyxl 无法写入会 500；
-                # 导出列要的是类型名称
+                # 外键直接取是模型实例，openpyxl 无法写入会 500；导出列
+                # 要的是可读名称（费用类型名称 / 负责人用户名）
+                if field_name == 'owner':
+                    row.append(obj.owner.username if obj.owner else '')
+                    continue
                 if field_name == 'fee_type':
                     row.append(excel_text(obj.fee_type.name) if obj.fee_type else '')
                     continue
