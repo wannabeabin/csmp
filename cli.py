@@ -1733,6 +1733,28 @@ def cmd_check():
 
 
 # ---------- 交互式菜单 ----------
+def cmd_docs_sync():
+    """从模型同步数据库文档与 schema.json
+
+    改完 core/models.py 后运行；不会改动业务数据。
+    """
+    script = BASE_DIR / 'scripts' / 'docs.py'
+    if not script.exists():
+        _err(f'未找到 {script}')
+        return False
+    env = os.environ.copy()
+    env.setdefault('PYTHONUTF8', '1')
+    result = subprocess.run(
+        [sys.executable, str(script), 'sync'],
+        cwd=str(BASE_DIR), env=env,
+    )
+    if result.returncode == 0:
+        _ok('文档已同步')
+        return True
+    _err(f'文档同步失败（退出码 {result.returncode}）')
+    return False
+
+
 MENU_ITEMS = [
     ('启动服务', cmd_start),
     ('停止服务', cmd_stop),
@@ -1742,6 +1764,7 @@ MENU_ITEMS = [
     ('恢复数据（数据库 + 文件库）', cmd_restore),
     ('安装 / 更新依赖', cmd_deps),
     ('检查环境', cmd_check),
+    ('同步数据库文档', cmd_docs_sync),
     ('退出', None),
 ]
 
@@ -1826,6 +1849,7 @@ COMMANDS = {
     'restore': cmd_restore,
     'deps': cmd_deps,
     'check': cmd_check,
+    'docs': cmd_docs_sync,
 }
 
 
@@ -1853,6 +1877,7 @@ def main():
         print('                          从备份恢复（危险操作）')
         print('  python cli.py deps      检查并安装 Python 依赖')
         print('  python cli.py check     只检查环境，不做修改')
+        print('  python cli.py docs      从模型同步数据库文档')
         print()
         _pause_before_exit()
         sys.exit(1)

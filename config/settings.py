@@ -445,6 +445,19 @@ SPECTACULAR_SETTINGS = {
     'COMPONENT_SPLIT_REQUEST': True,
     'SORT_OPERATIONS': False,
     'SCHEMA_PATH_PREFIX': '/api',
+    # 多个模型都有 status 字段，drf-spectacular 默认会生成
+    # StatusA63Enum / Status8c3Enum 这类不可读名称，并每次导出都告警。
+    # 按 choices 内容显式命名，既消除告警，也让契约里的枚举名稳定。
+    'ENUM_NAME_OVERRIDES': {
+        'ProjectStatusEnum': [('运营中', '运营中'), ('已撤场', '已撤场')],
+        'ContractStatusEnum': [('进行中', '进行中'), ('已终止', '已终止')],
+        'DepositStatusEnum': [
+            ('未支付', '未支付'), ('已支付', '已支付'), ('已退还', '已退还'),
+        ],
+        'PasswordResetStatusEnum': [
+            ('pending', '待处理'), ('approved', '已重置'), ('rejected', '已拒绝'),
+        ],
+    },
     'TAGS': [
         {'name': '认证', 'description': '登录、登出、当前用户信息'},
         {'name': '项目', 'description': '汽车/单车项目（小区）主数据'},

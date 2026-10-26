@@ -33,7 +33,14 @@
 
 系统共 17 张物理数据表，另有 6 个抽象基类（`FileAttachment`、`BaseProject`、`BaseContract`、`BaseSettlement`、`BaseProjectInvestment`、`BaseProjectFile`）不生成物理表，其字段被子类完整继承。以下按业务分组说明；`BusinessPartner` 在 `models.py` 中定义在最前，为便于阅读放到项目之后。
 
-> **通用约定**：所有表均含 Django 自动生成的主键 `id`（`BigAutoField`，64 位自增；由 `DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'` 统一指定），下文字段表中不再重复列出。
+> **通用约定**
+>
+> - 所有表均含 Django 自动生成的主键 `id`（`BigAutoField`，64 位自增；由 `DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'` 统一指定），下文字段表中不再重复列出。
+> - 「类型」是与数据库无关的逻辑类型：`VARCHAR(n)`、`TEXT`、`INTEGER`、`BIGINT`、`DECIMAL(m,d)`、`BOOLEAN`、`DATE`、`DATETIME`、`JSON`。SQLite / PostgreSQL / MySQL 的物理类型由 ORM 自行映射。
+> - 「必填」按业务口径：模型 `blank=False` 为「是」，`blank=True` 为「否」；`created_at` / `updated_at` 标为「系统自动」。
+> - 字段表与索引表由 `python scripts/docs.py sync` 从 `core/models.py` 生成，**不要手改结构列**；「说明」列按字段名保留人工内容，可直接编辑。
+> - 修改模型后运行 `python scripts/docs.py sync`，再运行 `python scripts/docs.py check` 验证；`scripts/check.sh` 已包含该检查。
+> - 完整业务规则（状态机、校验顺序、权限算法、导入导出语义）见 [business-rules.md](business-rules.md)。
 
 ---
 
@@ -47,6 +54,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=car_projects -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | project_id | VARCHAR(50) | 是 | — | 平台建站生成的小区ID，**唯一且必填**；合同、结算、投入、文件都靠它关联，允许为空会造出挂不上业务数据的孤立项目 |
@@ -67,9 +75,11 @@
 | remark | TEXT | 否 | NULL | 备注 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 本地创建时间（与平台建站时间区分） |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=car_projects -->
 
 **索引**
 
+<!-- docs:indexes:start table=car_projects -->
 | 索引字段 | 说明 |
 |----------|------|
 | project_id | 唯一约束 + 关联查询 |
@@ -80,12 +90,13 @@
 | wechat_public | 按公众号筛选 |
 | operating_company | 按运营公司筛选 |
 | owner | 按负责人筛选（数据范围 own/dept 的核心索引） |
+<!-- docs:indexes:end table=car_projects -->
 
 **表间关系**
 
 - 被 `car_contracts`、`car_settlements`、`car_project_investments`、`car_project_files` 的 `project` 外键引用（`to_field='project_id'`，`db_constraint=False`）
 - `owner` → `auth_user`（`db_constraint=False`，`on_delete=SET_NULL`），数据范围过滤的锚点
-- 删除时执行 `PROTECT` 检查，存在业务引用则拒绝删除
+- 删除时先按合同、结算、投入、项目文件四张业务表逐表计数（应用层），任一非零即拒绝并返回各表条数；`on_delete=PROTECT` 作为并发写入时的兜底
 
 **状态流转（栈式退出）**
 
@@ -108,13 +119,17 @@
 
 **字段表**
 
+<!-- docs:fields:start table=bike_projects alias=car_projects -->
 与 [2.1 car_projects](#21-car_projects汽车项目) 完全一致，此处不再重复。
+<!-- docs:fields:end table=bike_projects alias=car_projects -->
 
 > **号段说明**：汽车与电单车在平台上各自建站、独立发号，两张表的 `project_id` 属于两套独立号段，**数值相同不代表同一小区**。两条业务线完全独立运营，不做跨线关联，因此不需要小区映射字段。
 
 **索引**
 
+<!-- docs:indexes:start table=bike_projects alias=car_projects -->
 与 `car_projects` 相同：`project_id`、`project_name`、`status`、`city`、`is_active`、`wechat_public`、`operating_company`、`owner`。
+<!-- docs:indexes:end table=bike_projects alias=car_projects -->
 
 **表间关系**
 
@@ -132,6 +147,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=business_partners -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | name | VARCHAR(200) | 是 | — | 公司名称 |
@@ -145,15 +161,18 @@
 | is_active | BOOLEAN | 是 | True | 启用 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 创建时间 |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=business_partners -->
 
 **索引**
 
+<!-- docs:indexes:start table=business_partners -->
 | 索引字段 | 说明 |
 |----------|------|
 | name | 公司名称查询 |
 | is_active | 按启用状态筛选 |
 | bank_account | 账号检索、账号唯一性 |
-| (name, bank_account) | **唯一约束**：同一公司同一账号只能一条（账号为空时不约束） |
+| name + bank_account | **唯一约束**：同一公司同一账号只能一条（账号为空时不约束） |
+<!-- docs:indexes:end table=business_partners -->
 
 **唯一性**
 
@@ -185,6 +204,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=car_contracts -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | project | ForeignKey → car_projects | 是 | — | 所属项目，`to_field='project_id'`（列名仍为 `project_id`），`db_constraint=False` 软关联；小区名称与地址统一取自项目表 |
@@ -210,15 +230,18 @@
 | remark | TEXT | 否 | NULL | 备注 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 创建时间 |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=car_contracts -->
 
 **索引**
 
+<!-- docs:indexes:start table=car_contracts -->
 | 索引字段 | 说明 |
 |----------|------|
 | project | 外键索引（按项目关联查询） |
 | contract_code | 按合同编号查询 |
 | status | 按状态筛选 |
 | end_date | 合同到期预警查询 |
+<!-- docs:indexes:end table=car_contracts -->
 
 **表间关系**
 
@@ -243,11 +266,15 @@
 
 **字段表**
 
+<!-- docs:fields:start table=bike_contracts alias=car_contracts -->
 与 [2.4 car_contracts](#24-car_contracts汽车合同) 完全一致，此处不再重复。
+<!-- docs:fields:end table=bike_contracts alias=car_contracts -->
 
 **索引**
 
+<!-- docs:indexes:start table=bike_contracts alias=car_contracts -->
 与 `car_contracts` 相同：`contract_code`、`status`、`end_date`，以及外键 `project` 自带索引。
+<!-- docs:indexes:end table=bike_contracts alias=car_contracts -->
 
 **表间关系**
 
@@ -265,6 +292,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=car_settlements -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | project | ForeignKey → car_projects | 是 | — | 所属项目，`to_field='project_id'`，`db_constraint=False` 软关联 |
@@ -286,6 +314,7 @@
 | created_by | ForeignKey → auth_user | 否 | NULL | 录入人，`db_constraint=False` 软关联 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 创建时间 |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=car_settlements -->
 
 **收付信息规则**
 
@@ -296,6 +325,7 @@
 
 **索引**
 
+<!-- docs:indexes:start table=car_settlements -->
 | 索引字段 | 说明 |
 |----------|------|
 | project | 外键索引（按项目查询） |
@@ -305,6 +335,7 @@
 | payee_name | 按收款方名称查询、对账 |
 | payer_name | 按付款方名称查询、对账 |
 | created_by | 外键自动索引（按录入人查询） |
+<!-- docs:indexes:end table=car_settlements -->
 
 **表间关系**
 
@@ -323,11 +354,15 @@
 
 **字段表**
 
+<!-- docs:fields:start table=bike_settlements alias=car_settlements -->
 与 [2.6 car_settlements](#26-car_settlements汽车结算) 完全一致，此处不再重复。
+<!-- docs:fields:end table=bike_settlements alias=car_settlements -->
 
 **索引**
 
+<!-- docs:indexes:start table=bike_settlements alias=car_settlements -->
 与 `car_settlements` 相同：`fee_type`、`project`、`created_by` 由外键自动建索引，另有 `period_start`、`is_paid`、`payee_name`、`payer_name` 四个显式索引。
+<!-- docs:indexes:end table=bike_settlements alias=car_settlements -->
 
 **表间关系**
 
@@ -346,16 +381,17 @@
 
 **字段表**
 
+<!-- docs:fields:start table=business_types -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
-| id | BIGINT | 是 | 自增 | 主键 |
 | name | VARCHAR(30) | 是 | — | 类型名称，**在适用范围内唯一**；可修改，历史记录自动跟随 |
-| scope | VARCHAR(20) | 是 | settlement | 适用范围：settlement（结算）/ investment（投入）/ project_file（项目文件）/ misc（杂项备查）；创建后不可改 |
+| scope | VARCHAR(20) | 是 | 'settlement' | 适用范围：settlement（结算）/ investment（投入）/ project_file（项目文件）/ misc（杂项备查）；创建后不可改 |
 | sort_order | INTEGER | 是 | 0 | 排序，越小越靠前 |
 | is_active | BOOLEAN | 是 | True | 停用后新录入不可选，历史记录仍显示 |
 | remark | VARCHAR(200) | 否 | NULL | 备注 |
-| created_at | DATETIME | 是 | 自动 | 创建时间 |
-| updated_at | DATETIME | 是 | 自动 | 更新时间 |
+| created_at | DATETIME | 系统自动 | 自动填充 | 创建时间 |
+| updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=business_types -->
 
 **设计说明**
 
@@ -377,11 +413,13 @@
 
 **索引**
 
+<!-- docs:indexes:start table=business_types -->
 | 索引字段 | 说明 |
 |----------|------|
-| (name, scope) | **唯一约束**：同一适用范围内名称不可重复 |
+| name + scope | **唯一约束**：同一适用范围内名称不可重复 |
 | is_active | 下拉只取启用项 |
 | sort_order | 列表排序 |
+<!-- docs:indexes:end table=business_types -->
 
 ---
 
@@ -395,6 +433,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=car_project_investments -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | project | ForeignKey → car_projects | 是 | — | 所属项目，`to_field='project_id'`，`db_constraint=False` 软关联 |
@@ -413,9 +452,11 @@
 | created_by | ForeignKey → auth_user | 否 | NULL | 录入人，`db_constraint=False` 软关联 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 创建时间 |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=car_project_investments -->
 
 **索引**
 
+<!-- docs:indexes:start table=car_project_investments -->
 | 索引字段 | 说明 |
 |----------|------|
 | project | 外键索引（按项目查询） |
@@ -423,6 +464,7 @@
 | created_by | 外键自动索引 |
 | payee_name | 按收款方名称查询、对账 |
 | payer_name | 按付款方名称查询、对账 |
+<!-- docs:indexes:end table=car_project_investments -->
 
 **表间关系**
 
@@ -441,11 +483,15 @@
 
 **字段表**
 
+<!-- docs:fields:start table=bike_project_investments alias=car_project_investments -->
 与 [2.9 car_project_investments](#29-car_project_investments汽车项目投入) 完全一致，此处不再重复。
+<!-- docs:fields:end table=bike_project_investments alias=car_project_investments -->
 
 **索引**
 
+<!-- docs:indexes:start table=bike_project_investments alias=car_project_investments -->
 与 `car_project_investments` 相同：`investment_type`、`payee_name`、`payer_name`、`created_by`，以及外键 `project` 自带索引。
+<!-- docs:indexes:end table=bike_project_investments alias=car_project_investments -->
 
 **表间关系**
 
@@ -464,6 +510,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=car_project_files -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | project | ForeignKey → car_projects | 是 | — | 所属项目，`to_field='project_id'`，`db_constraint=False` 软关联；**必填**，一条记录只挂一个小区 |
@@ -483,6 +530,7 @@
 | created_by | ForeignKey → auth_user | 否 | NULL | 录入人，`db_constraint=False` 软关联 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 创建时间 |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=car_project_files -->
 
 **设计说明**
 
@@ -496,6 +544,7 @@
 
 **索引**
 
+<!-- docs:indexes:start table=car_project_files -->
 | 索引字段 | 说明 |
 |----------|------|
 | project | 外键索引（按项目查询） |
@@ -504,6 +553,7 @@
 | file_date | 按签署日期查询 |
 | valid_until | 到期提醒扫描 |
 | created_by | 外键自动索引（按录入人查询） |
+<!-- docs:indexes:end table=car_project_files -->
 
 **表间关系**
 
@@ -523,11 +573,15 @@
 
 **字段表**
 
+<!-- docs:fields:start table=bike_project_files alias=car_project_files -->
 与 [2.11 car_project_files](#211-car_project_files汽车项目文件) 完全一致，此处不再重复。
+<!-- docs:fields:end table=bike_project_files alias=car_project_files -->
 
 **索引**
 
+<!-- docs:indexes:start table=bike_project_files alias=car_project_files -->
 与 `car_project_files` 相同：`project`、`file_type`、`created_by` 由外键自动建索引，另有 `file_no`、`file_date`、`valid_until` 三个显式索引。
+<!-- docs:indexes:end table=bike_project_files alias=car_project_files -->
 
 **表间关系**
 
@@ -547,6 +601,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=misc_records -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | record_type | ForeignKey → business_types | 是 | — | 类型，`scope=misc`；改名自动同步，删除受 `PROTECT` 保护 |
@@ -565,6 +620,7 @@
 | created_by | ForeignKey → auth_user | 否 | NULL | 录入人，`db_constraint=False` 软关联 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 创建时间 |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=misc_records -->
 
 **设计说明**
 
@@ -575,6 +631,7 @@
 
 **索引**
 
+<!-- docs:indexes:start table=misc_records -->
 | 索引字段 | 说明 |
 |----------|------|
 | record_type | 外键索引（按类型筛选） |
@@ -582,6 +639,7 @@
 | sign_date | 按签署日期查询 |
 | valid_until | 到期提醒扫描 |
 | created_by | 外键自动索引（按录入人查询） |
+<!-- docs:indexes:end table=misc_records -->
 
 **表间关系**
 
@@ -600,16 +658,18 @@
 
 **字段表**
 
+<!-- docs:fields:start table=roles -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | code | VARCHAR(50) | 是 | — | 角色编码，**唯一**；内置角色为 admin / finance / operator / viewer |
 | name | VARCHAR(50) | 是 | — | 角色名称 |
 | description | VARCHAR(200) | 否 | NULL | 角色说明 |
-| permissions | JSON | 否 | 空字典 | 权限矩阵，键为 `<模块>.<动作>`，值为范围枚举；PostgreSQL 下为 jsonb，SQLite/MySQL 下为 text |
+| permissions | JSON | 否 | {} | 权限矩阵，键为 `<模块>.<动作>`，值为范围枚举；PostgreSQL 下为 jsonb，SQLite/MySQL 下为 text |
 | is_system | BOOLEAN | 是 | False | 系统内置角色不可删除，编码不可修改 |
 | sort_order | INTEGER | 是 | 0 | 展示顺序 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 创建时间 |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=roles -->
 
 **permissions 结构**
 
@@ -642,10 +702,12 @@
 
 **索引**
 
+<!-- docs:indexes:start table=roles -->
 | 索引字段 | 说明 |
 |----------|------|
 | code | 唯一约束 |
 | sort_order | 列表排序 |
+<!-- docs:indexes:end table=roles -->
 
 **表间关系**
 
@@ -663,6 +725,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=user_profiles -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | user | OneToOne → auth_user | 是 | — | 用户（`on_delete=CASCADE`，`db_constraint=False`） |
@@ -698,10 +761,13 @@
 | can_view_logs | BOOLEAN | 是 | False | 查看操作日志 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 创建时间 |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=user_profiles -->
 
 **索引**
 
+<!-- docs:indexes:start table=user_profiles mode=free -->
 无显式索引（OneToOne 关系自动创建唯一索引；多对多中间表由 Django 自动建索引）。
+<!-- docs:indexes:end table=user_profiles mode=free -->
 
 **表间关系**
 
@@ -724,6 +790,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=password_reset_requests -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | requester | ForeignKey → auth_user | 是 | — | 申请人（`on_delete=CASCADE`，`db_constraint=False`） |
@@ -735,14 +802,18 @@
 | handle_remark | TEXT(200) | 否 | NULL | 处理备注 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 申请时间 |
 | updated_at | DATETIME | 系统自动 | 自动更新 | 更新时间 |
+<!-- docs:fields:end table=password_reset_requests -->
 
 **索引**
 
+<!-- docs:indexes:start table=password_reset_requests -->
 | 索引字段 | 说明 |
 |----------|------|
 | status | 按处理状态筛选待办 |
 | requester | 按申请人查询 |
 | created_at | 按申请时间排序 |
+| handled_by | 外键索引 |
+<!-- docs:indexes:end table=password_reset_requests -->
 
 **表间关系**
 
@@ -761,6 +832,7 @@
 
 **字段表**
 
+<!-- docs:fields:start table=operation_logs -->
 | 字段名 | 类型 | 必填 | 默认值 | 说明 |
 |--------|------|------|--------|------|
 | user | ForeignKey → auth_user | 否 | NULL | 操作人（`on_delete=SET_NULL`，`db_constraint=False`） |
@@ -772,9 +844,11 @@
 | changes | TEXT | 否 | NULL | 变更内容（JSON 格式的变更前后快照） |
 | ip_address | VARCHAR(50) | 否 | NULL | IP地址 |
 | created_at | DATETIME | 系统自动 | 自动填充 | 操作时间 |
+<!-- docs:fields:end table=operation_logs -->
 
 **索引**
 
+<!-- docs:indexes:start table=operation_logs -->
 | 索引字段 | 说明 |
 |----------|------|
 | user | 按操作人查询 |
@@ -782,6 +856,7 @@
 | table_name | 按目标表筛选 |
 | created_at | 按操作时间排序 |
 | table_name + record_id | 按表+记录ID联合查询某条记录的全部操作历史 |
+<!-- docs:indexes:end table=operation_logs -->
 
 **表间关系**
 
@@ -829,7 +904,7 @@
 |------|----------|
 | 列表 / 详情 | `ScopedQuerysetMixin.get_queryset()` 按动作取范围 |
 | 写入 | 序列化器 `_check_project_scope()` 校验目标项目在范围内 |
-| 批量新增 | 整批校验 `project_ids`，越界返回 403 |
+| 批量新增 | 整批校验 `project_ids`，越界返回 400，并指明第几条 |
 | 导出 | `scope_queryset()` 与列表同一口径 |
 | 下拉选项 | 复用 `get_queryset()` |
 | 看板 | 按 `dashboard.view` 的范围取业务线项目 ID；缓存按用户区分，避免跨范围串数据 |
@@ -850,7 +925,7 @@
 
 - **写入口唯一**：改名、搬迁只需改项目表一处，不会出现「合同里叫 A、结算里叫 B」的数据漂移
 - **强制存在性**：创建合同/结算/投入/项目文件时，`project_id` 必须已在项目表登记，序列化器直接返回 400，杜绝凭空造项目
-- **删除保护**：外键 `on_delete=PROTECT`，被引用的项目无法删除（`db_constraint=False` 仅去掉数据库层约束，Django ORM 层的保护仍然生效）
+- **删除保护**：`ProjectViewSet.destroy()` 先逐表计数（合同/结算/投入/文件），有引用则返回 400 并列出各表条数；`on_delete=PROTECT` 作为并发写入的兜底，避免检查与删除之间的竞态
 - **查询友好**：`project_id` 仍是平台字符串，`obj.project_id` 直接返回小区ID，无需二次取值；跨表查询用 `project__project_name`、`project__city`
 - **历史快照取舍**：合同不再保留签约时的地址副本，以项目表当前值为准（业务数据为空时迁移成本最低；若后续需要留痕，应在合同表单独增加快照字段，而不是复用项目字段）
 - **两条业务线互不关联**：汽车与电单车在平台上各自建站、独立发号，`car_projects` 与 `bike_projects` 之间不存在对应关系；两张表各自对 `project_id` 做唯一约束，跨表可重复。跨线统计（同一小区汽车+单车汇总）不在需求范围内，若日后需要，应新增统一的小区编码字段，而非用小区名模糊匹配
@@ -914,3 +989,78 @@
 - 列定义：各 ViewSet 声明 `EXPORT_COLUMNS` / `EXPORT_FILENAME`，表头与顺序由视图决定
 - 模板下载与批量导入由 `import_export_api` 单独实现，目前支持项目、合同、结算六类
 - 权限控制：按模块的 `import` / `export` 权限键鉴权；旧布尔位仅在无角色且 `rbac_enabled=False` 时参与推导
+
+---
+
+## 第四部分：枚举与约束汇总
+
+### 4.1 枚举字典
+
+| 表.字段 | 可选值 | 说明 |
+|---------|--------|------|
+| `car_projects.status` / `bike_projects.status` | `运营中` / `已撤场` | 项目生命周期；撤场前必须终止全部进行中合同 |
+| `car_contracts.status` / `bike_contracts.status` | `进行中` / `已终止` | 合同生命周期；项目撤场后不能从「已终止」恢复 |
+| `car_contracts.contract_type` / `bike_contracts.contract_type` | `项目合同` / `框架协议` / `补充协议` / `施工` / `借款` / `通知` / `撤场转让` | 合同类型，默认「项目合同」 |
+| `car_contracts.deposit_status` / `bike_contracts.deposit_status` | `未支付` / `已支付` / `已退还` | 押金状态，与金额、支付日期、退还日期联动 |
+| `business_types.scope` | `settlement` / `investment` / `project_file` / `misc` | 类型字典的适用范围，四类下拉互不串台 |
+| `password_reset_requests.status` | `pending` / `approved` / `rejected` | 待处理 / 已重置 / 已拒绝 |
+| `operation_logs.action` | `create` / `update` / `delete` / `upload` / `download` / `remove_file` | 审计动作 |
+| `operation_logs.table_name` | 16 张业务表名 | 审计目标表，详见模型 `TABLE_CHOICES` |
+
+### 4.2 唯一约束
+
+| 表 | 约束字段 | 条件 | 说明 |
+|----|----------|------|------|
+| `car_projects` / `bike_projects` | `project_id` | — | 业务主键，两条业务线各自唯一、互不关联 |
+| `roles` | `code` | — | 角色编码唯一 |
+| `business_types` | `name` + `scope` | — | 同一适用范围内名称唯一，不同范围可有同名「其他」 |
+| `business_partners` | `name` + `bank_account` | `bank_account IS NOT NULL` | 同名同账号唯一；空账号由序列化器按「同名且都为空」拦截 |
+| `user_profiles` | `user` | — | OneToOne，一个用户一条扩展记录 |
+| `auth_user` | `username` | — | Django 内置表 |
+
+### 4.3 写入约束总表
+
+| 表 | 只能由接口写入的字段 | 受状态机/跨表规则限制 |
+|----|----------------------|------------------------|
+| 合同 | `file_name`、`file_path`、`file_size`、`file_uploaded_at` | 项目必须存在且在数据范围内；已撤场项目不能新增合同；押金四联自洽；开始日期 ≤ 结束日期 |
+| 项目文件 | 附件四件套 | 项目必须存在且在数据范围内；已撤场项目不能新增文件；有效期 ≥ 签署日期 |
+| 杂项备查 | 附件四件套 | 有效期 ≥ 签署日期；类型必须属于 `misc` |
+| 结算 | `created_by` | 项目必须存在且在数据范围内；周期顺序；已付必须填付款日期；费用类型属于 `settlement` 且启用 |
+| 投入 | `created_by` | 项目必须存在且在数据范围内；投入类型属于 `investment` 且启用 |
+| 项目 | `created_at`、`updated_at` | `project_id` 创建后不可改；撤场时间 ≥ 建站时间；已撤场必须填撤场时间；撤场前合同全终止 |
+| 类型字典 | `created_at`、`updated_at` | `scope` 创建后不建议修改；被引用时只能停用不能删除 |
+| 操作日志 | 全部字段 | 只读，仅由审计 Mixin 写入 |
+
+> 上表是摘要；每条规则的触发顺序、错误消息与 HTTP 状态码见 [business-rules.md](business-rules.md)。
+
+### 4.4 实体关系图
+
+```mermaid
+erDiagram
+    car_projects ||--o{ car_contracts : "project_id"
+    car_projects ||--o{ car_settlements : "project_id"
+    car_projects ||--o{ car_project_investments : "project_id"
+    car_projects ||--o{ car_project_files : "project_id"
+
+    bike_projects ||--o{ bike_contracts : "project_id"
+    bike_projects ||--o{ bike_settlements : "project_id"
+    bike_projects ||--o{ bike_project_investments : "project_id"
+    bike_projects ||--o{ bike_project_files : "project_id"
+
+    business_types ||--o{ car_settlements : "fee_type"
+    business_types ||--o{ bike_settlements : "fee_type"
+    business_types ||--o{ car_project_investments : "investment_type"
+    business_types ||--o{ bike_project_investments : "investment_type"
+    business_types ||--o{ car_project_files : "file_type"
+    business_types ||--o{ bike_project_files : "file_type"
+    business_types ||--o{ misc_records : "record_type"
+
+    auth_user ||--o{ car_projects : "owner"
+    auth_user ||--o{ bike_projects : "owner"
+    auth_user ||--o{ car_settlements : "created_by"
+    auth_user ||--o{ bike_settlements : "created_by"
+    auth_user ||--|| user_profiles : "user"
+    user_profiles }o--o{ roles : "user_profiles_roles"
+```
+
+> 实线为数据库层真实外键；`business_partners` 与结算/投入之间是虚线，表示仅录入时参考、不建立引用。项目、录入人、角色等外键为 `db_constraint=False` 的软关联，关系由应用层维护。
