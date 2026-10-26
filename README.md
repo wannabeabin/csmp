@@ -109,9 +109,11 @@
   2. 停止服务
   3. 重启服务
   4. 查看状态
-  5. 备份数据库
-  6. 恢复数据库
-  7. 退出
+  5. 备份数据（数据库 + 文件库）
+  6. 恢复数据（数据库 + 文件库）
+  7. 安装 / 更新依赖
+  8. 检查环境
+  9. 退出
 ============================================
 
 请输入选项数字:
@@ -124,7 +126,10 @@ python cli.py start     # 启动服务
 python cli.py stop      # 停止服务
 python cli.py restart   # 重启服务
 python cli.py status    # 查看状态
-python cli.py backup    # 备份数据库
+python cli.py backup    # 备份数据库 + 文件库
+python cli.py restore   # 恢复（交互选择）
+python cli.py deps      # 检查/安装依赖
+python cli.py check     # 只检查环境
 ```
 
 脚本自动完成：安装依赖 → 构建前端 → 数据库迁移 → 收集静态文件 → 启动服务
@@ -186,9 +191,11 @@ pnpm dev
 | `python cli.py start` | 启动服务（自动检查依赖、构建前端、迁移数据库） |
 | `python cli.py stop` | 停止服务 |
 | `python cli.py restart` | 重启服务 |
-| `python cli.py status` | 查看运行状态、数据库信息、备份信息 |
-| `python cli.py backup` | 在线备份数据库（不停服，保留最近 30 份） |
-| `python cli.py restore [文件]` | 从备份恢复数据库（危险操作，需输入 RESTORE 确认，恢复前自动备份当前库） |
+| `python cli.py status` | 运行状态、数据库与文件库大小、两类备份份数与最新一份 |
+| `python cli.py backup [--db-only\|--files-only]` | 备份数据库与 `media/` 文件库（同一时间戳配对，保留最近 30 份） |
+| `python cli.py restore [文件] [--db-only\|--files-only]` | 恢复数据库与文件库（危险操作，需输入 RESTORE，恢复前自动备份当前内容） |
+| `python cli.py deps` | 按 `requirements.txt` 的哈希检查并安装 Python 依赖 |
+| `python cli.py check` | 只检查环境（Python / 依赖 / Node / 前端 / 数据库 / 文件库 / 备份），不修改 |
 
 ## API 概览
 
@@ -386,10 +393,12 @@ gunicorn config.wsgi:application -b 0.0.0.0:8000 -w 2 --timeout 120
 
 > `cli.py start` 会自动检测：Linux/macOS 优先用 gunicorn，未安装或 Windows 则回退 `runserver` 并给出提示。
 
-### 数据库备份
+### 数据备份
 
 ```bash
-python cli.py backup
+python cli.py backup              # 数据库 + media 文件库
+python cli.py backup --db-only    # 只备数据库
+python cli.py backup --files-only # 只备文件库
 ```
 
 备份与恢复的完整说明（多数据库支持、恢复演练、注意事项）见 [运维手册 - 备份与恢复](#备份与恢复)。
@@ -469,12 +478,26 @@ curl -s http://127.0.0.1:8000/api/health/
 ### 备份与恢复
 
 ```bash
-python cli.py backup                      # 生成 backups/db_YYYYmmdd_HHMMSS_ffffff.sqlite3（末尾 6 位为微秒）
-python cli.py restore                     # 交互式选择备份
-python cli.py restore backups/db_xxx.sqlite3   # 指定文件
+python cli.py backup                            # 数据库 + 文件库，同一时间戳
+python cli.py backup --db-only                  # 只备份数据库
+python cli.py backup --files-only               # 只备份 media 文件
+
+python cli.py restore                           # 交互式选择一组备份
+python cli.py restore backups/db_xxx.sqlite3    # 指定数据库备份（自动带上同时间的文件库）
+python cli.py restore backups/media_xxx.tar.gz  # 指定文件库备份
+python cli.py restore --files-only              # 只恢复文件库，数据库不动
 ```
 
-恢复流程：确认 → **自动备份当前库** → 停止服务 → 覆盖 → 提示启动。恢复前那份 `db_pre_restore_*.sqlite3` 是回退用的，确认无误后再删除。
+产物：
+
+| 类型 | 文件 |
+|------|------|
+| 数据库 | `backups/db_YYYYmmdd_HHMMSS_ffffff.sqlite3`（PG 为 `.dump`，MySQL 为 `.sql`） |
+| 文件库 | `backups/media_YYYYmmdd_HHMMSS_ffffff.tar.gz` |
+
+数据库与文件库用同一个时间戳，恢复时自动配对。恢复流程：确认 → **自动备份当前数据库和文件库** → 停止服务 → 恢复数据库 → 恢复文件库 → 提示启动。恢复前的 `db_pre_restore_*` / `media_pre_restore_*` 是回退点，确认无误后再删除。
+
+文件恢复先解压到临时目录并校验（拒绝 `../` 越界路径、链接与设备文件），通过后才替换 `media/`；容器里 `media/` 是挂载点、不能整体改名时，自动回退为「清空内容后逐个移动」。
 
 支持的数据库与工具：
 
@@ -486,7 +509,7 @@ python cli.py restore backups/db_xxx.sqlite3   # 指定文件
 
 > **建议每季度做一次恢复演练**：把生产备份恢复到测试库，确认能正常启动、数据完整。只备份不验证，等于没有备份。
 
-> **注意：`cli.py backup` 只备份数据库，不包含 `media/` 里的上传附件。** 迁移、重装或换服务器时需单独打包 `media/`（容器部署已把它挂载到宿主目录）。附件丢了数据库无法补回，建议把 `media/` 纳入同一套定时备份（rsync / tar 均可）。
+> 数据库里的记录指向 `media/` 中的文件路径，两者必须一起备份、一起恢复。只恢复数据库而文件库停留在另一个时间点，附件会大面积 404。
 
 ### 日志
 

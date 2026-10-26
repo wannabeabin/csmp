@@ -10,7 +10,9 @@ CSMP 充电桩合同与结算管理系统 - 服务管理脚本
                     →  python cli.py stop
                     →  python cli.py restart
                     →  python cli.py status
-                    →  python cli.py backup
+                    →  python cli.py backup [--db-only|--files-only]
+                    →  python cli.py restore [文件] [--db-only|--files-only]
+                    →  python cli.py deps / check
 """
 
 import os
@@ -91,10 +93,18 @@ DB_FILE = _db_path if _db_path.is_absolute() else BASE_DIR / _db_path
 BACKUP_DIR = BASE_DIR / 'backups'
 LOG_FILE = BASE_DIR / 'service.log'
 LOG_MAX_BYTES = 5 * 1024 * 1024
+# 与 settings.MEDIA_ROOT 保持一致
+MEDIA_DIR = BASE_DIR / 'media'
 # 只认这三种扩展名：backups/ 里同前缀的无关文件不能被计数，更不能被轮转删掉
 BACKUP_SUFFIXES = ('.sqlite3', '.dump', '.sql')
+MEDIA_BACKUP_PREFIX = 'media_'
+MEDIA_BACKUP_SUFFIX = '.tar.gz'
 PRE_RESTORE_PREFIX = 'db_pre_restore_'
+MEDIA_PRE_RESTORE_PREFIX = 'media_pre_restore_'
+BACKUP_KEEP = 30
 PRE_RESTORE_KEEP = 10
+# 依赖状态：requirements.txt 的哈希，变化时才重新 pip install
+DEPS_STATE_FILE = BASE_DIR / '.deps_state'
 try:
     PORT = int(os.environ.get('PORT', '8000'))
 except (ValueError, TypeError):
@@ -164,12 +174,77 @@ def _mtime(path):
 
 
 def _backup_files():
-    """backups/ 下真正的备份文件，按修改时间倒序"""
+    """backups/ 下的数据库备份，按修改时间倒序"""
     files = [
         p for p in BACKUP_DIR.glob('db_*')
         if p.is_file() and p.suffix.lower() in BACKUP_SUFFIXES
     ]
     return sorted(files, key=_mtime, reverse=True)
+
+
+def _media_backup_files():
+    """backups/ 下的文件库备份（media_*.tar.gz）"""
+    if not BACKUP_DIR.exists():
+        return []
+    files = [
+        p for p in BACKUP_DIR.glob(f'{MEDIA_BACKUP_PREFIX}*{MEDIA_BACKUP_SUFFIX}')
+        if p.is_file()
+    ]
+    return sorted(files, key=_mtime, reverse=True)
+
+
+def _media_stats():
+    """media 目录的文件数与总大小，用于 status"""
+    if not MEDIA_DIR.exists():
+        return 0, 0
+    count = 0
+    size = 0
+    for root, _, files in os.walk(MEDIA_DIR):
+        for name in files:
+            count += 1
+            try:
+                size += (Path(root) / name).stat().st_size
+            except OSError:
+                pass
+    return count, size
+
+
+def _backup_sets(include_snapshots=True):
+    """把同一时间戳的数据库备份与文件备份配成一组
+
+    返回 [{ts, db, media, snapshot}, ...]，普通备份在前、恢复前快照在后，
+    各自按时间倒序。数据库与文件的备份在同一秒生成，时间戳相同。
+    """
+    groups = {}
+
+    def add(prefix, suffix, kind, snapshot, path):
+        ts = path.name[len(prefix):]
+        if suffix:
+            ts = ts[:-len(suffix)]
+        key = (snapshot, ts)
+        groups.setdefault(key, {'ts': ts, 'db': None, 'media': None, 'snapshot': snapshot})
+        groups[key][kind] = path
+
+    for path in _backup_files():
+        snapshot = path.name.startswith(PRE_RESTORE_PREFIX)
+        if snapshot and not include_snapshots:
+            continue
+        add(PRE_RESTORE_PREFIX if snapshot else 'db_', path.suffix, 'db', snapshot, path)
+
+    for path in _media_backup_files():
+        snapshot = path.name.startswith(MEDIA_PRE_RESTORE_PREFIX)
+        if snapshot and not include_snapshots:
+            continue
+        add(
+            MEDIA_PRE_RESTORE_PREFIX if snapshot else MEDIA_BACKUP_PREFIX,
+            MEDIA_BACKUP_SUFFIX, 'media', snapshot, path,
+        )
+
+    regular = [g for (snapshot, _), g in groups.items() if not snapshot]
+    snapshots = [g for (snapshot, _), g in groups.items() if snapshot]
+    regular.sort(key=lambda g: g['ts'], reverse=True)
+    snapshots.sort(key=lambda g: g['ts'], reverse=True)
+    return regular + snapshots
 
 
 def _timestamp():
@@ -237,34 +312,65 @@ def _check_python():
         return False, f'Django 未安装 ({e})'
 
 
-# requirements.txt 中的顶层导入名 → pip 包名
-# 只检查 Django 是不够的：从旧机器迁移环境、或项目升级新增依赖时，
-# Django 在、新依赖不在，cli.py 会跳过安装，直到跑 migrate 才抛
-# ModuleNotFoundError（现场看到的就是「数据库迁移失败」）。
-REQUIRED_IMPORTS = {
-    'django': 'Django',
-    'rest_framework': 'djangorestframework',
-    'drf_spectacular': 'drf-spectacular',
-    'corsheaders': 'django-cors-headers',
-    'django_filters': 'django-filter',
-    'openpyxl': 'openpyxl',
-    'psutil': 'psutil',
-    'dotenv': 'python-dotenv',
-}
+def _requirements_hash():
+    """requirements.txt 的 SHA-256；文件不存在返回 None
+
+    依赖清单只有 requirements.txt 一份，cli 不再维护第二份「必需包」表 ——
+    那份表在新加依赖时不会自动更新，表现为「Django 还在，新包没装」，
+    直到启动或迁移时才抛 ModuleNotFoundError。
+    """
+    req_file = BASE_DIR / 'requirements.txt'
+    if not req_file.exists():
+        return None
+    import hashlib
+
+    try:
+        return hashlib.sha256(req_file.read_bytes()).hexdigest()
+    except OSError:
+        return None
 
 
-def _missing_deps():
-    """返回缺失依赖的 pip 包名列表，用于启动前补装"""
-    import importlib.util
+def _deps_synced():
+    """当前环境是否已按最新的 requirements.txt 安装过"""
+    current = _requirements_hash()
+    if current is None or not DEPS_STATE_FILE.exists():
+        return False
+    try:
+        return DEPS_STATE_FILE.read_text(encoding='utf-8').strip() == current
+    except OSError:
+        return False
 
-    missing = []
-    for module, package in REQUIRED_IMPORTS.items():
+
+def _ensure_deps():
+    """确保 Python 依赖与 requirements.txt 一致
+
+    判断依据是文件哈希，不是「某个包能不能 import」：新增依赖但旧包都
+    还在时，旧做法会跳过安装。哈希变化或状态文件缺失就重装一次。
+    另外仍检查 Django 能否导入，防止有人手动卸载后状态文件还停在旧值。
+    """
+    req_file = BASE_DIR / 'requirements.txt'
+    if not req_file.exists():
+        _err('找不到 requirements.txt')
+        return False
+
+    current = _requirements_hash()
+    if _deps_synced():
         try:
-            if importlib.util.find_spec(module) is None:
-                missing.append(package)
-        except (ImportError, ValueError):
-            missing.append(package)
-    return missing
+            import django  # noqa: F401
+            return True
+        except Exception:
+            _warn('依赖状态显示已同步，但 Django 无法导入，重新安装...')
+    else:
+        _info('依赖清单有变化（或首次启动），安装 requirements.txt...')
+
+    if not _install_deps():
+        return False
+
+    try:
+        DEPS_STATE_FILE.write_text(current or '', encoding='utf-8')
+    except OSError as e:
+        _warn(f'写入依赖状态失败：{e}；下次启动会重新安装')
+    return True
 
 
 def _get_psutil():
@@ -658,12 +764,10 @@ def _prepare():
     # 密钥/ALLOWED_HOSTS 拒绝启动
     _ensure_env_file()
 
-    # 逐个核对关键依赖，缺任意一个就整体补装一次
-    missing = _missing_deps()
-    if missing:
-        _info(f'缺少依赖：{", ".join(missing)}，开始安装...')
-        if not _install_deps():
-            return False
+    # 依赖清单变了（或首次部署）就安装；判断依据是
+    # requirements.txt 的哈希，不再维护第二份包名清单
+    if not _ensure_deps():
+        return False
 
     ok, reason = _check_python()
     if not ok:
@@ -949,18 +1053,40 @@ def cmd_status():
     else:
         _warn(f'数据库:  未找到 {DB_FILE}')
 
-    # 备份信息（不同数据库扩展名不同，统一按 db_* 统计）
+    # 文件库（上传附件）
+    if MEDIA_DIR.exists():
+        count, size = _media_stats()
+        print(f'  文件库:  {MEDIA_DIR} ({count:,} 个文件, {size:,} bytes)')
+    else:
+        _warn(f'文件库:  未找到 {MEDIA_DIR}')
+
+    # 备份信息：数据库与文件库分开统计
     if BACKUP_DIR.exists():
-        backups = _backup_files()
-        regular = [p for p in backups if not p.name.startswith(PRE_RESTORE_PREFIX)]
-        snapshots = [p for p in backups if p.name.startswith(PRE_RESTORE_PREFIX)]
-        print(f'  备份数:  {len(regular)} 份')
-        if regular:
-            latest = regular[0]
-            size = latest.stat().st_size
-            print(f'  最新:    {latest.name} ({size:,} bytes)')
-        if snapshots:
-            print(f'  恢复前快照: {len(snapshots)} 份（独立保留，不参与轮转）')
+        db_backups = _backup_files()
+        db_regular = [p for p in db_backups if not p.name.startswith(PRE_RESTORE_PREFIX)]
+        db_snapshots = [p for p in db_backups if p.name.startswith(PRE_RESTORE_PREFIX)]
+        media_backups = _media_backup_files()
+        media_regular = [
+            p for p in media_backups
+            if not p.name.startswith(MEDIA_PRE_RESTORE_PREFIX)
+        ]
+        media_snapshots = [
+            p for p in media_backups
+            if p.name.startswith(MEDIA_PRE_RESTORE_PREFIX)
+        ]
+        print(f'  数据库备份: {len(db_regular)} 份')
+        if db_regular:
+            latest = db_regular[0]
+            print(f'    最新: {latest.name} ({latest.stat().st_size:,} bytes)')
+        print(f'  文件库备份: {len(media_regular)} 份')
+        if media_regular:
+            latest = media_regular[0]
+            print(f'    最新: {latest.name} ({latest.stat().st_size:,} bytes)')
+        if db_snapshots or media_snapshots:
+            print(
+                f'  恢复前快照: 数据库 {len(db_snapshots)} 份 / '
+                f'文件库 {len(media_snapshots)} 份（独立保留，不参与轮转）'
+            )
     else:
         print('  备份数:  0 份')
 
@@ -989,9 +1115,9 @@ def _backup_sqlite(timestamp):
     except Exception as e:
         _err(f'数据库备份失败: {e}')
         backup_file.unlink(missing_ok=True)
-        return False
+        return None
 
-    return _report_backup(backup_file)
+    return backup_file
 
 
 def _backup_postgres(timestamp):
@@ -1015,9 +1141,9 @@ def _backup_postgres(timestamp):
     if result.returncode != 0:
         _err(f'pg_dump 失败: {(result.stderr or "").strip()[:300]}')
         backup_file.unlink(missing_ok=True)
-        return False
+        return None
 
-    return _report_backup(backup_file)
+    return backup_file
 
 
 def _backup_mysql(timestamp):
@@ -1044,57 +1170,126 @@ def _backup_mysql(timestamp):
     if result.returncode != 0:
         _err(f'mysqldump 失败: {result.stderr.decode("utf-8", "replace").strip()[:300]}')
         backup_file.unlink(missing_ok=True)
-        return False
+        return None
 
-    return _report_backup(backup_file)
-
-
-def _report_backup(backup_file):
-    """打印备份结果并清理超出保留数量的旧备份"""
-    size = backup_file.stat().st_size
-    print()
-    print('=' * 44)
-    _ok('数据库备份成功！')
-    print(f'  备份路径: {backup_file}')
-    print(f'  文件大小: {size:,} bytes')
-    print('=' * 44)
-
-    backups = _backup_files()
-    regular = [p for p in backups if not p.name.startswith(PRE_RESTORE_PREFIX)]
-    snapshots = [p for p in backups if p.name.startswith(PRE_RESTORE_PREFIX)]
-
-    if len(regular) > 30:
-        _info('清理旧备份（保留最近 30 份）...')
-        for old in regular[30:]:
-            try:
-                old.unlink(missing_ok=True)
-            except OSError:
-                _warn(f'清理旧备份失败: {old.name}')
-
-    # 恢复前快照不参与 30 份轮转（否则误恢复后的唯一回退点会被清掉），
-    # 但也不能无限累积，单独保留最近 N 份
-    if len(snapshots) > PRE_RESTORE_KEEP:
-        _info(f'清理旧恢复前快照（保留最近 {PRE_RESTORE_KEEP} 份）...')
-        for old in snapshots[PRE_RESTORE_KEEP:]:
-            try:
-                old.unlink(missing_ok=True)
-            except OSError:
-                _warn(f'清理旧快照失败: {old.name}')
-    return True
+    return backup_file
 
 
-def cmd_backup():
-    """备份数据库 —— 按当前数据库类型选择备份方式"""
+def _backup_database(timestamp):
+    """按当前数据库类型生成备份文件，返回路径或 None"""
     engine = _db_engine()
-    _info(f'开始数据库备份（{engine}）...')
-    BACKUP_DIR.mkdir(exist_ok=True)
-    timestamp = _timestamp()
-
     if engine in ('postgres', 'postgresql', 'psql'):
         return _backup_postgres(timestamp)
     if engine in ('mysql', 'mariadb'):
         return _backup_mysql(timestamp)
     return _backup_sqlite(timestamp)
+
+
+def _backup_media(timestamp):
+    """把 media 目录打包成 tar.gz，返回路径或 None
+
+    归档内用相对路径（arcname='.'），恢复时解到当前 MEDIA_ROOT，
+    这样换了部署目录也能还原。
+    """
+    if not MEDIA_DIR.exists():
+        _warn(f'media 目录不存在，跳过文件备份: {MEDIA_DIR}')
+        return None
+
+    BACKUP_DIR.mkdir(exist_ok=True)
+    backup_file = BACKUP_DIR / f'{MEDIA_BACKUP_PREFIX}{timestamp}{MEDIA_BACKUP_SUFFIX}'
+    try:
+        import tarfile
+        with tarfile.open(backup_file, 'w:gz') as tar:
+            tar.add(str(MEDIA_DIR), arcname='.')
+    except Exception as e:
+        _err(f'文件备份失败: {e}')
+        backup_file.unlink(missing_ok=True)
+        return None
+    return backup_file
+
+
+def _cleanup_backups():
+    """清理超过保留数量的普通备份与恢复前快照
+
+    数据库与文件分开计数但使用同一套额度；快照独立保留，
+    避免误恢复后的唯一回退点被普通备份的轮转清掉。
+    """
+    regular_db = [p for p in _backup_files() if not p.name.startswith(PRE_RESTORE_PREFIX)]
+    snapshot_db = [p for p in _backup_files() if p.name.startswith(PRE_RESTORE_PREFIX)]
+    regular_media = [
+        p for p in _media_backup_files()
+        if not p.name.startswith(MEDIA_PRE_RESTORE_PREFIX)
+    ]
+    snapshot_media = [
+        p for p in _media_backup_files()
+        if p.name.startswith(MEDIA_PRE_RESTORE_PREFIX)
+    ]
+
+    for items, keep, label in (
+        (regular_db, BACKUP_KEEP, '数据库备份'),
+        (regular_media, BACKUP_KEEP, '文件库备份'),
+        (snapshot_db, PRE_RESTORE_KEEP, '数据库恢复前快照'),
+        (snapshot_media, PRE_RESTORE_KEEP, '文件库恢复前快照'),
+    ):
+        if len(items) <= keep:
+            continue
+        _info(f'清理旧{label}（保留最近 {keep} 份）...')
+        for old in items[keep:]:
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                _warn(f'清理失败: {old.name}')
+
+
+def _report_backup(db_file=None, media_file=None):
+    """打印本次备份结果并清理旧备份"""
+    print()
+    print('=' * 44)
+    if db_file:
+        _ok(f'数据库备份成功！ {db_file.stat().st_size:,} bytes')
+        print(f'  路径: {db_file}')
+    if media_file:
+        _ok(f'文件库备份成功！ {media_file.stat().st_size:,} bytes')
+        print(f'  路径: {media_file}')
+    if not db_file and not media_file:
+        _err('本次没有任何备份生成')
+        return False
+    print('=' * 44)
+    _cleanup_backups()
+    return True
+
+
+def cmd_backup(db_only=False, files_only=False):
+    """备份数据库和/或文件库
+
+    默认两者都备，同一时间戳；恢复时按时间戳自动配对。
+    """
+    if db_only and files_only:
+        _err('--db-only 与 --files-only 不能同时使用')
+        return False
+
+    BACKUP_DIR.mkdir(exist_ok=True)
+    timestamp = _timestamp()
+    db_file = None
+    media_file = None
+
+    if not files_only:
+        engine = _db_engine()
+        _info(f'开始数据库备份（{engine}）...')
+        db_file = _backup_database(timestamp)
+        if db_file is None:
+            return False
+
+    if not db_only:
+        _info('开始文件库备份（media）...')
+        media_file = _backup_media(timestamp)
+        if media_file is None and MEDIA_DIR.exists():
+            # media 存在却打包失败，不能假装成功；数据库那份仍然保留
+            _err('文件库备份失败')
+            _report_backup(db_file=db_file)
+            return False
+
+    return _report_backup(db_file=db_file, media_file=media_file)
 
 
 def _restore_sqlite(source):
@@ -1175,57 +1370,209 @@ def _restore_mysql(source):
     return True
 
 
-def _pick_backup():
-    """交互式选择要恢复的备份文件"""
-    backups = _backup_files()
-    if not backups:
-        _err(f'没有找到备份文件（目录: {BACKUP_DIR}）')
-        return None
+def _timestamp_from_db(path):
+    """db_{ts}.sqlite3 / db_pre_restore_{ts}.dump → {ts} / pre_restore_{ts}"""
+    return path.name[len('db_'):].rsplit('.', 1)[0]
 
-    # 普通备份排在前面；恢复前快照按时间往往最新，混排时会排在第一，
-    # 容易被误当成「最新备份」选中（它其实是上次恢复前的旧状态）
-    regular = [p for p in backups if not p.name.startswith(PRE_RESTORE_PREFIX)]
-    snapshots = [p for p in backups if p.name.startswith(PRE_RESTORE_PREFIX)]
-    ordered = regular + snapshots
+
+def _timestamp_from_media(path):
+    """media_{ts}.tar.gz / media_pre_restore_{ts}.tar.gz → 时间戳"""
+    stem = path.name[len(MEDIA_BACKUP_PREFIX):]
+    return stem[:-len(MEDIA_BACKUP_SUFFIX)]
+
+
+def _find_media_for_db(db_path):
+    """同一时间戳的文件库备份（没有则返回 None）"""
+    candidate = BACKUP_DIR / f'{MEDIA_BACKUP_PREFIX}{_timestamp_from_db(db_path)}{MEDIA_BACKUP_SUFFIX}'
+    return candidate if candidate.exists() else None
+
+
+def _find_db_for_media(media_path):
+    """同一时间戳的数据库备份（没有则返回 None）"""
+    ts = _timestamp_from_media(media_path)
+    for suffix in BACKUP_SUFFIXES:
+        candidate = BACKUP_DIR / f'db_{ts}{suffix}'
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _safe_extract_tar(tar, dest):
+    """解压前逐个成员校验，拒绝越界路径与链接/设备文件
+
+    tar 条目可以写成 ../../etc/passwd，直接 extractall 会写到目标目录
+    之外。备份通常是自己生成的，但恢复的是用户指定的文件，仍按不可信
+    输入处理。
+    """
+    dest = Path(dest).resolve()
+    for member in tar.getmembers():
+        if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+            raise ValueError(f'备份包含不支持的文件类型: {member.name}')
+        target = (dest / member.name).resolve()
+        try:
+            inside = os.path.commonpath([str(dest), str(target)]) == str(dest)
+        except ValueError:
+            inside = False
+        if not inside:
+            raise ValueError(f'备份包含越界路径: {member.name}')
+    tar.extractall(dest)
+
+
+def _restore_media(source):
+    """把文件库备份解到 MEDIA_DIR，返回是否成功
+
+    先解到临时目录，校验通过后再替换，避免解压失败时把现有文件
+    清掉一半。容器里 media 常是挂载点，不能整体 rename，回退为
+    「清空内容后逐个移动」。
+    """
+    import tarfile
+
+    stamp = _timestamp()
+    tmp = BASE_DIR / f'.media_restore_{stamp}'
+    old = BASE_DIR / f'.media_old_{stamp}'
+
+    try:
+        tmp.mkdir(parents=True)
+        with tarfile.open(source, 'r:gz') as tar:
+            _safe_extract_tar(tar, tmp)
+    except Exception as e:
+        _err(f'文件备份解压失败: {e}')
+        shutil.rmtree(tmp, ignore_errors=True)
+        return False
+
+    # 普通目录：整体换名；失败时尝试把旧目录换回来
+    try:
+        if MEDIA_DIR.exists():
+            MEDIA_DIR.rename(old)
+        try:
+            tmp.rename(MEDIA_DIR)
+        except Exception:
+            if old.exists() and not MEDIA_DIR.exists():
+                try:
+                    old.rename(MEDIA_DIR)
+                except OSError:
+                    _err(f'旧文件库暂存于: {old}')
+            raise
+        shutil.rmtree(old, ignore_errors=True)
+        return True
+    except OSError:
+        # 挂载点不能 rename，走内容替换
+        pass
+
+    try:
+        if MEDIA_DIR.exists():
+            for child in MEDIA_DIR.iterdir():
+                if child.is_dir() and not child.is_symlink():
+                    shutil.rmtree(child)
+                else:
+                    child.unlink()
+        else:
+            MEDIA_DIR.mkdir(parents=True)
+        for child in tmp.iterdir():
+            shutil.move(str(child), str(MEDIA_DIR / child.name))
+    except Exception as e:
+        _err(f'文件替换失败: {e}')
+        _warn(f'未完成的内容保留在: {tmp}')
+        return False
+
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+    return True
+
+
+def _pick_backup_set(require=None):
+    """交互式选择一组备份（数据库 + 文件按时间戳配对）
+
+    require='db'/'media' 时只列出包含该类型备份的组，避免只恢复文件
+    却选到一组纯数据库备份。
+    """
+    groups = _backup_sets()
+    if require == 'db':
+        groups = [g for g in groups if g['db']]
+    elif require == 'media':
+        groups = [g for g in groups if g['media']]
+    if not groups:
+        _err(f'没有找到可用的备份文件（目录: {BACKUP_DIR}）')
+        return None
 
     print()
     print('可用备份：')
-    for i, path in enumerate(ordered[:15], 1):
-        size = path.stat().st_size
-        label = '  [恢复前快照]' if path.name.startswith(PRE_RESTORE_PREFIX) else ''
-        print(f'  {i}. {path.name}{label}  ({size:,} bytes)')
+    for i, group in enumerate(groups[:15], 1):
+        parts = []
+        if group['db']:
+            parts.append(f"数据库 {group['db'].stat().st_size:,}B")
+        if group['media']:
+            parts.append(f"文件库 {group['media'].stat().st_size:,}B")
+        label = '  [恢复前快照]' if group['snapshot'] else ''
+        try:
+            readable = time.strftime(
+                '%Y-%m-%d %H:%M:%S',
+                time.strptime(group['ts'][:15], '%Y%m%d_%H%M%S'),
+            )
+        except ValueError:
+            readable = group['ts']
+        print(f"  {i}. {readable}  {' + '.join(parts)}{label}")
 
     try:
         choice = input('\n请输入序号（直接回车取消）: ').strip()
     except (EOFError, KeyboardInterrupt):
         return None
-    if not choice.isdigit() or not (1 <= int(choice) <= min(15, len(ordered))):
+    if not choice.isdigit() or not (1 <= int(choice) <= min(15, len(groups))):
         _warn('已取消')
         return None
-    return ordered[int(choice) - 1]
+    return groups[int(choice) - 1]
 
 
-def cmd_restore(source=None):
-    """从备份恢复数据库 —— 危险操作，会覆盖当前全部数据"""
-    if source is None and len(sys.argv) > 2:
-        source = sys.argv[2]
+def cmd_restore(source=None, db_only=False, files_only=False):
+    """从备份恢复数据库和/或文件库 —— 危险操作，会覆盖当前数据"""
+    if db_only and files_only:
+        _err('--db-only 与 --files-only 不能同时使用')
+        return False
 
     BACKUP_DIR.mkdir(exist_ok=True)
-    if source is None:
-        source = _pick_backup()
-        if source is None:
-            return False
+    db_source = None
+    media_source = None
 
-    source = pathlib.Path(source)
-    if not source.exists():
-        _err(f'备份文件不存在: {source}')
+    if source is None:
+        require = 'db' if db_only else ('media' if files_only else None)
+        group = _pick_backup_set(require)
+        if group is None:
+            return False
+        db_source = group['db']
+        media_source = group['media']
+    else:
+        source = pathlib.Path(source)
+        if not source.exists():
+            _err(f'备份文件不存在: {source}')
+            return False
+        if source.name.startswith(MEDIA_BACKUP_PREFIX):
+            media_source = source
+            db_source = _find_db_for_media(source)
+        else:
+            db_source = source
+            media_source = _find_media_for_db(source)
+
+    if db_only:
+        media_source = None
+    if files_only:
+        db_source = None
+
+    if db_source is None and media_source is None:
+        _err('没有可恢复的内容')
         return False
 
     engine = _db_engine()
     print()
-    _warn('即将用该备份覆盖当前数据库，现有数据将全部丢失！')
-    print(f'  备份文件: {source}')
-    print(f'  数据库:   {engine}')
+    _warn('即将用备份覆盖当前数据，现有内容将全部丢失！')
+    if db_source:
+        print(f'  数据库: {db_source}')
+        print(f'  类型:   {engine}')
+    if media_source:
+        print(f'  文件库: {media_source}')
+    if db_source is None:
+        print('  注意:   本次只恢复文件库，数据库保持不动')
+    if media_source is None and not db_only:
+        print('  注意:   没有同时间戳的文件库备份，本次只恢复数据库')
     try:
         confirm = input('\n确认请输入 RESTORE（其他任意输入取消）: ').strip()
     except (EOFError, KeyboardInterrupt):
@@ -1234,39 +1581,26 @@ def cmd_restore(source=None):
         _warn('已取消，未做任何修改')
         return False
 
-    # 恢复前先把当前库另存一份，操作失误还能回退。
-    # 这一步失败就不再继续 —— 没有回退副本的覆盖是不可逆的。
+    # 恢复前先给当前状态留回退点，失败就不再继续
     timestamp = _timestamp()
-    _info('先备份当前数据库...')
-    if engine in ('postgres', 'postgresql', 'psql'):
-        if not _backup_postgres(f'pre_restore_{timestamp}'):
-            _err('恢复前备份失败，已取消恢复')
+    if db_source:
+        _info('先备份当前数据库...')
+        pre_db = _backup_database(f'pre_restore_{timestamp}')
+        if pre_db is None:
+            _err('恢复前数据库备份失败，已取消恢复')
             return False
-    elif engine in ('mysql', 'mariadb'):
-        if not _backup_mysql(f'pre_restore_{timestamp}'):
-            _err('恢复前备份失败，已取消恢复')
-            return False
-    else:
-        if DB_FILE.exists():
-            try:
-                import sqlite3
-                snapshot = BACKUP_DIR / f'db_pre_restore_{timestamp}.sqlite3'
-                src = sqlite3.connect(str(DB_FILE))
-                dst = sqlite3.connect(str(snapshot))
-                try:
-                    with dst:
-                        src.backup(dst)
-                finally:
-                    src.close()
-                    dst.close()
-            except Exception as e:
-                _err(f'恢复前备份失败，已取消恢复: {e}')
-                return False
-            _ok(f'当前库已备份: {snapshot.name}')
-        else:
-            _warn(f'当前库不存在，跳过备份: {DB_FILE}')
+        _ok(f'当前库已备份: {pre_db.name}')
 
-    # 服务运行中恢复会因文件占用/缓存不一致出问题，必须确认已停服
+    pre_media = None
+    if media_source and MEDIA_DIR.exists():
+        _info('先备份当前文件库...')
+        pre_media = _backup_media(f'pre_restore_{timestamp}')
+        if pre_media is None:
+            _err('恢复前文件库备份失败，已取消恢复')
+            return False
+        _ok(f'当前文件库已备份: {pre_media.name}')
+
+    # 服务运行中恢复会因文件占用/缓存不一致出问题
     running, _ = _is_running()
     if running:
         _info('停止服务...')
@@ -1275,24 +1609,127 @@ def cmd_restore(source=None):
             return False
         time.sleep(1)
 
-    _info('开始恢复...')
-    if engine in ('postgres', 'postgresql', 'psql'):
-        ok = _restore_postgres(source)
-    elif engine in ('mysql', 'mariadb'):
-        ok = _restore_mysql(source)
-    else:
-        ok = _restore_sqlite(source)
+    if db_source:
+        _info('开始恢复数据库...')
+        if engine in ('postgres', 'postgresql', 'psql'):
+            ok = _restore_postgres(db_source)
+        elif engine in ('mysql', 'mariadb'):
+            ok = _restore_mysql(db_source)
+        else:
+            ok = _restore_sqlite(db_source)
+        if not ok:
+            _err('数据库恢复失败，请检查备份文件与服务状态')
+            return False
 
-    if not ok:
-        _err('恢复失败，请检查备份文件与服务状态')
-        return False
+    if media_source:
+        _info('开始恢复文件库...')
+        if not _restore_media(media_source):
+            _err('文件库恢复失败')
+            if pre_media:
+                _warn(f'可用恢复前快照回退: {pre_media}')
+            if db_source:
+                _warn('数据库已恢复完成，文件库未恢复')
+            return False
 
     print()
     print('=' * 44)
-    _ok('数据库恢复完成')
+    if db_source and media_source:
+        _ok('数据库与文件库恢复完成')
+    elif db_source:
+        _ok('数据库恢复完成')
+    else:
+        _ok('文件库恢复完成')
     print('  请执行启动命令验证：python cli.py start')
     print('=' * 44)
     return True
+
+
+def cmd_deps():
+    """检查并安装 Python 依赖（按 requirements.txt 的哈希判断）"""
+    if _requirements_hash() is None:
+        _err('找不到 requirements.txt')
+        return False
+    if _deps_synced():
+        _ok('Python 依赖已与 requirements.txt 同步')
+        return True
+    _info('依赖未同步，开始安装...')
+    return _ensure_deps()
+
+
+def cmd_check():
+    """只检查不修改：Python、依赖、Node、前端构建、数据库、文件库、备份"""
+    ok = True
+    print()
+    print('=' * 44)
+    print('  CSMP 环境检查')
+    print('=' * 44)
+    print(f'  Python:  {sys.version.split()[0]}')
+
+    try:
+        import django
+        print(f'  Django:  {django.get_version()}')
+    except Exception as e:
+        _err(f'Django 无法导入: {e}')
+        ok = False
+
+    if _deps_synced():
+        _ok('依赖状态: 与 requirements.txt 同步')
+    else:
+        _warn('依赖状态: 需要安装或更新（python cli.py deps）')
+
+    node = shutil.which('node')
+    if node:
+        try:
+            version = subprocess.run(
+                [node, '--version'], capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            print(f'  Node.js: {version}')
+            if not _node_version_ok(version):
+                _warn('Node.js 版本过低，Vite 8 需要 >= 20.19 或 >= 22.12')
+        except (OSError, subprocess.CalledProcessError):
+            _warn('Node.js 已找到但无法执行')
+    else:
+        _warn('未找到 Node.js（已有前端构建产物时不影响运行）')
+
+    dist_index = BASE_DIR / 'frontend' / 'dist' / 'index.html'
+    if dist_index.exists():
+        built = time.strftime(
+            '%Y-%m-%d %H:%M', time.localtime(dist_index.stat().st_mtime),
+        )
+        print(f'  前端产物: 已构建（{built}）')
+    else:
+        _warn('前端产物: 未构建（启动时会自动构建）')
+
+    engine = _db_engine()
+    if engine == 'sqlite':
+        if DB_FILE.exists():
+            print(f'  数据库:  sqlite {DB_FILE} ({DB_FILE.stat().st_size:,} bytes)')
+        else:
+            _warn(f'数据库:  未找到 {DB_FILE}')
+    else:
+        print(
+            f"  数据库:  {engine} "
+            f"({os.environ.get('DB_NAME', 'csmp')}@"
+            f"{os.environ.get('DB_HOST', 'localhost')}:"
+            f"{os.environ.get('DB_PORT', '')})"
+        )
+
+    count, size = _media_stats()
+    if MEDIA_DIR.exists():
+        print(f'  文件库:  {count:,} 个文件, {size:,} bytes')
+    else:
+        _warn(f'文件库:  未找到 {MEDIA_DIR}')
+
+    db_count = len([
+        p for p in _backup_files() if not p.name.startswith(PRE_RESTORE_PREFIX)
+    ])
+    media_count = len([
+        p for p in _media_backup_files()
+        if not p.name.startswith(MEDIA_PRE_RESTORE_PREFIX)
+    ])
+    print(f'  备份:    数据库 {db_count} 份 / 文件库 {media_count} 份')
+    print('=' * 44)
+    return ok
 
 
 # ---------- 交互式菜单 ----------
@@ -1301,8 +1738,10 @@ MENU_ITEMS = [
     ('停止服务', cmd_stop),
     ('重启服务', cmd_restart),
     ('查看状态', cmd_status),
-    ('备份数据库', cmd_backup),
-    ('恢复数据库', cmd_restore),
+    ('备份数据（数据库 + 文件库）', cmd_backup),
+    ('恢复数据（数据库 + 文件库）', cmd_restore),
+    ('安装 / 更新依赖', cmd_deps),
+    ('检查环境', cmd_check),
     ('退出', None),
 ]
 
@@ -1385,6 +1824,8 @@ COMMANDS = {
     'status': cmd_status,
     'backup': cmd_backup,
     'restore': cmd_restore,
+    'deps': cmd_deps,
+    'check': cmd_check,
 }
 
 
@@ -1406,14 +1847,32 @@ def main():
         print('  python cli.py stop      停止服务')
         print('  python cli.py restart   重启服务')
         print('  python cli.py status    查看状态')
-        print('  python cli.py backup    备份数据库')
-        print('  python cli.py restore [备份文件]  从备份恢复（危险操作）')
+        print('  python cli.py backup [--db-only|--files-only]')
+        print('                          备份数据库与文件库')
+        print('  python cli.py restore [备份文件] [--db-only|--files-only]')
+        print('                          从备份恢复（危险操作）')
+        print('  python cli.py deps      检查并安装 Python 依赖')
+        print('  python cli.py check     只检查环境，不做修改')
         print()
         _pause_before_exit()
         sys.exit(1)
 
+    args = sys.argv[2:]
     try:
-        result = COMMANDS[cmd]()
+        if cmd == 'backup':
+            result = cmd_backup(
+                db_only='--db-only' in args,
+                files_only='--files-only' in args,
+            )
+        elif cmd == 'restore':
+            source = next((a for a in args if not a.startswith('-')), None)
+            result = cmd_restore(
+                source,
+                db_only='--db-only' in args,
+                files_only='--files-only' in args,
+            )
+        else:
+            result = COMMANDS[cmd]()
     except Exception as e:
         _err(f'执行命令时发生未预期异常: {e}')
         _pause_before_exit()

@@ -65,3 +65,6 @@ service.log*
 
 # 浏览器/测试截图
 .screenshots/
+.deps_state
+.media_restore_*
+.media_old_*
