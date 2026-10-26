@@ -16,8 +16,6 @@
 所有查询出口（列表与详情、写入、批量新增、导出、下拉、看板、导入校验）
 都必须走本模块，任何一处漏掉都会造成越权。
 """
-from django.db.models import Q
-
 from . import rbac
 from .models import BikeProject, CarProject
 

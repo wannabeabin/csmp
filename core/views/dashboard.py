@@ -1,11 +1,13 @@
 """首页看板视图"""
 
+import hashlib
+import json
+
 from .common import (
     BikeContract,
     BikeSettlement,
     CarContract,
     CarSettlement,
-    Count,
     HasModelPermission,
     IsAuthenticated,
     OpenApiTypes,
@@ -23,6 +25,32 @@ from .common import (
 # 首页看板 API
 # ============================================================
 
+def _contract_stats(queryset):
+    """按合同编号去重统计总数、进行中数量与状态分布
+
+    一份合同可能关联多个小区（每个小区一条记录），顶部「合同数」按
+    编号去重；状态分布也必须按编号归类，否则同一编号在不同小区状态
+    不一致时会被重复计入多个状态，分布之和大于合同总数。
+
+    同一编号出现多个状态时按「进行中优先」归类，与 active_contracts
+    的口径保持一致。
+    """
+    status_by_code = {}
+    for code, status in queryset.values_list('contract_code', 'status'):
+        if code not in status_by_code or status == '进行中':
+            status_by_code[code] = status
+
+    counts = {}
+    for status in status_by_code.values():
+        counts[status] = counts.get(status, 0) + 1
+
+    breakdown = [
+        {'status': status, 'count': count}
+        for status, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
+    return breakdown, counts.get('进行中', 0), len(status_by_code)
+
+
 @extend_schema(tags=['看板'])
 class DashboardViewSet(viewsets.ViewSet):
     """首页看板统计数据"""
@@ -33,10 +61,17 @@ class DashboardViewSet(viewsets.ViewSet):
     def list(self, request):
         """看板数据：聚合查询较重，缓存 60 秒；带 refresh=1 可强制刷新
 
-        缓存键带上用户 ID：不同数据范围的用户看到的是不同的数字，
-        共用同一个键会把 A 的统计结果返回给 B。
+        缓存键带上用户 ID 与权限矩阵指纹：不同数据范围的用户看到的是
+        不同的数字，共用同一个键会把 A 的统计结果返回给 B；只带用户 ID
+        时，权限被收回后最长 60 秒内仍会返回旧口径。
         """
-        cache_key = f'dashboard:v2:u{request.user.id}'
+        from .. import rbac
+
+        matrix = rbac.permission_matrix(request.user)
+        signature = hashlib.md5(
+            json.dumps(matrix, sort_keys=True).encode('utf-8')
+        ).hexdigest()[:12]
+        cache_key = f'dashboard:v2:u{request.user.id}:{signature}'
         if request.query_params.get('refresh') == '1':
             cache.delete(cache_key)
 
@@ -89,19 +124,13 @@ class DashboardViewSet(viewsets.ViewSet):
         ).aggregate(total=Sum('amount'))['total'] or 0
 
         # —— 汽车合同统计 ——
-        car_total = car_contract_qs.values('contract_code').distinct().count()
-        car_active = car_contract_qs.filter(
-            status='进行中'
-        ).values('contract_code').distinct().count()
+        car_status_breakdown, car_active, car_total = _contract_stats(car_contract_qs)
         car_devices = car_contract_qs.filter(
             status='进行中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
 
         # —— 单车合同统计 ——
-        bike_total = bike_contract_qs.values('contract_code').distinct().count()
-        bike_active = bike_contract_qs.filter(
-            status='进行中'
-        ).values('contract_code').distinct().count()
+        bike_status_breakdown, bike_active, bike_total = _contract_stats(bike_contract_qs)
         bike_devices = bike_contract_qs.filter(
             status='进行中'
         ).aggregate(total=Sum('device_count'))['total'] or 0
@@ -139,21 +168,8 @@ class DashboardViewSet(viewsets.ViewSet):
             .order_by('-amount')
         ]
 
-        # —— 汽车合同状态分布 ——
-        # 按合同编号去重，与顶部「合同数」口径一致：
-        # 一份合同可能关联多个小区，按记录数统计会明显多于合同数
-        car_status_breakdown = list(
-            car_contract_qs.values('status')
-            .annotate(count=Count('contract_code', distinct=True))
-            .order_by('-count')
-        )
-
-        # —— 单车合同状态分布 ——
-        bike_status_breakdown = list(
-            bike_contract_qs.values('status')
-            .annotate(count=Count('contract_code', distinct=True))
-            .order_by('-count')
-        )
+        # —— 合同状态分布 ——
+        # 已在 _contract_stats 中按合同编号去重，口径与顶部「合同数」一致
 
         return {
             'overview': {

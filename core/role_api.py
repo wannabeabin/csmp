@@ -4,6 +4,7 @@
 角色是一组动作级权限的预设组合。用户可分配多个角色，
 最终权限取并集（范围取最大值）。
 """
+from django.db.models import Count
 from rest_framework import serializers, status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -24,7 +25,11 @@ class RoleSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['is_system', 'created_at', 'updated_at', 'user_count']
 
-    def get_user_count(self, obj) -> str:
+    def get_user_count(self, obj) -> int:
+        # 列表接口已用 annotate 批量统计，避免每个角色各打一次 COUNT
+        annotated = getattr(obj, 'user_count', None)
+        if annotated is not None:
+            return annotated
         return obj.users.count()
 
     def validate_permissions(self, value):
@@ -43,6 +48,17 @@ class RoleSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(f'模块 {module} 不支持动作 {action}')
             if scope not in rbac.SCOPE_ORDER:
                 raise serializers.ValidationError(f'未知范围：{scope}')
+            # 只有项目归属的模块才支持按人/按部门过滤。给「杂项备查」配
+            # 「本业务线」之类会退化成全部可见，与界面上表达的范围不符。
+            if scope not in rbac.supported_scopes(module):
+                supported = '、'.join(
+                    rbac.SCOPE_LABELS[item]
+                    for item in rbac.supported_scopes(module)
+                )
+                raise serializers.ValidationError(
+                    f'模块「{rbac.MODULE_LABELS.get(module, module)}」'
+                    f'只支持范围：{supported}'
+                )
             # none 不落库，保持矩阵精简
             if scope != 'none':
                 cleaned[key] = scope
@@ -104,6 +120,10 @@ class RoleViewSet(viewsets.ModelViewSet):
 
     queryset = Role.objects.all()
     serializer_class = RoleSerializer
+
+    def get_queryset(self):
+        # 列表要展示每个角色的用户数，逐行 users.count() 是 N+1
+        return Role.objects.annotate(user_count=Count('users', distinct=True))
 
     def perform_create(self, serializer):
         role = serializer.save()

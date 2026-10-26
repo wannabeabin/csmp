@@ -13,7 +13,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="操作人">
-          <el-input v-model="filterForm.search" placeholder="用户名/描述/IP" clearable style="width: 200px" @keyup.enter="loadList" />
+          <el-input v-model="filterForm.search" placeholder="用户名/描述/IP" clearable style="width: 200px" @keyup.enter="handleQuery" />
         </el-form-item>
         <el-form-item label="日期">
           <el-date-picker
@@ -27,7 +27,7 @@
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
+          <el-button type="primary" @click="handleQuery"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
           <el-button
             v-if="userStore.hasModulePerm('logs', 'export')"
@@ -134,6 +134,12 @@ const filterForm = reactive({
   search: '',
   date_range: null,
 })
+
+// 查询时回到第一页，避免在第 N 页查到空结果
+const handleQuery = () => {
+  currentPage.value = 1
+  loadList()
+}
 
 const loadList = async () => {
   loading.value = true

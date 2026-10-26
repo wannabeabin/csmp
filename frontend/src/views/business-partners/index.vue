@@ -14,11 +14,11 @@
             placeholder="公司名称/账号/信用代码"
             clearable
             style="width: 240px"
-            @keyup.enter="loadList"
+            @keyup.enter="handleQuery"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
+          <el-button type="primary" @click="handleQuery"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
           <el-button
             v-if="userStore.hasModulePerm('partners', 'export')"
@@ -35,7 +35,7 @@
     <el-card shadow="never">
       <div class="table-toolbar">
         <div class="toolbar-left">
-          <el-button v-if="canEdit" type="primary" @click="handleAdd">
+          <el-button v-if="canCreate" type="primary" @click="handleAdd">
             <el-icon><Plus /></el-icon>新增往来单位
           </el-button>
         </div>
@@ -59,7 +59,7 @@
         </el-table-column>
         <el-table-column label="操作" width="90" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button v-if="canEdit" link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
+            <el-button v-if="canUpdate" link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -83,14 +83,14 @@
       width="680px"
       :close-on-click-modal="false"
     >
-      <el-form :model="formData" label-width="110px">
-        <el-form-item label="公司名称" required>
-          <el-input v-model="formData.name" placeholder="请输入公司全称" />
+      <el-form ref="formRef" :model="formData" :rules="formRules" label-width="110px">
+        <el-form-item label="公司名称" prop="name" required>
+          <el-input v-model="formData.name" placeholder="请输入公司全称" maxlength="200" />
         </el-form-item>
         <el-row :gutter="16">
           <el-col :span="12">
-            <el-form-item label="统一社会信用代码">
-              <el-input v-model="formData.credit_code" placeholder="选填" />
+            <el-form-item label="统一社会信用代码" prop="credit_code">
+              <el-input v-model="formData.credit_code" placeholder="选填" maxlength="50" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -102,27 +102,27 @@
           </el-col>
         </el-row>
         <el-divider content-position="left">银行账户</el-divider>
-        <el-form-item label="开户行">
-          <el-input v-model="formData.bank_name" placeholder="请输入开户银行名称" />
+        <el-form-item label="开户行" prop="bank_name">
+          <el-input v-model="formData.bank_name" placeholder="请输入开户银行名称" maxlength="200" />
         </el-form-item>
-        <el-form-item label="账号">
-          <el-input v-model="formData.bank_account" placeholder="请输入银行账号" />
+        <el-form-item label="账号" prop="bank_account">
+          <el-input v-model="formData.bank_account" placeholder="请输入银行账号" maxlength="50" />
         </el-form-item>
         <el-divider content-position="left">联系方式</el-divider>
         <el-row :gutter="16">
           <el-col :span="12">
-            <el-form-item label="联系人">
-              <el-input v-model="formData.contact_person" />
+            <el-form-item label="联系人" prop="contact_person">
+              <el-input v-model="formData.contact_person" maxlength="50" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="联系电话">
-              <el-input v-model="formData.phone" />
+            <el-form-item label="联系电话" prop="phone">
+              <el-input v-model="formData.phone" maxlength="30" />
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="公司地址">
-          <el-input v-model="formData.address" />
+        <el-form-item label="公司地址" prop="address">
+          <el-input v-model="formData.address" maxlength="200" />
         </el-form-item>
         <el-form-item label="备注">
           <el-input v-model="formData.remark" type="textarea" :rows="3" />
@@ -148,7 +148,24 @@ import {
 import { ElMessage } from 'element-plus'
 
 const userStore = useUserStore()
-const canEdit = computed(() => userStore.hasPerm('can_edit_business_partners'))
+const canCreate = computed(() => userStore.hasModulePerm('partners', 'create'))
+const canUpdate = computed(() => userStore.hasModulePerm('partners', 'update'))
+
+const formRef = ref(null)
+
+// 长度与后端模型字段保持一致，超长直接在前端拦下，避免提交后 400
+const formRules = {
+  name: [
+    { required: true, message: '请输入公司名称', trigger: 'blur' },
+    { max: 200, message: '公司名称不能超过 200 个字符', trigger: 'blur' },
+  ],
+  credit_code: [{ max: 50, message: '统一社会信用代码不能超过 50 个字符', trigger: 'blur' }],
+  bank_name: [{ max: 200, message: '开户行不能超过 200 个字符', trigger: 'blur' }],
+  bank_account: [{ max: 50, message: '账号不能超过 50 个字符', trigger: 'blur' }],
+  contact_person: [{ max: 50, message: '联系人不能超过 50 个字符', trigger: 'blur' }],
+  phone: [{ max: 30, message: '联系电话不能超过 30 个字符', trigger: 'blur' }],
+  address: [{ max: 200, message: '公司地址不能超过 200 个字符', trigger: 'blur' }],
+}
 
 const loading = ref(false)
 const tableData = ref([])
@@ -160,6 +177,12 @@ const filterForm = reactive({
   is_active: '',
   search: '',
 })
+
+// 查询时回到第一页，避免在第 N 页查到空结果
+const handleQuery = () => {
+  currentPage.value = 1
+  loadList()
+}
 
 const loadList = async () => {
   loading.value = true
@@ -220,8 +243,9 @@ const handleEdit = (row) => {
 }
 
 const handleSubmit = async () => {
-  if (!formData.name) {
-    ElMessage.warning('请输入公司名称')
+  try {
+    await formRef.value.validate()
+  } catch (e) {
     return
   }
   submitLoading.value = true

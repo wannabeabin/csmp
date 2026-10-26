@@ -5,7 +5,11 @@
         <el-tab-pane label="用户列表" name="users">
           <div class="table-toolbar">
             <div class="toolbar-left">
-              <el-button type="primary" @click="handleAdd">
+              <el-button
+                v-if="userStore.hasModulePerm('users', 'create')"
+                type="primary"
+                @click="handleAdd"
+              >
                 <el-icon><Plus /></el-icon>新增用户
               </el-button>
             </div>
@@ -43,12 +47,12 @@
         <el-table-column prop="date_joined" label="创建时间" width="120" align="center" />
         <el-table-column label="操作" width="180" fixed="right" align="center">
           <template #default="{ row }">
-            <template v-if="isSuperuser">
+            <template v-if="userStore.hasModulePerm('users', 'update')">
               <el-button link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
               <el-button link type="primary" size="small" @click="handlePerm(row)">角色</el-button>
             </template>
             <el-button
-              v-if="!row.is_superuser && row.id !== userStore.userInfo?.id"
+              v-if="userStore.hasModulePerm('users', 'delete') && !row.is_superuser && row.id !== userStore.userInfo?.id"
               link
               type="danger"
               size="small"
@@ -362,7 +366,7 @@ const roleOptions = ref([])
 
 const loadRoleOptions = async () => {
   try {
-    const res = await getRoleList()
+    const res = await getRoleList({ page_size: 200 })
     roleOptions.value = res.results || res || []
   } catch (e) {
     roleOptions.value = []

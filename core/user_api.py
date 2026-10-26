@@ -98,8 +98,12 @@ def _apply_roles(profile, role_ids, operator):
             )
 
     profile.roles.set(chosen)
-    profile.rbac_enabled = True
-    profile.save(update_fields=['rbac_enabled'])
+    # 只有真正分配了角色、或本来就启用角色体系时才打开开关。
+    # 老用户没有角色、权限完全依赖旧布尔位，前端编辑用户时会原样回传
+    # 空的 role_ids；在这里无条件打开 rbac_enabled 会把他们原有权限清零。
+    if chosen or profile.rbac_enabled:
+        profile.rbac_enabled = True
+        profile.save(update_fields=['rbac_enabled'])
 
 
 def _role_payload(profile):
@@ -144,7 +148,8 @@ def _apply_permissions(profile, perms):
         return
     for key, value in perms.items():
         if key in PERMISSION_FIELDS:
-            setattr(profile, key, bool(value))
+            # 与 is_active 一样按字符串语义解析：bool('false') 是 True
+            setattr(profile, key, _as_bool(value))
 
 
 def _filter_grantable(operator, perms, profile=None):
@@ -184,6 +189,18 @@ def _filter_grantable(operator, perms, profile=None):
         labels = '、'.join(PERMISSION_LABELS.get(k, k) for k in blocked)
         raise PermissionDenied(f'不能授予自己没有的权限：{labels}')
     return perms
+
+
+def _find_user(pk):
+    """按主键取用户
+
+    非整数主键（如 ``/users/abc/``）会让 ``get(pk=...)`` 抛 ValueError，
+    只捕获 DoesNotExist 会变成 500；这里统一当作「不存在」返回 404。
+    """
+    try:
+        return User.objects.get(pk=pk)
+    except (User.DoesNotExist, ValueError, TypeError):
+        return None
 
 
 @extend_schema_view(
@@ -386,9 +403,8 @@ class UserViewSet(viewsets.ViewSet):
     def retrieve(self, request, pk=None):
         """获取单个用户详情"""
         self._check_admin(request)
-        try:
-            user = User.objects.get(pk=pk)
-        except User.DoesNotExist:
+        user = _find_user(pk)
+        if user is None:
             return Response({'error': '用户不存在'}, status=status.HTTP_404_NOT_FOUND)
 
         profile, _ = UserProfile.objects.get_or_create(user=user)
@@ -408,9 +424,8 @@ class UserViewSet(viewsets.ViewSet):
     def update(self, request, pk=None):
         """更新用户信息和权限"""
         self._check_admin(request)
-        try:
-            user = User.objects.get(pk=pk)
-        except User.DoesNotExist:
+        user = _find_user(pk)
+        if user is None:
             return Response({'error': '用户不存在'}, status=status.HTTP_404_NOT_FOUND)
 
         # 不能修改自己的管理员权限（防止把自己锁在外面）
@@ -427,56 +442,59 @@ class UserViewSet(viewsets.ViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        profile, _ = UserProfile.objects.get_or_create(user=user)
+        # 基本信息、角色、令牌放在同一事务里：角色先落库、基本信息后落库，
+        # 中途失败会留下「角色已改、资料没改」的半更新状态。
+        with transaction.atomic():
+            profile, _ = UserProfile.objects.get_or_create(user=user)
 
-        # 基本信息
-        if 'real_name' in request.data:
-            profile.real_name = request.data['real_name']
-        if 'email' in request.data:
-            user.email = request.data['email']
-        if 'phone' in request.data:
-            profile.phone = request.data['phone']
-        if 'department' in request.data:
-            profile.department = request.data['department']
-        deactivated = False
-        if 'is_active' in request.data:
-            new_active = _as_bool(request.data['is_active'])
-            # 不能禁用自己
-            if user == request.user and not new_active:
-                return Response({'error': '不能禁用自己'}, status=status.HTTP_400_BAD_REQUEST)
-            user.is_active = new_active
-            deactivated = not new_active
+            # 基本信息
+            if 'real_name' in request.data:
+                profile.real_name = request.data['real_name']
+            if 'email' in request.data:
+                user.email = request.data['email']
+            if 'phone' in request.data:
+                profile.phone = request.data['phone']
+            if 'department' in request.data:
+                profile.department = request.data['department']
+            deactivated = False
+            if 'is_active' in request.data:
+                new_active = _as_bool(request.data['is_active'])
+                # 不能禁用自己
+                if user == request.user and not new_active:
+                    return Response({'error': '不能禁用自己'}, status=status.HTTP_400_BAD_REQUEST)
+                user.is_active = new_active
+                deactivated = not new_active
 
-        # 修改密码
-        new_password = request.data.get('new_password')
-        password_changed = False
-        if new_password:
-            try:
-                validate_password(new_password, user=user)
-            except DjangoValidationError as exc:
-                return Response(
-                    {'error': '；'.join(exc.messages)},
-                    status=status.HTTP_400_BAD_REQUEST,
+            # 修改密码
+            new_password = request.data.get('new_password')
+            password_changed = False
+            if new_password:
+                try:
+                    validate_password(new_password, user=user)
+                except DjangoValidationError as exc:
+                    return Response(
+                        {'error': '；'.join(exc.messages)},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                user.set_password(new_password)
+                password_changed = True
+
+            # 角色优先；只传旧权限位时按布尔字段写入（兼容期）
+            role_ids = request.data.get('role_ids')
+            if role_ids is not None:
+                _apply_roles(profile, role_ids, request.user)
+            elif 'permissions' in request.data:
+                _apply_permissions(
+                    profile,
+                    _filter_grantable(request.user, request.data['permissions'], profile),
                 )
-            user.set_password(new_password)
-            password_changed = True
 
-        # 角色优先；只传旧权限位时按布尔字段写入（兼容期）
-        role_ids = request.data.get('role_ids')
-        if role_ids is not None:
-            _apply_roles(profile, role_ids, request.user)
-        elif 'permissions' in request.data:
-            _apply_permissions(
-                profile,
-                _filter_grantable(request.user, request.data['permissions'], profile),
-            )
+            user.save()
+            profile.save()
 
-        user.save()
-        profile.save()
-
-        # 改密码或禁用账号后，旧令牌必须立刻作废
-        if password_changed or deactivated:
-            Token.objects.filter(user=user).delete()
+            # 改密码或禁用账号后，旧令牌必须立刻作废
+            if password_changed or deactivated:
+                Token.objects.filter(user=user).delete()
 
         # 审计：只记录关键变更，避免把普通资料修改也写成噪音
         changes = {}
@@ -496,9 +514,8 @@ class UserViewSet(viewsets.ViewSet):
     def destroy(self, request, pk=None):
         """删除用户"""
         self._check_admin(request)
-        try:
-            user = User.objects.get(pk=pk)
-        except User.DoesNotExist:
+        user = _find_user(pk)
+        if user is None:
             return Response({'error': '用户不存在'}, status=status.HTTP_404_NOT_FOUND)
 
         if user == request.user:

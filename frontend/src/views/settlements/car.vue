@@ -20,7 +20,7 @@
             placeholder="搜索小区"
             clearable
             style="width: 180px"
-            @keyup.enter="loadList"
+            @keyup.enter="handleQuery"
           />
         </el-form-item>
         <el-form-item label="结算周期">
@@ -54,7 +54,7 @@
       <div class="table-toolbar">
         <div class="toolbar-left">
           <el-button
-            v-if="canEdit"
+            v-if="canCreate"
             type="primary"
             @click="handleAdd"
           >
@@ -126,14 +126,14 @@
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="handleView(row)">查看</el-button>
             <el-button
-              v-if="canEdit"
+              v-if="canUpdate"
               link
               type="primary"
               size="small"
               @click="handleEdit(row)"
             >编辑</el-button>
             <el-button
-              v-if="canEdit"
+              v-if="canDelete"
               link
               type="danger"
               size="small"
@@ -310,7 +310,7 @@
         <el-form-item label="是否已付">
           <el-switch v-model="formData.is_paid" />
         </el-form-item>
-        <el-form-item v-if="formData.is_paid" label="付款日期">
+        <el-form-item v-if="formData.is_paid" label="付款日期" prop="paid_date">
           <el-date-picker v-model="formData.paid_date" type="date" style="width: 50%" value-format="YYYY-MM-DD" />
         </el-form-item>
         <el-form-item label="备注">
@@ -324,7 +324,7 @@
       <template #footer>
         <el-button @click="dialogVisible = false">{{ dialogMode === 'view' ? '关闭' : '取消' }}</el-button>
         <el-button
-          v-if="dialogMode !== 'view' && canEdit"
+          v-if="dialogMode !== 'view' && (dialogMode === 'add' ? canCreate : canUpdate)"
           type="primary"
           :loading="submitLoading"
           @click="handleSubmit"
@@ -371,11 +371,9 @@ const userStore = useUserStore()
 const settlementModule = computed(() =>
   props.settlementType === 'car' ? 'car_settlements' : 'bike_settlements'
 )
-const canEdit = computed(() =>
-  props.settlementType === 'car'
-    ? userStore.hasPerm('can_edit_car_settlements')
-    : userStore.hasPerm('can_edit_bike_settlements')
-)
+const canCreate = computed(() => userStore.hasModulePerm(settlementModule.value, 'create'))
+const canUpdate = computed(() => userStore.hasModulePerm(settlementModule.value, 'update'))
+const canDelete = computed(() => userStore.hasModulePerm(settlementModule.value, 'delete'))
 const canImport = computed(() => userStore.hasModulePerm(settlementModule.value, 'import'))
 const canExport = computed(() => userStore.hasModulePerm(settlementModule.value, 'export'))
 const feeTypeOptions = ref([])
@@ -407,8 +405,10 @@ const fillFromPartner = (side, id) => {
   const p = partnerOptions.value.find((item) => item.id === id)
   if (!p) return
   formData[`${side}_name`] = p.name || ''
-  formData[`${side}_bank_name`] = p.bank_name || ''
-  formData[`${side}_bank_account`] = p.bank_account || ''
+  // 没有往来单位查看权限时后端只下发名称，开户行/账号字段不存在。
+  // 此时保留用户手填的内容，不能用空值覆盖。
+  if ('bank_name' in p) formData[`${side}_bank_name`] = p.bank_name || ''
+  if ('bank_account' in p) formData[`${side}_bank_account`] = p.bank_account || ''
 }
 
 const resetPickers = () => {
@@ -565,6 +565,17 @@ const formRules = {
   project_id: [{ required: true, message: '请选择项目', trigger: 'change' }],
   fee_type: [{ required: true, message: '请选择费用类型', trigger: 'change' }],
   amount: [{ required: true, message: '请输入金额', trigger: 'blur' }],
+  // 与后端一致：标记为已付时必须有付款日期
+  paid_date: [{
+    validator: (rule, value, callback) => {
+      if (formData.is_paid && !value) {
+        callback(new Error('标记为已付时必须填写付款日期'))
+        return
+      }
+      callback()
+    },
+    trigger: 'change',
+  }],
 }
 
 const handleAdd = () => {

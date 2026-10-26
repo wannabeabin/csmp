@@ -19,7 +19,7 @@
             placeholder="小区名/合同号/乙方"
             clearable
             style="width: 220px"
-            @keyup.enter="loadList"
+            @keyup.enter="handleQuery"
           />
         </el-form-item>
         <el-form-item>
@@ -238,7 +238,7 @@
           <el-tab-pane label="押金信息" name="deposit">
             <el-row :gutter="16">
               <el-col :span="8">
-                <el-form-item label="押金金额">
+                <el-form-item label="押金金额" prop="deposit_amount">
                   <el-input-number v-model="formData.deposit_amount" :min="0" :precision="2" style="width: 100%" />
                 </el-form-item>
               </el-col>
@@ -252,12 +252,12 @@
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="押金支付日期">
+                <el-form-item label="押金支付日期" prop="deposit_paid_date">
                   <el-date-picker v-model="formData.deposit_paid_date" type="date" style="width: 100%" value-format="YYYY-MM-DD" />
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="押金退还日期">
+                <el-form-item label="押金退还日期" prop="deposit_return_date">
                   <el-date-picker v-model="formData.deposit_return_date" type="date" style="width: 100%" value-format="YYYY-MM-DD" />
                 </el-form-item>
               </el-col>
@@ -382,6 +382,7 @@ import {
   downloadContractFile,
   exportQueryExcel,
 } from '@/api'
+import { validateUploadFile } from '@/utils/upload'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BatchCreateDialog from './components/BatchCreateDialog.vue'
 import ImportDialog from '@/components/ImportDialog.vue'
@@ -536,6 +537,42 @@ const formData = reactive(defaultFormData())
 const formRules = {
   contract_code: [{ required: true, message: '请输入合同编号', trigger: 'blur' }],
   project_id: [{ required: true, message: '请选择项目', trigger: 'change' }],
+  // 押金四个字段互相约束，与后端序列化器保持一致：
+  // 提交前就给出明确提示，而不是等接口返回 400
+  deposit_amount: [{
+    validator: (rule, value, callback) => {
+      if (formData.deposit_status !== '未支付' && (value === null || value === undefined || value <= 0)) {
+        callback(new Error('押金状态不是「未支付」时，押金金额必须大于 0'))
+        return
+      }
+      callback()
+    },
+    trigger: 'change',
+  }],
+  deposit_paid_date: [{
+    validator: (rule, value, callback) => {
+      if (['已支付', '已退还'].includes(formData.deposit_status) && !value) {
+        callback(new Error('押金已支付或已退还时必须填写支付日期'))
+        return
+      }
+      callback()
+    },
+    trigger: 'change',
+  }],
+  deposit_return_date: [{
+    validator: (rule, value, callback) => {
+      if (formData.deposit_status === '已退还' && !value) {
+        callback(new Error('押金已退还时必须填写退还日期'))
+        return
+      }
+      if (formData.deposit_paid_date && value && value < formData.deposit_paid_date) {
+        callback(new Error('押金退还日期不能早于支付日期'))
+        return
+      }
+      callback()
+    },
+    trigger: 'change',
+  }],
 }
 
 // 合同文件
@@ -550,8 +587,9 @@ const formatFileSize = (bytes) => {
 }
 
 const handleFileSelect = (file) => {
-  if (file.size > 66 * 1024 * 1024) {
-    ElMessage.error('文件大小不能超过 66MB')
+  const error = validateUploadFile(file)
+  if (error) {
+    ElMessage.error(error)
     return
   }
   selectedFile.value = file.raw

@@ -5,6 +5,7 @@
 名称，改名后历史单据自动跟随；停用只是不再出现在新建下拉里，历史单据
 仍可查看与编辑。
 """
+from django.db.models.deletion import ProtectedError
 from rest_framework import serializers, status, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -180,7 +181,17 @@ class BusinessTypeViewSet(viewsets.ModelViewSet):
                 {'error': f'该类型已被 {used} 条记录使用，请改为停用'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        # 统计与删除之间仍可能插入新引用（并发写入），PROTECT 会抛异常。
+        # 不捕获就是 500，这里按同样的口径返回可读的 400。
+        try:
+            response = super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {'error': '该类型已被业务记录使用，请改为停用'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        # 删除成功后再记日志：删除失败时日志不能写成「已删除」
         OperationLog.log(
             request, 'delete', 'business_types', instance.id, instance.name,
         )
-        return super().destroy(request, *args, **kwargs)
+        return response

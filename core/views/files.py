@@ -18,7 +18,6 @@ from .common import (
     ScopedQuerysetMixin,
     SearchFilter,
     _check_upload_ext,  # noqa: F401  (保留给子类扩展上传校验)
-    action,
     extend_schema,
     viewsets,
 )

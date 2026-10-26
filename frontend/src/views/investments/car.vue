@@ -20,7 +20,7 @@
             placeholder="搜索小区"
             clearable
             style="width: 180px"
-            @keyup.enter="loadList"
+            @keyup.enter="handleQuery"
           />
         </el-form-item>
         <el-form-item label="日期范围">
@@ -35,7 +35,7 @@
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
+          <el-button type="primary" @click="handleQuery"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
           <el-button
             v-if="canExport"
@@ -414,6 +414,12 @@ const filterForm = reactive({
   date_range: [],
 })
 
+// 查询时回到第一页，避免在第 N 页查到空结果
+const handleQuery = () => {
+  currentPage.value = 1
+  loadList()
+}
+
 const loadList = async () => {
   loading.value = true
   try {
@@ -503,8 +509,10 @@ const fillFromPartner = (side, id) => {
   const p = partnerOptions.value.find((item) => item.id === id)
   if (!p) return
   formData[`${side}_name`] = p.name || ''
-  formData[`${side}_bank_name`] = p.bank_name || ''
-  formData[`${side}_bank_account`] = p.bank_account || ''
+  // 没有往来单位查看权限时后端只下发名称，开户行/账号字段不存在。
+  // 此时保留用户手填的内容，不能用空值覆盖。
+  if ('bank_name' in p) formData[`${side}_bank_name`] = p.bank_name || ''
+  if ('bank_account' in p) formData[`${side}_bank_account`] = p.bank_account || ''
 }
 
 const resetPickers = () => {

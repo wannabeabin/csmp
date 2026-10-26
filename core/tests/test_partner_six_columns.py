@@ -244,8 +244,6 @@ def _build_xlsx(headers, rows):
 
 class SettlementImportSixColumnsTests(SixColumnBaseTests):
     def _upload(self, content):
-        import io
-
         from django.core.files.uploadedfile import SimpleUploadedFile
 
         f = SimpleUploadedFile('settlements.xlsx', content)

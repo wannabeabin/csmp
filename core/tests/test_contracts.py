@@ -5,8 +5,7 @@ from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
 from core.models import (
-    CarProject, CarContract, CarSettlement, CarProjectInvestment,
-    OperationLog, BusinessType,
+    CarProject, CarContract, CarSettlement, BusinessType,
 )
 
 def _fee(name='电费', scope='settlement'):

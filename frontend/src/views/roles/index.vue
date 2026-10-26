@@ -3,7 +3,7 @@
     <el-card shadow="never">
       <div class="table-toolbar">
         <div class="toolbar-left">
-          <el-button v-if="canEdit" type="primary" @click="handleAdd">
+          <el-button v-if="canCreate" type="primary" @click="handleAdd">
             <el-icon><Plus /></el-icon>新增角色
           </el-button>
           <span class="toolbar-count">共 {{ total }} 个角色</span>
@@ -35,14 +35,14 @@
           <template #default="{ row }">
             <!-- 内置角色只有超级管理员能改，其余人点了也会被后端 403 -->
             <el-button
-              v-if="!row.is_system || meta.isSuperuser"
+              v-if="canUpdate && (!row.is_system || meta.isSuperuser)"
               link
               type="primary"
               size="small"
               @click="handleEdit(row)"
             >编辑</el-button>
             <el-button
-              v-if="!row.is_system"
+              v-if="canDelete && !row.is_system"
               link
               type="danger"
               size="small"
@@ -157,7 +157,9 @@ import {
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const userStore = useUserStore()
-const canEdit = computed(() => userStore.hasPerm('can_manage_users'))
+const canCreate = computed(() => userStore.hasModulePerm('users', 'create'))
+const canUpdate = computed(() => userStore.hasModulePerm('users', 'update'))
+const canDelete = computed(() => userStore.hasModulePerm('users', 'delete'))
 
 const loading = ref(false)
 const metaLoading = ref(false)
@@ -335,7 +337,12 @@ const handleDelete = async (row) => {
   } catch (e) {
     return
   }
-  await deleteRole(row.id)
+  try {
+    await deleteRole(row.id)
+  } catch (e) {
+    // 错误提示已由请求拦截器统一弹出
+    return
+  }
   ElMessage.success('已删除')
   loadRoles()
 }

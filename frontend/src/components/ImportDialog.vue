@@ -113,6 +113,9 @@ const handleSubmit = async () => {
     const res = await importData(props.dataType, uploadFile.value)
     importResult.value = res
     if (res.success_count > 0) {
+      // 已消费的文件不能留着：重复点「开始导入」会把同一批数据再提交一次
+      uploadFile.value = null
+      uploadRef.value?.clearFiles()
       emit('success')
     }
   } finally {

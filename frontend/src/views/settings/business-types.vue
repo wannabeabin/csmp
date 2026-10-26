@@ -12,7 +12,7 @@
 
       <div class="table-toolbar">
         <div class="toolbar-left">
-          <el-button v-if="canEdit" type="primary" @click="handleAdd">
+          <el-button v-if="canCreate" type="primary" @click="handleAdd">
             <el-icon><Plus /></el-icon>新增{{ currentGroup.label }}
           </el-button>
         </div>
@@ -39,11 +39,11 @@
         <el-table-column prop="remark" label="备注" min-width="220" show-overflow-tooltip />
         <el-table-column label="操作" width="160" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button v-if="canEdit" link type="primary" size="small" @click="handleEdit(row)">
+            <el-button v-if="canUpdate" link type="primary" size="small" @click="handleEdit(row)">
               编辑
             </el-button>
             <el-button
-              v-if="canEdit"
+              v-if="canDelete"
               link
               type="danger"
               size="small"
@@ -55,6 +55,18 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <div class="pagination">
+        <el-pagination
+          v-model:current-page="currentPage"
+          v-model:page-size="pageSize"
+          :page-sizes="[20, 50, 100, 200]"
+          :total="total"
+          layout="total, sizes, prev, pager, next"
+          @size-change="handleScopeChange"
+          @current-change="loadList"
+        />
+      </div>
     </el-card>
 
     <el-dialog
@@ -118,7 +130,9 @@ import {
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const userStore = useUserStore()
-const canEdit = computed(() => userStore.hasPerm('can_edit_settings'))
+const canCreate = computed(() => userStore.hasModulePerm('settings', 'create'))
+const canUpdate = computed(() => userStore.hasModulePerm('settings', 'update'))
+const canDelete = computed(() => userStore.hasModulePerm('settings', 'delete'))
 
 // 四类用途共用一张字典表，按适用范围分组展示
 const scopeGroups = [
@@ -136,11 +150,17 @@ const currentGroup = computed(
 const loading = ref(false)
 const tableData = ref([])
 const total = ref(0)
+const currentPage = ref(1)
+const pageSize = ref(50)
 
 const loadList = async () => {
   loading.value = true
   try {
-    const res = await getBusinessTypeList({ scope: activeScope.value, page_size: 200 })
+    const res = await getBusinessTypeList({
+      scope: activeScope.value,
+      page: currentPage.value,
+      page_size: pageSize.value,
+    })
     tableData.value = res.results || []
     total.value = res.count || 0
   } finally {
@@ -148,7 +168,11 @@ const loadList = async () => {
   }
 }
 
-const handleScopeChange = () => loadList()
+const handleScopeChange = () => {
+  // 切换分组 / 每页条数后回到第一页，避免停在越界页码
+  currentPage.value = 1
+  loadList()
+}
 
 const dialogVisible = ref(false)
 const dialogMode = ref('add')

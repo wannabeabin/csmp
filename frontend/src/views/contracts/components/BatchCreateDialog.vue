@@ -121,6 +121,7 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
 import { getProjectOptions, batchCreateContract } from '@/api'
+import { validateUploadFile } from '@/utils/upload'
 import { ElMessage } from 'element-plus'
 
 const props = defineProps({
@@ -138,6 +139,10 @@ const loading = ref(false)
 const batchFile = ref(null)
 const projectOptions = ref([])
 const projectLoading = ref(false)
+
+// 与合同列表页保持一致，供批量新增时选择类型与状态
+const statusOptions = ['进行中', '已终止']
+const typeOptions = ['项目合同', '框架协议', '补充协议', '施工', '借款', '通知', '撤场转让']
 
 const defaultForm = () => ({
   contract_code: '',
@@ -175,8 +180,9 @@ const loadProjectOptions = async (keyword = '') => {
 const searchProjects = (keyword) => loadProjectOptions(keyword || '')
 
 const handleFileSelect = (file) => {
-  if (file.size > 66 * 1024 * 1024) {
-    ElMessage.error('文件大小不能超过 66MB')
+  const error = validateUploadFile(file)
+  if (error) {
+    ElMessage.error(error)
     return
   }
   batchFile.value = file.raw

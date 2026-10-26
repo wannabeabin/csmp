@@ -13,11 +13,11 @@
             placeholder="标题、编号、签署方"
             clearable
             style="width: 240px"
-            @keyup.enter="loadList"
+            @keyup.enter="handleQuery"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
+          <el-button type="primary" @click="handleQuery"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
           <el-button
             v-if="userStore.hasModulePerm('misc', 'export')"
@@ -34,7 +34,7 @@
     <el-card class="table-card" shadow="never">
       <div class="table-toolbar">
         <div class="toolbar-left">
-          <el-button v-if="canEdit" type="primary" @click="handleAdd">
+          <el-button v-if="canCreate" type="primary" @click="handleAdd">
             <el-icon><Plus /></el-icon>新增备查
           </el-button>
         </div>
@@ -80,10 +80,10 @@
         <el-table-column label="操作" width="140" fixed="right" align="center">
           <template #default="{ row }">
             <el-button link type="primary" size="small" @click="handleView(row)">查看</el-button>
-            <el-button v-if="canEdit" link type="primary" size="small" @click="handleEdit(row)">
+            <el-button v-if="canUpdate" link type="primary" size="small" @click="handleEdit(row)">
               编辑
             </el-button>
-            <el-button v-if="canEdit" link type="danger" size="small" @click="handleDelete(row)">
+            <el-button v-if="canDelete" link type="danger" size="small" @click="handleDelete(row)">
               删除
             </el-button>
           </template>
@@ -228,7 +228,7 @@
       <template #footer>
         <el-button @click="dialogVisible = false">{{ dialogMode === 'view' ? '关闭' : '取消' }}</el-button>
         <el-button
-          v-if="dialogMode !== 'view' && canEdit"
+          v-if="dialogMode !== 'view' && (dialogMode === 'add' ? canCreate : canUpdate)"
           type="primary"
           :loading="submitLoading"
           @click="handleSubmit"
@@ -252,10 +252,13 @@ import {
   getBusinessTypeOptions,
   exportQueryExcel,
 } from '@/api'
+import { validateUploadFile } from '@/utils/upload'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const userStore = useUserStore()
-const canEdit = computed(() => userStore.hasPerm('can_edit_misc'))
+const canCreate = computed(() => userStore.hasModulePerm('misc', 'create'))
+const canUpdate = computed(() => userStore.hasModulePerm('misc', 'update'))
+const canDelete = computed(() => userStore.hasModulePerm('misc', 'delete'))
 
 // ---------------- 类型下拉 ----------------
 // 新增时默认选中的备查类型；改名或停用后自动退回第一项
@@ -293,6 +296,12 @@ const currentPage = ref(1)
 const pageSize = ref(20)
 
 const filterForm = reactive({ record_type: null, search: '' })
+
+// 查询时回到第一页，避免在第 N 页查到空结果
+const handleQuery = () => {
+  currentPage.value = 1
+  loadList()
+}
 
 const loadList = async () => {
   loading.value = true
@@ -408,8 +417,9 @@ const handleView = (row) => {
 }
 
 const handleFileSelect = (file) => {
-  if (file.size > 66 * 1024 * 1024) {
-    ElMessage.error('文件大小不能超过 66MB')
+  const error = validateUploadFile(file)
+  if (error) {
+    ElMessage.error(error)
     return
   }
   selectedFile.value = file.raw
@@ -430,7 +440,12 @@ const handleRemoveFile = async () => {
   } catch {
     return
   }
-  await removeMiscFile(formData.id)
+  try {
+    await removeMiscFile(formData.id)
+  } catch (e) {
+    // 错误提示已由请求拦截器统一弹出
+    return
+  }
   formData.file_name = ''
   formData.file_size = null
   ElMessage.success('已移除')

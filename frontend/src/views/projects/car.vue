@@ -17,11 +17,11 @@
             placeholder="小区名称 / 小区ID / 地址 / 标识"
             clearable
             style="width: 240px"
-            @keyup.enter="loadList"
+            @keyup.enter="handleQuery"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="loadList"><el-icon><Search /></el-icon>查询</el-button>
+          <el-button type="primary" @click="handleQuery"><el-icon><Search /></el-icon>查询</el-button>
           <el-button @click="resetFilter"><el-icon><RefreshLeft /></el-icon>重置</el-button>
           <el-button
             v-if="canExport"
@@ -38,7 +38,7 @@
     <el-card shadow="never">
       <div class="table-toolbar">
         <div class="toolbar-left">
-          <el-button v-if="canEdit" type="primary" @click="handleAdd">
+          <el-button v-if="canCreate" type="primary" @click="handleAdd">
             <el-icon><Plus /></el-icon>新增项目
           </el-button>
         </div>
@@ -85,8 +85,8 @@
         </el-table-column>
         <el-table-column label="操作" width="140" fixed="right" align="center">
           <template #default="{ row }">
-            <el-button v-if="canEdit" link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
-            <el-button v-if="canEdit" link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
+            <el-button v-if="canUpdate" link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
+            <el-button v-if="canDelete" link type="danger" size="small" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -266,11 +266,9 @@ const userStore = useUserStore()
 const projectModule = computed(() =>
   props.projectType === 'car' ? 'car_projects' : 'bike_projects'
 )
-const canEdit = computed(() =>
-  props.projectType === 'car'
-    ? userStore.hasPerm('can_edit_car_projects')
-    : userStore.hasPerm('can_edit_bike_projects')
-)
+const canCreate = computed(() => userStore.hasModulePerm(projectModule.value, 'create'))
+const canUpdate = computed(() => userStore.hasModulePerm(projectModule.value, 'update'))
+const canDelete = computed(() => userStore.hasModulePerm(projectModule.value, 'delete'))
 const canExport = computed(() => userStore.hasModulePerm(projectModule.value, 'export'))
 
 const loading = ref(false)
@@ -284,6 +282,12 @@ const filterForm = reactive({
   city: '',
   search: '',
 })
+
+// 查询时回到第一页，避免在第 N 页查到空结果
+const handleQuery = () => {
+  currentPage.value = 1
+  loadList()
+}
 
 const loadList = async () => {
   loading.value = true
