@@ -14,6 +14,8 @@
 布尔位，保证老数据与老前端继续可用。
 """
 
+from django.conf import settings
+
 CORE_APP_LABEL = 'core'
 
 # 数据范围，顺序即优先级：后面的范围包含前面的
@@ -245,19 +247,36 @@ def get_profile(user):
         return profile
 
 
+def is_enabled():
+    """权限总开关（settings.RBAC_ENABLED）
+
+    关闭时所有登录用户拥有全部业务权限与全量数据范围；用户与角色管理
+    仍只留给超级管理员——它控制谁能登录、谁能授权，不属于业务数据。
+    """
+    return getattr(settings, 'RBAC_ENABLED', True)
+
+
 def permission_matrix(user):
     """计算用户的最终权限矩阵
 
     优先级：
-    1. 超级管理员 → 全量
-    2. 有角色 → 所有角色的并集（取最大范围）
-    3. 无角色 → 回退到旧布尔位
+    1. 权限总开关关闭 → 业务模块全量（用户管理仍归超管）
+    2. 超级管理员 → 全量
+    3. 有角色 → 所有角色的并集（取最大范围）
+    4. 无角色 → 回退到旧布尔位
 
-    第 3 条是兼容策略：迁移期间老用户不会被突然剥夺权限，
+    第 4 条是兼容策略：迁移期间老用户不会被突然剥夺权限，
     等所有人都分配角色后即可移除。
     """
     if not user or not user.is_authenticated:
         return {}
+
+    if not is_enabled():
+        if user.is_superuser:
+            return full_matrix()
+        full = full_matrix()
+        return {key: scope for key, scope in full.items()
+                if not key.startswith('users.')}
 
     if user.is_superuser:
         return full_matrix()

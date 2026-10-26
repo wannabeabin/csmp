@@ -425,6 +425,11 @@ if HTTPS_ENABLED:
 # 避免暴露全部接口路径与参数结构。
 API_DOCS_ENABLED = os.environ.get('API_DOCS_ENABLED', 'true').lower() in ('true', '1', 'yes')
 
+# 权限总开关。关闭后所有登录用户拥有全部业务权限与全量数据范围，
+# 查询不再按 own/dept 裁剪；用户与角色管理仍只对超管开放——它决定
+# 谁能登录、谁能授权，不属于业务数据。改完需重启服务生效。
+RBAC_ENABLED = os.environ.get('RBAC_ENABLED', 'true').lower() in ('true', '1', 'yes')
+
 SPECTACULAR_SETTINGS = {
     'TITLE': '充电桩合同与结算管理系统 API',
     'DESCRIPTION': (

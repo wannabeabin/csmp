@@ -1,5 +1,6 @@
 """角色与动作级权限测试"""
 from django.contrib.auth.models import User
+from django.test import override_settings
 from rest_framework.test import APITestCase
 
 from core import rbac
@@ -374,4 +375,66 @@ class UserAuditTests(RbacBaseTests):
             OperationLog.objects.filter(
                 table_name='roles', record_id=role_id, action='delete',
             ).exists()
+        )
+
+
+@override_settings(RBAC_ENABLED=False)
+class RbacDisabledTests(RbacBaseTests):
+    """权限总开关关闭：业务全开、数据不裁剪，账号与角色仍只归超管"""
+
+    def setUp(self):
+        super().setUp()
+        self.other = self._make_user('off_other')
+        self.own_user = self._make_user('off_own_user', [self._make_own_role()])
+        # 两个项目分属两个负责人
+        CarProject.objects.create(
+            project_id='R002', project_name='别人负责的小区', owner=self.other,
+        )
+
+    def _make_own_role(self):
+        return Role.objects.create(
+            code='off_own_role', name='本人范围',
+            permissions={
+                'car_projects.view': 'own',
+                'car_contracts.view': 'own',
+                'car_contracts.create': 'own',
+                'car_contracts.export': 'own',
+            },
+        )
+
+    def test_business_data_is_not_scoped(self):
+        """own 范围用户也能看到别人负责的项目"""
+        client = self._client(self.own_user)
+        response = client.get('/api/car-projects/', {'search': 'R00'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 2)
+
+    def test_can_write_outside_own_scope(self):
+        client = self._client(self.own_user)
+        response = client.post(
+            '/api/car-contracts/',
+            {'project_id': 'R002', 'contract_code': 'OFF-HT1'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+
+    def test_export_available_with_business_permission(self):
+        client = self._client(self.own_user)
+        self.assertEqual(
+            client.get('/api/car-contracts/export-excel/').status_code, 200,
+        )
+
+    def test_user_and_role_management_still_superuser_only(self):
+        client = self._client(self.own_user)
+        self.assertEqual(client.get('/api/users/').status_code, 403)
+        self.assertEqual(client.get('/api/roles/').status_code, 403)
+
+    def test_userinfo_opens_business_permissions(self):
+        client = self._client(self.own_user)
+        permissions = client.get('/api/auth/userinfo/').data['permissions']
+        self.assertTrue(permissions['can_view_car_projects'])
+        self.assertTrue(permissions['can_import'])
+        self.assertFalse(permissions['can_manage_users'])
+        self.assertEqual(
+            rbac.scope_of(self.own_user, 'car_projects', 'view'), 'all',
         )

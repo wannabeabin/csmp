@@ -319,6 +319,13 @@ python3 manage.py rename_project P0010 P010 --line car
 
 权限矩阵由 `GET /api/meta/permission-matrix/` 下发，前端角色编辑器据此渲染；新增模块只改 `core/rbac.py` 的 `MODULES`。
 
+**权限总开关**：在 `.env` 中设 `RBAC_ENABLED=false` 并重启服务，所有登录用户立即拥有全部业务权限与全量数据范围（查询不再按 own/dept 裁剪），适合小团队或权限尚未配置的阶段。用户与角色管理仍只对超管开放——它决定谁能登录、谁能授权，不属于业务数据。操作日志与录入人照常记录，不受开关影响。
+
+```bash
+# .env
+RBAC_ENABLED=false
+```
+
 **用户与角色管理只留给超级管理员**：`users.view / create / update / delete` 四个键在计算非超管权限时一律剔除，无论角色矩阵里怎么配——
 
 - 用户 CRUD、角色 CRUD、密码重置申请的查看与处理，全部只有超管能做
@@ -478,6 +485,8 @@ python cli.py restore backups/db_xxx.sqlite3   # 指定文件
 | MySQL / MariaDB | `mysqldump` | `mysql < file` | `mysqldump` / `mysql` |
 
 > **建议每季度做一次恢复演练**：把生产备份恢复到测试库，确认能正常启动、数据完整。只备份不验证，等于没有备份。
+
+> **注意：`cli.py backup` 只备份数据库，不包含 `media/` 里的上传附件。** 迁移、重装或换服务器时需单独打包 `media/`（容器部署已把它挂载到宿主目录）。附件丢了数据库无法补回，建议把 `media/` 纳入同一套定时备份（rsync / tar 均可）。
 
 ### 日志
 
