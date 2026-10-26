@@ -9,7 +9,6 @@ from .common import (
     BikeContractSerializer,
     CarContract,
     CarContractSerializer,
-    ContractBatchCreateSerializer,
     ContractBatchUpdateSerializer,
     DjangoFilterBackend,
     FileUploadDownloadMixin,
@@ -100,113 +99,61 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
             return list(raw)
         return [str(raw)]
 
-    # 批量更新不得触碰的字段：录入人与附件四件套都是系统维护的，
-    # 允许写入等于绕过单条接口的只读限制、伪造审计信息。
-    READ_ONLY_UPDATE_FIELDS = {
-        'created_by', 'created_by_id',
-        'file_name', 'file_path', 'file_size', 'file_uploaded_at',
-    }
-
-    @classmethod
-    def _updatable_fields(cls, model_class):
-        """可经 update() 直接写入的字段名集合
-
-        排除主键、不可编辑字段、auto_now / auto_now_add 自动维护字段，
-        以及录入人与附件。外键只放 attname（project_id），不放 project ——
-        放主键名会绕过项目存在性、数据范围与撤场状态三项校验，
-        一条 PUT 就能把合同挂到任意小区甚至已撤场小区下面。
-        """
-        names = set()
-        for field in model_class._meta.concrete_fields:
-            if field.primary_key or not field.editable:
-                continue
-            if getattr(field, 'auto_now', False) or getattr(field, 'auto_now_add', False):
-                continue
-            if field.name in cls.READ_ONLY_UPDATE_FIELDS:
-                continue
-            if field.is_relation and field.many_to_one:
-                if field.attname in cls.READ_ONLY_UPDATE_FIELDS:
-                    continue
-                names.add(field.attname)
-            else:
-                names.add(field.name)
-        return names
-
     @action(detail=False, methods=['post'], url_path='batch-create',
             parser_classes=[MultiPartParser, FormParser])
     def batch_create(self, request):
+        """批量新增合同 — 一份合同信息 + 多个项目
+
+        逐个项目走单条序列化器，不另维护一份字段清单与校验规则：
+        单条能拦住的（押金自洽、日期顺序、撤场禁入、数据范围），批量
+        入口一定同样拦住，将来给合同加字段也只改一处。
+        文件由所有记录共享，事务失败时回收。
         """
-        批量新增合同 — 一份合同信息 + 多个项目
-        自动生成多条记录，每条关联的项目不同，其他字段相同
-        支持同时上传合同文件，所有记录共享同一份文件
-        """
-        # project_ids 在 multipart 下是 JSON 字符串，先统一还原为列表
         project_ids = self._parse_project_ids(request.data.get('project_ids'))
         if not project_ids:
             return Response({'error': '请至少选择一个项目'},
                             status=status.HTTP_400_BAD_REQUEST)
-
-        model_class = self.get_queryset().model
+        # 同一个项目只生成一条
+        project_ids = list(dict.fromkeys(project_ids))
 
         # 收集合同字段（排除文件与 project_ids），跳过空值
-        raw_data = {}
-        for k, v in request.data.items():
-            if k == 'file':
+        base_data = {}
+        for key, value in request.data.items():
+            if key in ('file', 'project_ids'):
                 continue
-            if v in ('', 'null', None):
+            if value in ('', 'null', None):
                 continue
-            raw_data[k] = v
-        raw_data['project_ids'] = project_ids
+            base_data[key] = value
 
-        # 交给序列化器统一校验，未知字段直接拒绝（避免静默丢弃）
-        serializer = ContractBatchCreateSerializer(data=raw_data)
-        unknown = sorted(set(raw_data) - set(serializer.fields))
+        # 未知或只读字段直接拒绝：DRF 对未声明的字段是静默忽略，
+        # 拼错的名字会悄悄不生效，用户还以为填了
+        writable = {
+            name for name, field in self.get_serializer().fields.items()
+            if not field.read_only
+        }
+        unknown = sorted(set(base_data) - writable)
         if unknown:
             return Response(
                 {'error': f'不支持的字段：{"、".join(unknown)}'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        serializer.is_valid(raise_exception=True)
-        contract_data = dict(serializer.validated_data)
-        # 去重，避免同一个项目被重复生成多条合同
-        project_ids = list(dict.fromkeys(contract_data.pop('project_ids')))
 
-        # 强制从项目表选择：任一小区ID未登记则整批拒绝
-        project_model = model_class._meta.get_field('project').related_model
-        existing_ids = set(
-            project_model.objects.filter(project_id__in=project_ids)
-            .values_list('project_id', flat=True)
-        )
-        missing = [pid for pid in project_ids if pid not in existing_ids]
-        if missing:
-            return Response(
-                {'error': f'以下项目不存在，请先在项目表中创建：{"、".join(missing)}'},
-                status=status.HTTP_400_BAD_REQUEST,
+        # 先逐个项目校验，任一不通过则整批拒绝，并指明是哪个小区
+        serializers = []
+        for project_id in project_ids:
+            serializer = self.get_serializer(
+                data={**base_data, 'project_id': project_id},
             )
-
-        # 数据范围：不能借批量接口写入自己看不到的项目
-        from ..scoping import project_in_scope
-        module = getattr(self, 'PERM_MODULE', None)
-        denied = [
-            pid for pid in project_ids
-            if not project_in_scope(request.user, module, pid, 'create')
-        ]
-        if denied:
-            return Response(
-                {'error': f'以下项目不在你的数据范围内：{"、".join(denied)}'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-
-        # 已撤场项目不再接受新合同，与单条新增、导入保持同一口径
-        archived = list(
-            project_model.objects.filter(project_id__in=project_ids, status='已撤场')
-            .values_list('project_name', flat=True)
-        )
-        if archived:
-            return Response(
-                {'error': f'以下项目已撤场，不能新增合同：{"、".join(archived)}'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            if not serializer.is_valid():
+                return Response(
+                    {
+                        'error': f'项目「{project_id}」校验未通过',
+                        'project_id': project_id,
+                        'detail': serializer.errors,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            serializers.append(serializer)
 
         # 处理文件上传（先落盘，事务失败时回收，避免留下孤儿文件）
         uploaded_file = request.FILES.get('file')
@@ -246,10 +193,7 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
             # 多条记录要么全部成功，要么全部回滚，避免留下半截数据
             with transaction.atomic():
                 created = [
-                    model_class.objects.create(
-                        project_id=project_id, **contract_data, **file_info,
-                    )
-                    for project_id in project_ids
+                    serializer.save(**file_info) for serializer in serializers
                 ]
         except Exception as exc:
             if abs_path and os.path.exists(abs_path):
@@ -281,15 +225,17 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
         批量更新合同
         - update_all=true: 按 contract_code 更新所有相同编号的记录
         - update_all=false: 仅更新指定 id 的单条记录
-        """
-        serializer = ContractBatchUpdateSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
 
-        contract_code = serializer.validated_data['contract_code']
-        update_all = serializer.validated_data['update_all']
-        update_data = dict(serializer.validated_data['data'])
-        record_id = serializer.validated_data.get('id')
-        model_class = self.get_queryset().model
+        每条记录都走单条序列化器（partial），校验规则与单条编辑一致：
+        日期顺序、押金自洽、撤场恢复限制、数据范围都不会被批量绕过。
+        """
+        envelope = ContractBatchUpdateSerializer(data=request.data)
+        envelope.is_valid(raise_exception=True)
+
+        contract_code = envelope.validated_data['contract_code']
+        update_all = envelope.validated_data['update_all']
+        update_data = dict(envelope.validated_data['data'])
+        record_id = envelope.validated_data.get('id')
 
         if not update_data:
             return Response(
@@ -297,87 +243,19 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # 字段白名单：防止非法字段名直接触发 FieldError 500
-        allowed = self._updatable_fields(model_class)
-        invalid = sorted(set(update_data) - allowed)
+        # 只允许单条接口的可写字段：外键只能用 project_id（project 主键
+        # 会绕开存在性、数据范围与撤场三项校验），附件与录入人只读，
+        # 拼错的字段名直接拒绝而不是静默忽略
+        writable = {
+            name for name, field in self.get_serializer().fields.items()
+            if not field.read_only
+        }
+        invalid = sorted(set(update_data) - writable)
         if invalid:
             return Response(
                 {'error': f'不支持的字段：{"、".join(invalid)}'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-
-        # 逐字段走模型转换，把类型/格式错误转成 400 而不是落到数据库层
-        attname_fields = {
-            f.attname: f for f in model_class._meta.concrete_fields
-            if f.is_relation and f.many_to_one
-        }
-        cleaned = {}
-        field_errors = {}
-        for name, value in update_data.items():
-            try:
-                # project_id 这类外键 attname 取不到 get_field，需要按外键字段转换
-                field = attname_fields.get(name) or model_class._meta.get_field(name)
-                converted = field.to_python(value)
-                # update() 不触发数据库约束前的模型校验，也不检查 null/blank：
-                # JSON null 落到非空列会直接 IntegrityError 500，必须在这里拦
-                if converted is None:
-                    if not field.null:
-                        raise ValueError('该字段不能为空')
-                else:
-                    if (isinstance(converted, str) and not converted.strip()
-                            and not field.blank):
-                        raise ValueError('该字段不能为空')
-                    # 模型层校验器（min_value 等）在 update() 下同样不会执行
-                    field.run_validators(converted)
-                cleaned[name] = converted
-            except DjangoValidationError as exc:
-                field_errors[name] = '；'.join(exc.messages)
-            except Exception as exc:
-                field_errors[name] = str(exc)
-
-        # 枚举值校验：queryset.update() 绕过模型层的 choices，
-        # 不拦的话「进行中」这类废弃状态会被重新写进库里
-        choices_map = {
-            f.name: [choice[0] for choice in f.choices]
-            for f in model_class._meta.concrete_fields
-            if getattr(f, 'choices', None)
-        }
-        for name, value in cleaned.items():
-            allowed_values = choices_map.get(name)
-            if allowed_values and value not in (None, '') and value not in allowed_values:
-                field_errors[name] = f'只能是：{"、".join(allowed_values)}'
-
-        if field_errors:
-            return Response(
-                {'error': '字段值非法', 'detail': field_errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # 批量改项目时校验目标项目存在且在数据范围内，避免写入悬空或越界的项目
-        if 'project_id' in cleaned:
-            project_model = model_class._meta.get_field('project').related_model
-            project = project_model.objects.filter(
-                project_id=cleaned['project_id'],
-            ).first()
-            if not project:
-                return Response(
-                    {'error': f'项目「{cleaned["project_id"]}」不存在，请先在项目表中创建'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            # 换项目等于往新项目新增一份合同，已撤场的一律拒绝；
-            # 只拦「换到撤场项目」，历史合同留在原撤场项目下仍可编辑
-            if project.status == '已撤场':
-                return Response(
-                    {'error': f'项目「{project.project_name}」已撤场，不能把合同改到该项目'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            from ..scoping import project_in_scope
-            module = getattr(self, 'PERM_MODULE', None)
-            if not project_in_scope(request.user, module, cleaned['project_id'], 'update'):
-                return Response(
-                    {'error': f'项目「{cleaned["project_id"]}」不在你的数据范围内'},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
 
         # 必须从裁剪后的查询集出发：直接用 model_class.objects 会绕过数据范围，
         # 让「只能改本人项目」的用户改掉任意同编号合同。
@@ -404,48 +282,41 @@ class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        # 日期顺序：update() 绕过序列化器的 validate，必须自己比一次
+        # 先逐条校验、全部通过后再写：避免改了一半才发现某条不合法
+        pairs = []
+        errors = []
         for obj in targets:
-            start = cleaned.get('start_date', obj.start_date)
-            end = cleaned.get('end_date', obj.end_date)
-            if start and end and end < start:
-                return Response(
-                    {'error': f'合同「{obj.contract_code}」的结束日期不能早于开始日期'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-
-        # 项目已撤场是终态：批量也不能把合同改回「进行中」
-        if cleaned.get('status') == '进行中':
-            project_model = model_class._meta.get_field('project').related_model
-            live_pids = {
-                cleaned.get('project_id') or obj.project_id for obj in targets
-                if cleaned.get('project_id') or obj.project_id
-            }
-            archived = list(
-                project_model.objects
-                .filter(project_id__in=live_pids, status='已撤场')
-                .values_list('project_name', flat=True)
+            serializer = self.get_serializer(obj, data=update_data, partial=True)
+            if serializer.is_valid():
+                pairs.append((obj, serializer))
+            else:
+                errors.append({
+                    'id': obj.id,
+                    'project_id': obj.project_id,
+                    'detail': serializer.errors,
+                })
+        if errors:
+            return Response(
+                {
+                    'error': '部分记录校验未通过，未做任何修改',
+                    'detail': errors,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
             )
-            if archived:
-                return Response(
-                    {'error': f'项目已撤场，合同不能恢复为「进行中」：{"、".join(archived)}'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
 
         old_snapshots = {obj.id: self._snapshot(obj) for obj in targets}
 
-        # auto_now 不会被 update() 触发，必须显式写入 updated_at
         with transaction.atomic():
-            updated = queryset.update(**cleaned, updated_at=timezone.now())
+            for _obj, serializer in pairs:
+                serializer.save()
 
-        # update() 绕过实例，需重新取库后再补写操作日志
         for obj in targets:
             obj.refresh_from_db()
             self._log_update(obj, old_snapshots.get(obj.id))
 
         return Response({
-            'message': f'已更新 {updated} 条合同记录（contract_code={contract_code}）',
-            'updated_count': updated,
+            'message': f'已更新 {len(pairs)} 条合同记录（contract_code={contract_code}）',
+            'updated_count': len(pairs),
         })
 
     @action(detail=False, methods=['get'], url_path='by-code')

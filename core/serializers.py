@@ -313,62 +313,11 @@ class BikeContractSerializer(BaseContractSerializer):
         model = BikeContract
 
 
-class ContractBatchCreateSerializer(serializers.Serializer):
-    """批量新增合同 — 一份合同 + 多个项目"""
-    project_ids = serializers.ListField(
-        child=serializers.CharField(max_length=50),
-        help_text='平台小区ID列表，必须在对应项目表中已存在',
-    )
-
-    # 合同字段（小区名称、省市区地址、公众号均由项目表带出，不在此录入）
-    # min_value 与模型层的 MinValueValidator 保持一致：批量入口不能成为
-    # 写入负数设备数的后门，否则看板设备数汇总会被污染
-    device_count = serializers.IntegerField(required=False, default=0, min_value=0)
-
-    party_a = serializers.CharField(max_length=100, required=False, allow_null=True)
-    party_b = serializers.CharField(max_length=100, required=False, allow_null=True)
-    party_c = serializers.CharField(max_length=100, required=False, allow_null=True)
-
-    contract_code = serializers.CharField(max_length=50)
-    contract_name = serializers.CharField(max_length=200, required=False, allow_null=True)
-    # 必须用 ChoiceField：裸 CharField 会放行「进行中」这类已废弃状态，
-    # 批量创建就成了绕过枚举约束的后门，看板与筛选都会跟着错乱
-    contract_type = serializers.ChoiceField(
-        choices=BaseContract.CONTRACT_TYPE_CHOICES, required=False, default='项目合同',
-    )
-    status = serializers.ChoiceField(
-        choices=BaseContract.STATUS_CHOICES, required=False, default='进行中',
-    )
-
-    sign_date = serializers.DateField(required=False, allow_null=True)
-    start_date = serializers.DateField(required=False, allow_null=True)
-    end_date = serializers.DateField(required=False, allow_null=True)
-
-    deposit_amount = serializers.DecimalField(
-        max_digits=12, decimal_places=2, required=False, default=0,
-        min_value=Decimal('0'),
-    )
-    deposit_status = serializers.ChoiceField(
-        choices=BaseContract.DEPOSIT_STATUS_CHOICES, required=False, default='未支付',
-    )
-    deposit_paid_date = serializers.DateField(required=False, allow_null=True)
-    deposit_return_date = serializers.DateField(required=False, allow_null=True)
-    remark = serializers.CharField(required=False, allow_null=True)
-
-    def validate(self, attrs):
-        # 单条序列化器有这条校验，批量入口也不能漏，
-        # 否则一次请求就能造出一批日期倒挂的合同
-        start = attrs.get('start_date')
-        end = attrs.get('end_date')
-        if start and end and end < start:
-            raise serializers.ValidationError(
-                {'end_date': '结束日期不能早于开始日期'}
-            )
-        return attrs
-
-
 class ContractBatchUpdateSerializer(serializers.Serializer):
-    """批量更新合同 — 按 contract_code 更新副本"""
+    """批量更新的信封：合同编号 + 目标范围 + 待更新字段
+
+    字段本身的校验交给单条序列化器，这里只负责请求形状。
+    """
     contract_code = serializers.CharField(max_length=50)
     # 默认只更新单条：同一编号可能在不同项目下存在多份副本，
     # 未显式确认就批量覆盖会把别的小区的合同一起改掉。

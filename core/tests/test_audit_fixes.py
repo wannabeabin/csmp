@@ -6,6 +6,8 @@
 - 结算费用类型不校验适用范围
 - 密码重置只看 users.view 就能重置他人密码
 """
+import json
+
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
@@ -329,3 +331,76 @@ class BatchCreateDateTests(AuditBaseTests):
             format='multipart',
         )
         self.assertEqual(response.status_code, 201, response.data)
+
+
+class BatchValidationParityTests(AuditBaseTests):
+    """批量入口与单条共用同一套序列化器，校验不再漂移
+
+    历史上批量新增/更新各自维护字段清单与校验，押金自洽规则只在单条
+    生效：批量能建出「已退还但没有日期」「已支付但金额为 0」的合同。
+    现在两条入口都走单条序列化器，这组用例锁住一致性。
+    """
+
+    def _batch_create(self, **extra):
+        payload = {
+            'contract_code': 'AU-HT-PARITY',
+            'project_ids': json.dumps(['AU1']),
+        }
+        payload.update(extra)
+        return self.client.post(
+            '/api/car-contracts/batch-create/', payload, format='multipart',
+        )
+
+    def test_batch_create_rejects_refund_without_dates(self):
+        response = self._batch_create(
+            deposit_status='已退还', deposit_amount=100,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('deposit_paid_date', str(response.data))
+        self.assertFalse(
+            CarContract.objects.filter(contract_code='AU-HT-PARITY').exists(),
+        )
+
+    def test_batch_create_rejects_zero_deposit_when_paid(self):
+        response = self._batch_create(
+            deposit_status='已支付', deposit_amount=0,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('deposit_amount', str(response.data))
+
+    def test_batch_create_names_the_failing_project(self):
+        response = self._batch_create(
+            project_ids=json.dumps(['AU1', 'NO-SUCH']),
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('NO-SUCH', str(response.data))
+
+    def test_batch_create_rejects_unknown_field(self):
+        response = self._batch_create(device_cout=3)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('不支持的字段', str(response.data))
+
+    def test_batch_update_rejects_deposit_without_paid_date(self):
+        self.contract.deposit_amount = 100
+        self.contract.save(update_fields=['deposit_amount'])
+
+        response = self._batch_update({'deposit_status': '已支付'})
+        self.assertEqual(response.status_code, 400)
+        self.contract.refresh_from_db()
+        self.assertEqual(self.contract.deposit_status, '未支付')
+        self.assertIsNone(self.contract.deposit_paid_date)
+
+    def test_batch_update_is_all_or_nothing(self):
+        """同编号一条合法一条不合法：整批拒绝，两条都不能动"""
+        other = CarContract.objects.create(
+            project=self.live, contract_code='AU-HT1', deposit_amount=100,
+        )
+        self.contract.deposit_amount = 100
+        self.contract.deposit_status = '已支付'
+        self.contract.deposit_paid_date = '2026-01-01'
+        self.contract.save()
+
+        response = self._batch_update({'deposit_status': '已支付'})
+        self.assertEqual(response.status_code, 400)
+        other.refresh_from_db()
+        self.assertEqual(other.deposit_status, '未支付')
