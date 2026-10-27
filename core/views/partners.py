@@ -1,21 +1,19 @@
 """往来单位视图"""
 
-from .common import (
-    BusinessPartner,
-    BusinessPartnerSerializer,
-    DjangoFilterBackend,
-    HasModelPermission,
-    IsAuthenticated,
-    OperationLogMixin,
-    OrderingFilter,
-    Response,
-    ScopedQuerysetMixin,
-    SearchFilter,
-    action,
-    extend_schema,
-    status,
-    viewsets,
-)
+from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from ..models import BusinessPartner
+from ..permissions import HasModelPermission
+from ..platform.audit import OperationLogMixin
+from ..platform.excel import ExcelExportMixin
+from ..platform.scoping import ScopedQuerysetMixin
+from ..serializers import BusinessPartnerSerializer
 
 
 # ============================================================
@@ -23,7 +21,7 @@ from .common import (
 # ============================================================
 
 @extend_schema(tags=['往来单位'])
-class BusinessPartnerViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
+class BusinessPartnerViewSet(ExcelExportMixin, OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
     """往来单位管理"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     PERM_MODULE = 'partners'

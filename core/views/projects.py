@@ -1,25 +1,22 @@
 """项目（小区）视图"""
 
-from .common import (
-    BikeProject,
-    BikeProjectSerializer,
-    CarProject,
-    CarProjectSerializer,
-    DjangoFilterBackend,
-    HasModelPermission,
-    IsAuthenticated,
-    OperationLogMixin,
-    OrderingFilter,
-    Response,
-    ScopedQuerysetMixin,
-    SearchFilter,
-    action,
-    extend_schema,
-    viewsets,
-)
+from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema
+from rest_framework import viewsets
+from rest_framework.decorators import action
+from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+from ..models import BikeProject, CarProject
+from ..permissions import HasModelPermission
+from ..platform.audit import OperationLogMixin
+from ..platform.excel import ExcelExportMixin
+from ..platform.scoping import ScopedQuerysetMixin
+from ..serializers import BikeProjectSerializer, CarProjectSerializer
 
 
-class BaseProjectViewSet(OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
+class BaseProjectViewSet(ExcelExportMixin, OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
     """项目主数据通用 ViewSet
 
     合同、结算、投入均以 project_id 关联本表，删除前需确认无业务引用。

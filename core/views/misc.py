@@ -3,22 +3,21 @@
 因此没有项目存在性校验，也没有 own/dept 数据范围（由 rbac 只开放 none/all）。
 """
 
-from .common import (
-    DjangoFilterBackend,
-    FileUploadDownloadMixin,
-    HasModelPermission,
-    IsAuthenticated,
-    MiscRecord,
-    MiscRecordSerializer,
-    OperationLogMixin,
-    OrderingFilter,
-    ScopedQuerysetMixin,
-    SearchFilter,
-    viewsets,
-)
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import viewsets
+from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.permissions import IsAuthenticated
+
+from ..models import MiscRecord
+from ..permissions import HasModelPermission
+from ..platform.audit import OperationLogMixin
+from ..platform.excel import ExcelExportMixin
+from ..platform.files import FileUploadDownloadMixin
+from ..platform.scoping import ScopedQuerysetMixin
+from ..serializers import MiscRecordSerializer
 
 
-class MiscRecordViewSet(FileUploadDownloadMixin, OperationLogMixin,
+class MiscRecordViewSet(FileUploadDownloadMixin, ExcelExportMixin, OperationLogMixin,
                         ScopedQuerysetMixin, viewsets.ModelViewSet):
     """杂项备查 API"""
 

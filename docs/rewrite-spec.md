@@ -37,8 +37,9 @@
 ├─────────────────────────────────────────────┤
 │ core/views/          视图层（ViewSet / APIView）│
 │ core/serializers.py  写入校验与字段映射        │
+│ core/platform/       平台能力（范围/审计/导出/文件）│
 │ core/permissions.py  动作级权限                │
-│ core/scoping.py      数据范围裁剪              │
+│ core/scoping.py      数据范围算法              │
 │ core/rbac.py         权限矩阵与角色            │
 │ core/models.py       数据模型与审计日志         │
 └──────────────────┬──────────────────────────┘
@@ -59,7 +60,11 @@
 | `config/startup.py` | 生产配置校验（密钥、主机名），只在启动时执行 | 请求期逻辑 |
 | `core/models.py` | 17 张表、6 个抽象基类、审计日志写入 | 权限判断、HTTP 逻辑 |
 | `core/serializers.py` | 字段映射、跨字段校验、类型字典 scope 校验、范围校验 | 数据库查询编排 |
-| `core/views/common.py` | 范围过滤、审计 Mixin、导出 Mixin、上传下载 | 具体业务规则 |
+| `core/views/common.py` | 兼容别名：只 re-export 平台类，新代码不要从这里导入 | 模型、序列化器、业务规则 |
+| `core/platform/scoping.py` | 数据范围 Mixin：把范围落到 `get_queryset` | 权限定义 |
+| `core/platform/audit.py` | 审计 Mixin：增删改写 `OperationLog` | 导出、文件上传 |
+| `core/platform/excel.py` | 导出 Mixin、金额汇总、单元格转义、行数上限 | 业务查询编排 |
+| `core/platform/files.py` | 上传/下载/移除、扩展名白名单、路径校验、共享引用 | 业务权限 |
 | `core/views/*.py` | 每个业务域的 CRUD、批量、文件端点 | 跨域事务 |
 | `core/import_export_api.py` | 模板、导入、导出、表头契约、限额 | 前端展示格式 |
 | `core/rbac.py` | 模块/动作/范围定义、并集、授予上限 | 查询过滤 |
@@ -1294,7 +1299,7 @@ PUT /api/car-contracts/batch-update/
 - 审计写入失败只记 warning，不影响主业务。
 - IP 取值：只有设置 `REQUEST_NUM_PROXIES > 0` 时才采信 `X-Forwarded-For`，并按层数从右往左取；否则用 `REMOTE_ADDR`。
 
-实现：`core/views/common.py:271-350`、`core/models.py:1058-1131`。
+实现：`core/platform/audit.py`（Mixin）、`core/models.py:1058-1131`（`OperationLog.log`）。
 
 ### 14. 规则一致性矩阵
 

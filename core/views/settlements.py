@@ -1,23 +1,18 @@
 """结算视图"""
 
 import django_filters
+from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema
+from rest_framework import viewsets
+from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.permissions import IsAuthenticated
 
-from .common import (
-    AmountSummaryMixin,
-    BikeSettlement,
-    BikeSettlementSerializer,
-    CarSettlement,
-    CarSettlementSerializer,
-    DjangoFilterBackend,
-    HasModelPermission,
-    IsAuthenticated,
-    OperationLogMixin,
-    OrderingFilter,
-    ScopedQuerysetMixin,
-    SearchFilter,
-    extend_schema,
-    viewsets,
-)
+from ..models import BikeSettlement, CarSettlement
+from ..permissions import HasModelPermission
+from ..platform.audit import OperationLogMixin
+from ..platform.excel import AmountSummaryMixin, ExcelExportMixin
+from ..platform.scoping import ScopedQuerysetMixin
+from ..serializers import BikeSettlementSerializer, CarSettlementSerializer
 
 
 class BaseSettlementFilter(django_filters.FilterSet):
@@ -47,7 +42,7 @@ class BikeSettlementFilter(BaseSettlementFilter):
 # 结算 ViewSet 基类
 # ============================================================
 
-class BaseSettlementViewSet(AmountSummaryMixin, OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
+class BaseSettlementViewSet(ExcelExportMixin, AmountSummaryMixin, OperationLogMixin, ScopedQuerysetMixin, viewsets.ModelViewSet):
     """结算管理通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]

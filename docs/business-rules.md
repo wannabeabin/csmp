@@ -268,7 +268,7 @@ PUT /api/car-contracts/batch-update/
 - 审计写入失败只记 warning，不影响主业务。
 - IP 取值：只有设置 `REQUEST_NUM_PROXIES > 0` 时才采信 `X-Forwarded-For`，并按层数从右往左取；否则用 `REMOTE_ADDR`。
 
-实现：`core/views/common.py:271-350`、`core/models.py:1058-1131`。
+实现：`core/platform/audit.py`（Mixin）、`core/models.py:1058-1131`（`OperationLog.log`）。
 
 ## 14. 规则一致性矩阵
 

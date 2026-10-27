@@ -31,7 +31,7 @@ from .models import (
     BusinessType,
 )
 from .permissions import user_has_perm
-from .views.common import excel_text, MAX_EXPORT_ROWS
+from .platform.excel import MAX_EXPORT_ROWS, excel_text
 
 logger = logging.getLogger(__name__)
 

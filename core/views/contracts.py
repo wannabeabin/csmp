@@ -1,38 +1,34 @@
 """合同视图"""
 
+import json
+import os
 import posixpath
+import uuid
 
+from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.http import Http404
+from django.utils import timezone
+from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from .common import (
-    BikeContract,
+from ..models import BikeContract, CarContract
+from ..permissions import HasModelPermission
+from ..platform.audit import OperationLogMixin
+from ..platform.excel import ExcelExportMixin
+from ..platform.files import FileUploadDownloadMixin, _check_upload_ext
+from ..platform.scoping import ScopedQuerysetMixin
+from ..serializers import (
     BikeContractSerializer,
-    CarContract,
     CarContractSerializer,
     ContractBatchUpdateSerializer,
-    DjangoFilterBackend,
-    FileUploadDownloadMixin,
-    FormParser,
-    HasModelPermission,
-    Http404,
-    IsAuthenticated,
-    MultiPartParser,
-    OperationLogMixin,
-    OrderingFilter,
-    Response,
-    ScopedQuerysetMixin,
-    SearchFilter,
-    _check_upload_ext,
-    action,
-    extend_schema,
-    json,
-    os,
-    settings,
-    status,
-    timezone,
-    transaction,
-    uuid,
-    viewsets,
 )
 
 
@@ -42,7 +38,7 @@ from .common import (
 
 
 
-class BaseContractViewSet(FileUploadDownloadMixin, OperationLogMixin,
+class BaseContractViewSet(FileUploadDownloadMixin, ExcelExportMixin, OperationLogMixin,
                           ScopedQuerysetMixin, viewsets.ModelViewSet):
     """合同管理通用 ViewSet"""
     permission_classes = [IsAuthenticated, HasModelPermission]

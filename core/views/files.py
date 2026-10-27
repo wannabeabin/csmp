@@ -4,26 +4,22 @@
 的统一处理：66MB 上限、扩展名白名单、UUID 命名、先写新文件再删旧文件。
 """
 
-from .common import (
-    BikeProjectFile,
-    BikeProjectFileSerializer,
-    CarProjectFile,
-    CarProjectFileSerializer,
-    DjangoFilterBackend,
-    FileUploadDownloadMixin,
-    HasModelPermission,
-    IsAuthenticated,
-    OperationLogMixin,
-    OrderingFilter,
-    ScopedQuerysetMixin,
-    SearchFilter,
-    _check_upload_ext,  # noqa: F401  (保留给子类扩展上传校验)
-    extend_schema,
-    viewsets,
-)
+from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema
+from rest_framework import viewsets
+from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.permissions import IsAuthenticated
+
+from ..models import BikeProjectFile, CarProjectFile
+from ..permissions import HasModelPermission
+from ..platform.audit import OperationLogMixin
+from ..platform.excel import ExcelExportMixin
+from ..platform.files import FileUploadDownloadMixin
+from ..platform.scoping import ScopedQuerysetMixin
+from ..serializers import BikeProjectFileSerializer, CarProjectFileSerializer
 
 
-class BaseProjectFileViewSet(FileUploadDownloadMixin, OperationLogMixin,
+class BaseProjectFileViewSet(FileUploadDownloadMixin, ExcelExportMixin, OperationLogMixin,
                              ScopedQuerysetMixin, viewsets.ModelViewSet):
     """项目文件通用 ViewSet"""
 

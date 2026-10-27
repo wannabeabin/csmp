@@ -70,6 +70,7 @@
 │   ├── rbac.py                    # 权限矩阵、数据范围、内置角色
 │   ├── scoping.py                 # 查询层数据范围过滤
 │   ├── permissions.py             # 动作级权限类
+│   ├── platform/                  # 平台能力：范围、审计、导出、文件
 │   ├── views/                     # 视图层（按业务域拆分）
 │   ├── auth_api.py                # 认证
 │   ├── warning_api.py             # 合同到期预警
