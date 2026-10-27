@@ -102,7 +102,7 @@
 - 合同：`小区ID`、`设备数量`、`甲方（付款方）`、`乙方（收款方）`、`丙方`、`合同编号`、`合同名称`、`合同类型`、`状态`、`签订日期`、`开始日期`、`结束日期`、`押金金额`、`押金状态`、`押金支付日期`、`押金退还日期`、`备注`
 - 结算：`小区ID`、`费用类型`、`结算开始日期`、`结算结束日期`、`金额`、`收款方名称`、`收款开户行`、`收款账号`、`付款方名称`、`付款开户行`、`付款账号`、`是否已付`、`付款日期`、`付款方式`、`付款流水号`、`备注`
 
-完整顺序与是否必填见 `core/import_export_api.py` 的 `PROJECT_FIELDS`、`CONTRACT_FIELDS`、`SETTLEMENT_FIELDS`，或直接下载模板。
+完整顺序与是否必填见 `core/import_export/schema.py` 的 `PROJECT_FIELDS`、`CONTRACT_FIELDS`、`SETTLEMENT_FIELDS`，或直接下载模板。
 
 ## 4. 可以自由替换的部分
 
@@ -226,4 +226,4 @@
 | [business-rules.md](business-rules.md) | 翻译校验逻辑与状态机 |
 | [api.md](api.md) | 对齐 URL、参数、错误码 |
 | `core/tests/` | 行为基准，315 个用例 |
-| `core/import_export_api.py` | 导入表头与判重键的最终事实源 |
+| `core/import_export/schema.py` | 导入表头与判重键的最终事实源 |

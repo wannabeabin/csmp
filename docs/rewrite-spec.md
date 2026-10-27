@@ -66,7 +66,7 @@
 | `core/platform/excel.py` | 导出 Mixin、金额汇总、单元格转义、行数上限 | 业务查询编排 |
 | `core/platform/files.py` | 上传/下载/移除、扩展名白名单、路径校验、共享引用 | 业务权限 |
 | `core/views/*.py` | 每个业务域的 CRUD、批量、文件端点 | 跨域事务 |
-| `core/import_export_api.py` | 模板、导入、导出、表头契约、限额 | 前端展示格式 |
+| `core/import_export/` | 模板、导入、导出、表头契约、限额（schema / parsing / views 分包） | 前端展示格式 |
 | `core/rbac.py` | 模块/动作/范围定义、并集、授予上限 | 查询过滤 |
 | `core/scoping.py` | 把范围落到 QuerySet 与单条校验 | 权限定义 |
 | `frontend/src/views/` | 页面与交互 | 安全判断（只做入口隐藏） |
@@ -1202,7 +1202,7 @@ PUT /api/car-contracts/batch-update/
 | 逐行提交 | 单行失败不影响其他行 |
 | 错误最多返回 100 条 | 其余只计数 |
 
-实现：`core/import_export_api.py:512-766`。
+实现：`core/import_export/import_view.py`。
 
 ### 11. 删除与文件生命周期
 
@@ -1706,7 +1706,7 @@ POST /api/car-contracts/{id}/remove-file/
 - 合同：`小区ID`、`设备数量`、`甲方（付款方）`、`乙方（收款方）`、`丙方`、`合同编号`、`合同名称`、`合同类型`、`状态`、`签订日期`、`开始日期`、`结束日期`、`押金金额`、`押金状态`、`押金支付日期`、`押金退还日期`、`备注`
 - 结算：`小区ID`、`费用类型`、`结算开始日期`、`结算结束日期`、`金额`、`收款方名称`、`收款开户行`、`收款账号`、`付款方名称`、`付款开户行`、`付款账号`、`是否已付`、`付款日期`、`付款方式`、`付款流水号`、`备注`
 
-完整顺序与是否必填见 `core/import_export_api.py` 的 `PROJECT_FIELDS`、`CONTRACT_FIELDS`、`SETTLEMENT_FIELDS`，或直接下载模板。
+完整顺序与是否必填见 `core/import_export/schema.py` 的 `PROJECT_FIELDS`、`CONTRACT_FIELDS`、`SETTLEMENT_FIELDS`，或直接下载模板。
 
 ### 6. 数据迁移
 

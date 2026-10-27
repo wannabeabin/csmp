@@ -1057,76 +1057,25 @@ class OperationLog(models.Model):
 
     @staticmethod
     def _request_meta(request):
-        """从请求中提取操作人与来源 IP
-
-        X-Forwarded-For 是客户端可伪造的请求头。只有部署在可信反向代理
-        后、并显式设置 NUM_PROXIES（代理层数）时才采信，且按层数从右往左
-        取，不能直接拿第一段——否则攻击者填一个假 IP 就能污染审计记录。
-        """
-        user = request.user if request.user.is_authenticated else None
-        username = user.username if user else '匿名'
-        num_proxies = getattr(settings, 'REQUEST_NUM_PROXIES', 0)
-        xff = request.META.get('HTTP_X_FORWARDED_FOR')
-        if xff and num_proxies > 0:
-            parts = [part.strip() for part in xff.split(',') if part.strip()]
-            if len(parts) >= num_proxies:
-                ip = parts[-num_proxies]
-            else:
-                ip = parts[0] if parts else ''
-        else:
-            ip = request.META.get('REMOTE_ADDR', '')
-        return user, username, ip
+        """兼容入口：实现已移到 core.platform.audit"""
+        from .platform.audit import request_meta
+        return request_meta(request)
 
     @staticmethod
     def _dump_changes(changes):
-        """把变更内容序列化为 JSON 字符串"""
-        if not changes:
-            return None
-        import json
-        try:
-            return json.dumps(changes, ensure_ascii=False, default=str)
-        except (TypeError, ValueError):
-            return str(changes)
+        """兼容入口：实现已移到 core.platform.audit"""
+        from .platform.audit import dump_changes
+        return dump_changes(changes)
 
     @classmethod
     def log(cls, request, action, table_name, record_id, record_desc='', changes=None):
-        """快捷方法：记录一条操作日志"""
-        user, username, ip = cls._request_meta(request)
-        return cls.objects.create(
-            user=user,
-            username=username,
-            action=action,
-            table_name=table_name,
-            record_id=record_id,
-            record_desc=record_desc,
-            changes=cls._dump_changes(changes),
-            ip_address=ip,
-        )
+        """兼容入口：实现已移到 core.platform.audit"""
+        from .platform.audit import log as _log
+        return _log(request, action, table_name, record_id, record_desc, changes)
 
     @classmethod
     def log_many(cls, request, action, table_name, items):
-        """批量记录操作日志（单次 INSERT）
-
-        用于 Excel 导入等一次性产生大量记录的场景，避免逐条写入拖慢响应。
-
-        :param items: 可迭代的 (record_id, record_desc, changes) 元组
-        :return: 实际写入条数
-        """
-        user, username, ip = cls._request_meta(request)
-        objs = [
-            cls(
-                user=user,
-                username=username,
-                action=action,
-                table_name=table_name,
-                record_id=record_id,
-                record_desc=record_desc,
-                changes=cls._dump_changes(changes),
-                ip_address=ip,
-            )
-            for record_id, record_desc, changes in items
-        ]
-        if objs:
-            cls.objects.bulk_create(objs)
-        return len(objs)
+        """兼容入口：实现已移到 core.platform.audit"""
+        from .platform.audit import log_many as _log_many
+        return _log_many(request, action, table_name, items)
 

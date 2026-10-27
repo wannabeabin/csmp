@@ -6,11 +6,85 @@
 
 from __future__ import annotations
 
+import json
 import logging
+
+from django.conf import settings
 
 from ..models import OperationLog
 
 logger = logging.getLogger(__name__)
+
+
+def request_meta(request):
+    """从请求中提取操作人与来源 IP
+
+    X-Forwarded-For 是客户端可伪造的请求头。只有部署在可信反向代理
+    后、并显式设置 NUM_PROXIES（代理层数）时才采信，且按层数从右往左
+    取，不能直接拿第一段——否则攻击者填一个假 IP 就能污染审计记录。
+    """
+    user = request.user if request.user.is_authenticated else None
+    username = user.username if user else '匿名'
+    num_proxies = getattr(settings, 'REQUEST_NUM_PROXIES', 0)
+    xff = request.META.get('HTTP_X_FORWARDED_FOR')
+    if xff and num_proxies > 0:
+        parts = [part.strip() for part in xff.split(',') if part.strip()]
+        ip = parts[-num_proxies] if len(parts) >= num_proxies else (parts[0] if parts else '')
+    else:
+        ip = request.META.get('REMOTE_ADDR', '')
+    return user, username, ip
+
+
+def dump_changes(changes):
+    """把变更内容序列化为 JSON 字符串"""
+    if not changes:
+        return None
+    try:
+        return json.dumps(changes, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return str(changes)
+
+
+def log(request, action, table_name, record_id, record_desc='', changes=None):
+    """记录一条操作日志"""
+    user, username, ip = request_meta(request)
+    return OperationLog.objects.create(
+        user=user,
+        username=username,
+        action=action,
+        table_name=table_name,
+        record_id=record_id,
+        record_desc=record_desc,
+        changes=dump_changes(changes),
+        ip_address=ip,
+    )
+
+
+def log_many(request, action, table_name, items):
+    """批量记录操作日志（单次 INSERT）
+
+    用于 Excel 导入等一次性产生大量记录的场景，避免逐条写入拖慢响应。
+
+    :param items: 可迭代的 (record_id, record_desc, changes) 元组
+    :return: 实际写入条数
+    """
+    user, username, ip = request_meta(request)
+    objs = [
+        OperationLog(
+            user=user,
+            username=username,
+            action=action,
+            table_name=table_name,
+            record_id=record_id,
+            record_desc=record_desc,
+            changes=dump_changes(changes),
+            ip_address=ip,
+        )
+        for record_id, record_desc, changes in items
+    ]
+    if objs:
+        OperationLog.objects.bulk_create(objs)
+    return len(objs)
 
 
 class OperationLogMixin:
@@ -55,7 +129,7 @@ class OperationLogMixin:
     # ---- 日志写入辅助（子类复用，避免各处重复实现）----
     def _log_create(self, instance):
         try:
-            OperationLog.log(
+            log(
                 self.request, 'create', self.LOG_TABLE_NAME,
                 instance.id, self._get_desc(instance),
             )
@@ -73,7 +147,7 @@ class OperationLogMixin:
             if diffs:
                 changes = diffs
         try:
-            OperationLog.log(
+            log(
                 self.request, 'update', self.LOG_TABLE_NAME,
                 instance.id, self._get_desc(instance), changes,
             )
@@ -82,7 +156,7 @@ class OperationLogMixin:
 
     def _log_delete(self, record_id, desc, old_snapshot):
         try:
-            OperationLog.log(
+            log(
                 self.request, 'delete', self.LOG_TABLE_NAME,
                 record_id, desc, {'before': old_snapshot},
             )

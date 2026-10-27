@@ -987,7 +987,7 @@
 
 - 查询结果导出：`export-excel` 走 `filter_queryset(get_queryset())`，与列表同一口径
 - 列定义：各 ViewSet 声明 `EXPORT_COLUMNS` / `EXPORT_FILENAME`，表头与顺序由视图决定
-- 模板下载与批量导入由 `import_export_api` 单独实现，目前支持项目、合同、结算六类
+- 模板下载与批量导入由 `core/import_export/` 单独实现，目前支持项目、合同、结算六类
 - 权限控制：按模块的 `import` / `export` 权限键鉴权；旧布尔位仅在无角色且 `rbac_enabled=False` 时参与推导
 
 ---

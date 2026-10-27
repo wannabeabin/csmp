@@ -175,7 +175,7 @@ PUT /api/car-contracts/batch-update/
 | 逐行提交 | 单行失败不影响其他行 |
 | 错误最多返回 100 条 | 其余只计数 |
 
-实现：`core/import_export_api.py:512-766`。
+实现：`core/import_export/import_view.py`。
 
 ## 11. 删除与文件生命周期
 

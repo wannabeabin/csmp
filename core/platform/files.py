@@ -20,7 +20,7 @@ from rest_framework.decorators import action
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 
-from ..models import OperationLog
+from .audit import log as audit_log
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +178,7 @@ class FileUploadDownloadMixin:
         try:
             table = getattr(self, 'LOG_TABLE_NAME', '')
             desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
-            OperationLog.log(
+            audit_log(
                 self.request, 'upload', table,
                 obj.id, desc,
                 {'file_name': file.name, 'file_size': file.size},
@@ -209,7 +209,7 @@ class FileUploadDownloadMixin:
         try:
             table = getattr(self, 'LOG_TABLE_NAME', '')
             desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
-            OperationLog.log(
+            audit_log(
                 self.request, 'download', table,
                 obj.id, desc, {'file_name': obj.file_name},
             )
@@ -259,7 +259,7 @@ class FileUploadDownloadMixin:
         try:
             table = getattr(self, 'LOG_TABLE_NAME', '')
             desc = getattr(self, '_get_desc', lambda x: str(x))(obj)
-            OperationLog.log(
+            audit_log(
                 self.request, 'remove_file', table,
                 obj.id, desc, {'file_name': old_name},
             )

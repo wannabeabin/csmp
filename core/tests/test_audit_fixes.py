@@ -11,7 +11,7 @@ import json
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
-from core.import_export_api import _resolve_fee_type
+from core.import_export.parsing import _resolve_fee_type
 from core.models import (
     BusinessType, CarContract, CarProject, CarProjectFile, PasswordResetRequest,
     Role, UserProfile,

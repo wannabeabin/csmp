@@ -49,7 +49,7 @@
 | `core/platform/excel.py` | 导出 Mixin、金额汇总、单元格转义、行数上限 | 业务查询编排 |
 | `core/platform/files.py` | 上传/下载/移除、扩展名白名单、路径校验、共享引用 | 业务权限 |
 | `core/views/*.py` | 每个业务域的 CRUD、批量、文件端点 | 跨域事务 |
-| `core/import_export_api.py` | 模板、导入、导出、表头契约、限额 | 前端展示格式 |
+| `core/import_export/` | 模板、导入、导出、表头契约、限额（schema / parsing / views 分包） | 前端展示格式 |
 | `core/rbac.py` | 模块/动作/范围定义、并集、授予上限 | 查询过滤 |
 | `core/scoping.py` | 把范围落到 QuerySet 与单条校验 | 权限定义 |
 | `frontend/src/views/` | 页面与交互 | 安全判断（只做入口隐藏） |
@@ -172,7 +172,7 @@ POST /api/car-contracts/
 
 | 路径 | 职责 |
 |------|------|
-| `src/api/index.js` | 所有后端调用；统一拼 `/api` 前缀 |
+| `src/api/index.js` | API 聚合出口；具体接口按业务域拆在 `api/*.js` |
 | `src/utils/request.js` | Axios 实例、Token 注入、401 跳登录、错误提示 |
 | `src/router/index.js` | 路由表与权限守卫（只隐藏入口，不承担安全） |
 | `src/stores/user.js` | 当前用户、权限键、菜单显隐 |
@@ -189,7 +189,7 @@ POST /api/car-contracts/
 | `core/serializers.py` | DTO + 校验器 | 字段名、必填、错误消息语义、校验顺序 |
 | `core/views/` | Controller / Handler | URL、HTTP 方法、状态码、响应结构 |
 | `core/rbac.py` + `scoping.py` | 权限服务 + 查询拦截 | 权限键、范围算法、fail-closed |
-| `core/import_export_api.py` | 导入导出服务 | 表头名称、判重键、限额、错误格式 |
+| `core/import_export/` | 导入导出服务 | 表头名称、判重键、限额、错误格式 |
 | `core/authentication.py` | 认证中间件 | `Token <key>` 头、30 天有效期 |
 | `frontend/` | 任意前端 | 可完全替换，只要遵守 API 契约 |
 

@@ -276,7 +276,7 @@ class ImportRowCollectionTests(APITestCase):
         buffer.seek(0)
 
         # 把上限压到 5，空行若仍计数会得到 26 行而整批拒绝
-        with mock.patch('core.import_export_api.MAX_IMPORT_ROWS', 5):
+        with mock.patch('core.import_export.import_view.MAX_IMPORT_ROWS', 5):
             response = self._upload(buffer.getvalue())
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['success_count'], 3)
