@@ -32,6 +32,7 @@ django.setup()
 
 from docgen import openapi as openapi_module  # noqa: E402
 from docgen import render_md  # noqa: E402
+from docgen.bundle import build_bundle  # noqa: E402
 from docgen.check import (  # noqa: E402
     compare_database_md,
     compare_openapi,
@@ -45,6 +46,7 @@ from docgen.introspect import build_schema  # noqa: E402
 SCHEMA_PATH = BASE_DIR / 'docs' / 'schema.json'
 DATABASE_PATH = BASE_DIR / 'docs' / 'database.md'
 OPENAPI_PATH = BASE_DIR / 'docs' / 'openapi.yaml'
+BUNDLE_PATH = BASE_DIR / 'docs' / 'rewrite-spec.md'
 
 
 def _configure_stdout() -> None:
@@ -80,6 +82,17 @@ def _show_diff(old: str, new: str, label: str) -> None:
         tofile=f'{label}（生成）', lineterm='', n=2,
     )
     print('\n'.join(diff))
+
+
+def _render_bundle() -> str:
+    return build_bundle(BASE_DIR / 'docs')
+
+
+def _sync_bundle() -> None:
+    text = _render_bundle()
+    if not BUNDLE_PATH.exists() or _read(BUNDLE_PATH) != text:
+        _write_atomic(BUNDLE_PATH, text)
+        print('[docs] rewrite-spec.md 已更新')
 
 
 def sync(args) -> int:
@@ -140,6 +153,8 @@ def sync(args) -> int:
             _write_atomic(OPENAPI_PATH, generated)
             print('[docs] openapi.yaml 已更新')
 
+    _sync_bundle()
+
     if not schema_changed and not doc_changed:
         print('[docs] 文档已是最新')
     return 0
@@ -176,15 +191,30 @@ def check(args) -> int:
             openapi_diffs, _ = compare_openapi(OPENAPI_PATH, expected)
             diffs.extend(openapi_diffs)
 
+    if not BUNDLE_PATH.exists():
+        diffs.append('rewrite-spec.md 不存在，请运行 python scripts/docs.py sync')
+    else:
+        try:
+            if _read(BUNDLE_PATH) != _render_bundle():
+                diffs.append('rewrite-spec.md 与分册不一致，请运行 python scripts/docs.py sync')
+        except ValueError as error:
+            print(f'[ERROR] {error}', file=sys.stderr)
+            return 2
+
     if diffs:
         print(format_diffs(diffs))
         print(f'{len(diffs)} 项不一致；运行 python scripts/docs.py sync')
         return 1
 
-    checked = f'{len(tables)} 张表、schema.json、database.md'
+    checked = f'{len(tables)} 张表、schema.json、database.md、rewrite-spec.md'
     if not args.no_openapi:
         checked += '、openapi.yaml'
     print(f'[docs] 一致：{checked}')
+    return 0
+
+
+def bundle(args) -> int:
+    _sync_bundle()
     return 0
 
 
@@ -203,6 +233,9 @@ def main() -> int:
     check_parser = subparsers.add_parser('check', help='检查文档是否与模型一致')
     check_parser.add_argument('--no-openapi', action='store_true', help='跳过 OpenAPI 检查')
     check_parser.set_defaults(func=check)
+
+    bundle_parser = subparsers.add_parser('bundle', help='生成单文件重写规格书')
+    bundle_parser.set_defaults(func=bundle)
 
     args = parser.parse_args()
     try:

@@ -4,13 +4,16 @@
 
 ## 文档地图
 
-| 文档 | 内容 | 适合谁 |
-|------|------|--------|
-| [docs/architecture.md](docs/architecture.md) | 分层、模块边界、请求链路、领域模型、事务与文件存储 | 接手开发、架构评审 |
-| [docs/database.md](docs/database.md) | 17 张表的字段、索引、关系、枚举与约束 | 改数据模型、写 SQL |
-| [docs/api.md](docs/api.md) | 认证、统一响应、端点清单、批量/文件/导入导出协议 | 前后端联调、写客户端 |
-| [docs/business-rules.md](docs/business-rules.md) | 状态机、校验规则、权限算法、数据范围、审计 | 改业务逻辑、补测试 |
-| [docs/rewrite-guide.md](docs/rewrite-guide.md) | 跨语言重写必须保持的契约、迁移路径、验收清单 | 换技术栈重写 |
+> **要换语言重写？** 先看 [docs/rewrite-guide.md](docs/rewrite-guide.md) 的 6 步施工表；想一次读完或直接交给 AI，用 [docs/rewrite-spec.md](docs/rewrite-spec.md)（全量合并版，自动生成）。
+
+| 文档 | 内容 | 什么时候读 |
+|------|------|------------|
+| [docs/rewrite-guide.md](docs/rewrite-guide.md) | 6 步施工表、外部契约、迁移路径、25 条验收 | **重写从这开始** |
+| [docs/rewrite-spec.md](docs/rewrite-spec.md) | 上述内容的全量合并版（约 1800 行，自动生成） | 一次读完 / 交给 AI |
+| [docs/database.md](docs/database.md) | 17 张表的字段、索引、关系、枚举与约束 | 建库、改模型（重写第 1 步） |
+| [docs/architecture.md](docs/architecture.md) | 分层、模块边界、请求链路、领域模型、事务与文件存储 | 接手项目、重写第 2 步 |
+| [docs/business-rules.md](docs/business-rules.md) | 状态机、校验规则、权限算法、数据范围、审计 | 改业务逻辑（重写第 3-4 步） |
+| [docs/api.md](docs/api.md) | 认证、统一响应、端点清单、批量/文件/导入导出协议 | 前后端联调（重写第 5 步） |
 | [docs/operations.md](docs/operations.md) | 环境变量、部署、备份恢复、切库、排障 | 部署与运维 |
 | [docs/schema.json](docs/schema.json) | 机器可读的表结构快照（由模型生成） | 生成目标语言模型 |
 | [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI 3 契约（由代码生成） | 生成客户端/服务端骨架 |
