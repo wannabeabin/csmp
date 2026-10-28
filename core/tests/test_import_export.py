@@ -502,3 +502,138 @@ class AllBusinessFieldTests(APITestCase):
         response = self._upload('car-projects', headers, row)
         self.assertEqual(response.data['success_count'], 0)
         self.assertIn('只能把负责人设为自己', response.data['errors'][0])
+
+
+class BlankCellAndScopeRegressionTests(APITestCase):
+    """空单元格不得覆盖已有值；本人范围可以导入新项目"""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('blank_admin', 'a@a.com', 'Passw0rd!x')
+        self.client.force_authenticate(self.admin)
+
+    def _headers(self, data_type):
+        response = self.client.get(f'/api/{data_type}/template/')
+        self.assertEqual(response.status_code, 200)
+        return [cell.value for cell in load_workbook(io.BytesIO(response.content)).active[1]]
+
+    def _upload(self, data_type, headers, row):
+        wb = Workbook()
+        ws = wb.active
+        ws.append(headers)
+        ws.append(row)
+        buffer = io.BytesIO()
+        wb.save(buffer)
+        buffer.seek(0)
+        return self.client.post(
+            f'/api/{data_type}/import/',
+            {'file': SimpleUploadedFile('blank.xlsx', buffer.getvalue())},
+            format='multipart',
+        )
+
+    def test_blank_is_active_keeps_existing_value(self):
+        CarProject.objects.create(
+            project_id='BL1', project_name='停用小区', is_active=False,
+        )
+        response = self._upload(
+            'car-projects', ['小区ID', '小区名称', '启用(是/否)'],
+            ['BL1', '停用小区改名', ''],
+        )
+        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+        project = CarProject.objects.get(project_id='BL1')
+        self.assertEqual(project.project_name, '停用小区改名')
+        self.assertFalse(project.is_active, '空白的「启用」列不应把项目停用/启用')
+
+    def test_blank_column_creates_with_model_default(self):
+        response = self._upload(
+            'car-projects', ['小区ID', '小区名称', '启用(是/否)'],
+            ['BL2', '新建小区', ''],
+        )
+        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+        self.assertTrue(CarProject.objects.get(project_id='BL2').is_active)
+
+    def test_blank_device_count_keeps_existing_value(self):
+        CarProject.objects.create(project_id='BL3', project_name='合同小区')
+        CarContract.objects.create(
+            project_id='BL3', contract_code='BL-C1', device_count=20,
+            status='进行中', contract_type='项目合同',
+        )
+        response = self._upload(
+            'car-contracts', ['小区ID', '设备数量', '合同编号', '备注'],
+            ['BL3', '', 'BL-C1', '只改备注'],
+        )
+        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+        contract = CarContract.objects.get(contract_code='BL-C1')
+        self.assertEqual(contract.device_count, 20, '空白的设备数量不应清零')
+        self.assertEqual(contract.remark, '只改备注')
+
+    def test_blank_amount_rejected_instead_of_written_as_zero(self):
+        from core.models import BusinessType, CarSettlement
+
+        CarProject.objects.create(project_id='BL4', project_name='结算小区')
+        BusinessType.objects.get_or_create(name='电费', scope='settlement')
+        response = self._upload(
+            'car-settlements',
+            ['小区ID', '结算开始日期', '结算结束日期', '费用类型', '金额'],
+            ['BL4', '2026-01-01', '2026-01-31', '电费', ''],
+        )
+        self.assertEqual(response.data['success_count'], 0)
+        self.assertIn('金额 不能为空', response.data['errors'][0])
+        self.assertFalse(CarSettlement.objects.filter(project_id='BL4').exists())
+
+    def test_own_scope_can_import_new_project(self):
+        from core.models import Role, UserProfile
+
+        role = Role.objects.create(
+            code='own_create', name='本人新建',
+            permissions={'car_projects.import': 'own', 'car_projects.view': 'own'},
+        )
+        user = User.objects.create_user('own_creator', password='Passw0rd!x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.roles.add(role)
+        profile.rbac_enabled = True
+        profile.save()
+        self.client.force_authenticate(user)
+
+        response = self._upload(
+            'car-projects', ['小区ID', '小区名称', '负责人(用户名)'],
+            ['BL5', '本人新建小区', 'own_creator'],
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+        self.assertEqual(
+            CarProject.objects.get(project_id='BL5').owner.username, 'own_creator',
+        )
+
+    def test_own_scope_still_cannot_overwrite_others_project(self):
+        from core.models import Role, UserProfile
+
+        CarProject.objects.create(
+            project_id='BL6', project_name='他人小区', owner=self.admin,
+        )
+        role = Role.objects.create(
+            code='own_overwrite', name='本人覆盖',
+            permissions={'car_projects.import': 'own', 'car_projects.view': 'own'},
+        )
+        user = User.objects.create_user('own_writer', password='Passw0rd!x')
+        profile, _ = UserProfile.objects.get_or_create(user=user)
+        profile.roles.add(role)
+        profile.rbac_enabled = True
+        profile.save()
+        self.client.force_authenticate(user)
+
+        response = self._upload(
+            'car-projects', ['小区ID', '小区名称'], ['BL6', '被改名'],
+        )
+        self.assertEqual(response.data['success_count'], 0)
+        self.assertIn('不在你的数据范围内', response.data['errors'][0])
+        self.assertEqual(CarProject.objects.get(project_id='BL6').project_name, '他人小区')
+
+    def test_settlement_template_sample_matches_field_count(self):
+        from core.import_export.schema import SETTLEMENT_FIELDS
+
+        response = self.client.get('/api/car-settlements/template/')
+        ws = load_workbook(io.BytesIO(response.content)).active
+        sample = ws.cell(row=1, column=1).comment.text.replace('示例：', '').split('，')
+        self.assertEqual(len(sample), len(SETTLEMENT_FIELDS))
+        # 第 2 个字段是结算开始日期，示例值必须落在这一位
+        self.assertEqual(sample[1], '2026-07-01')

@@ -15,6 +15,8 @@ from rest_framework.views import APIView
 
 from ..platform.audit import log_many
 from ..permissions import user_has_perm
+from ..rbac import scope_of
+from ..scoping import project_in_scope
 from .parsing import (
     _is_empty_row,
     _is_marker_row,
@@ -146,7 +148,6 @@ class ImportView(APIView):
         log_items = {'create': [], 'update': []}
 
         # 已存在的记录必须在自己范围内才能覆盖，否则等于越权改写他人数据
-        from ..scoping import project_in_scope
         module = TYPE_MODULES.get(data_type)
 
         for row_idx, row in rows:
@@ -159,6 +160,19 @@ class ImportView(APIView):
                 # 空单元格统一丢弃，让序列化器的默认值生效；
                 # 必填字段被丢弃后会由序列化器报「必填」，不会被静默写入
                 data = {k: v for k, v in data.items() if v is not None}
+
+                # 必填列存在但单元格为空：序列化器对「模型有 default」的字段
+                # 不报必填（金额默认 0），会静默写成 0。这里按字段契约补一次
+                # 显式校验，保证模板里标 * 的列真的不能留空。
+                missing_values = [
+                    label for name, label, required in fields
+                    if required and name not in data
+                ]
+                if missing_values:
+                    errors.append(
+                        f'第{row_idx}行：{"、".join(missing_values)} 不能为空'
+                    )
+                    continue
 
                 # 结算的「费用类型」在 Excel 里填名称，库里存的是字典外键
                 if 'fee_type' in data:
@@ -176,7 +190,6 @@ class ImportView(APIView):
                         continue
                     # 非全量范围只能把自己设为负责人：否则导入后项目
                     # 立刻落到自己的可见范围之外，用户会以为数据丢了
-                    from ..rbac import scope_of
                     if (scope_of(user, module, 'import') not in ('all', 'line')
                             and owner.pk != user.pk):
                         errors.append(
@@ -192,8 +205,10 @@ class ImportView(APIView):
                         project_id=data['project_id']
                     ).first()
 
-                    # 已存在的项目必须在自己的数据范围内，否则拒绝覆盖
-                    if module and not project_in_scope(
+                    # 只在覆盖已有项目时校验范围：新项目还没落到任何人名下，
+                    # project_in_scope 在库里查不到它，会把「新建」误判成越权，
+                    # 导致 own/dept 范围的人永远无法用导入新建项目。
+                    if instance is not None and module and not project_in_scope(
                         user, module, data['project_id'], 'import',
                     ):
                         errors.append(

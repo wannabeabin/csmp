@@ -196,10 +196,12 @@ def _check_type_perm(user, data_type, action='view'):
 
     导入是独立动作（``<模块>.import``），查看类接口（模板/导出）
     要求 ``<模块>.view``。这样「只能导项目、不能导合同」可以单独授权。
+    类型不存在时按无权限处理：调用方虽然会先判 400，但这里不能 fail-open，
+    否则将来新增入口漏掉类型校验就会直接放行。
     """
     config = _get_config(data_type)
     if not config:
-        return True
+        return False
     from ..rbac import has_action
     return has_action(user, config.module, action)
 

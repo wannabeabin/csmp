@@ -62,11 +62,14 @@ def _parse_value(value, field_name):
                 continue
         raise ValueError(f'日期格式不正确：{value}')
 
-    # 数字字段：空值按 0 处理（列是 NOT NULL），但填了非法内容必须报错。
+    # 数字字段：空单元格返回 None，由上层丢弃，不折成 0。
+    # 导入是「填了哪列才改哪列」：只改备注的一行若把空列折成 0，
+    # 设备数量会被静默清零。None 被过滤后，更新时保留原值，
+    # 新建时由模型默认值兜底。填了非法内容仍然报错。
     # 早前一律静默返回 0，用户填「1200元」会变成 0 且毫无提示，金额就这么丢了。
     if field_name == 'device_count':
         if is_empty:
-            return 0
+            return None
         try:
             number = float(value)
         except (ValueError, TypeError):
@@ -78,7 +81,7 @@ def _parse_value(value, field_name):
 
     if field_name in ('deposit_amount', 'amount'):
         if is_empty:
-            return Decimal('0')
+            return None
         try:
             number = Decimal(str(value).strip())
         except (InvalidOperation, ValueError, TypeError):
@@ -87,17 +90,21 @@ def _parse_value(value, field_name):
             raise ValueError(f'金额格式不正确：{value}')
         return number
 
-    # 布尔字段：空值取默认（未付 / 启用）
+    # 布尔字段：空单元格同样返回 None。若折成 False，更新「启用」或
+    # 「是否已付」时，没填这两列的行会把它们关掉。
     if field_name in ('is_paid', 'is_active'):
         if is_empty:
-            return False
+            return None
         if isinstance(value, bool):
             return value
         return str(value).strip() in ('是', 'Y', 'y', '1', 'true', 'True', 'TRUE')
 
-    # 银行账号：Excel 把纯数字账号存成 float，直接 str() 会多出「.0」，
-    # 用户看到自己的账号被改写会怀疑数据出错，这里去掉多余小数尾巴
-    if field_name in ('payee_bank_account', 'payer_bank_account'):
+    # 纯数字单元格会被 Excel 存成 float，直接 str() 会多出「.0」：
+    # 银行账号变成科学计数法、小区ID 变成 10001.0 查不到项目。
+    # 整数值统一去掉小数尾巴，其余按原文本保留。
+    if field_name in (
+        'payee_bank_account', 'payer_bank_account', 'project_id', 'contract_code',
+    ):
         if is_empty:
             return None
         if isinstance(value, float) and value.is_integer():
