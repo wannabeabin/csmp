@@ -10,7 +10,7 @@ from rest_framework.response import Response
 
 from ..models import OperationLog
 from ..permissions import HasModelPermission
-from ..platform.excel import ExcelExportMixin
+from ..exports.mixin import ExcelExportMixin
 from ..platform.scoping import ScopedQuerysetMixin
 from ..serializers import OperationLogSerializer
 

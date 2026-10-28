@@ -176,7 +176,10 @@ PUT /api/car-contracts/batch-update/
 | 逐行提交 | 单行失败不影响其他行 |
 | 错误最多返回 100 条 | 其余只计数 |
 
-实现：`core/import_export/import_view.py`。
+实现：`core/imports/header.py`（表头核对）、`core/imports/service.py`（逐条写入）。
+
+**表头核对**：上传文件的列名集合必须与模板完全一致，缺列/多列/重复列整批拒绝，一条不写。
+只比集合不比顺序——导入按列名取数，拖列不影响结果。
 
 ## 11. 删除与文件生命周期
 

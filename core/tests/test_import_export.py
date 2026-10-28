@@ -20,7 +20,40 @@ CONTRACT_HEADERS = [
 ]
 
 
-def build_xlsx(headers, rows):
+def contract_headers(data_type):
+    """某个类型的完整表头（与模板下载到的完全一致）"""
+    from core.exports.contracts import get_config
+
+    return get_config(data_type).headers
+
+
+def _align_to_contract(headers, rows):
+    """把只写了部分列的表头补齐成契约的完整表头
+
+    生产环境要求上传文件的表头与模板完全一致（导入会核对），测试里只想
+    声明关心的列，由这里补空——否则每个用例都要写十几个空字符串。
+    """
+    from core.exports.contracts import DATA_TYPES
+
+    header_set = set(headers)
+    for config in DATA_TYPES.values():
+        full = config.headers
+        if header_set <= set(full):
+            position = {label: index for index, label in enumerate(headers)}
+            aligned = [
+                [
+                    row[position[label]]
+                    if label in position and position[label] < len(row) else ''
+                    for label in full
+                ]
+                for row in rows
+            ]
+            return full, aligned
+    return headers, rows
+
+
+def build_raw_xlsx(headers, rows):
+    """按传入的表头原样写出，用于测试表头核对"""
     wb = Workbook()
     ws = wb.active
     ws.append(headers)
@@ -31,6 +64,10 @@ def build_xlsx(headers, rows):
     wb.save(buffer)
     buffer.seek(0)
     return buffer.getvalue()
+
+
+def build_xlsx(headers, rows):
+    return build_raw_xlsx(*_align_to_contract(headers, rows))
 
 
 class ProjectImportTests(APITestCase):
@@ -92,24 +129,22 @@ class ProjectImportTests(APITestCase):
         self.assertEqual(project.wechat_public, '66好运')
         self.assertEqual(project.operating_company, '广州帝能云科技股份有限公司')
 
-    def test_old_template_without_new_columns_still_works(self):
-        """旧模板少两列时按表头匹配，省份不会被错写进公众号"""
-        old_headers = [
+    def test_trimmed_template_rejected_whole_batch(self):
+        """删掉列的旧模板整批拒绝：列对不上时继续解析只会写错列"""
+        trimmed = [
             '小区ID', '小区名称', '标识', '合作模式', '省份', '城市', '区县',
             '详细地址', '状态', '建站时间', '撤场时间', '备注',
         ]
-        content = build_xlsx(
-            old_headers,
+        content = build_raw_xlsx(
+            trimmed,
             [['P703', '旧模板小区', '未设置', '未设置', '云南省', '昆明市', '五华区',
               '某路1号', '运营中', '', '', '']],
         )
         r = self._upload(content)
-        self.assertEqual(r.status_code, 200)
-
-        project = CarProject.objects.get(project_id='P703')
-        self.assertEqual(project.province, '云南省')
-        self.assertIsNone(project.wechat_public)
-        self.assertIsNone(project.operating_company)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('表头与模板不一致', r.data['error'])
+        self.assertIn('公众号', r.data['error'])
+        self.assertFalse(CarProject.objects.filter(project_id='P703').exists())
 
     def test_import_row_limit(self):
         """上限按非空行计算：5001 行真实数据才拒绝，全空行不算"""
@@ -186,7 +221,7 @@ class ContractImportExportTests(APITestCase):
 
     def test_export_contains_project_name(self):
         CarContract.objects.create(project_id='P800', contract_code='HT-EXP')
-        r = self.client.get('/api/car-contracts/export/')
+        r = self.client.get('/api/car-contracts/export-excel/')
         self.assertEqual(r.status_code, 200)
 
         ws = load_workbook(io.BytesIO(r.content)).active
@@ -221,8 +256,8 @@ class DeviceCountImportTests(APITestCase):
 
     def _import(self, device_value):
         content = build_xlsx(
-            ['小区ID', '小区名称', '设备数量', '合同编号'],
-            [['DC1', '数量小区', device_value, 'DC-HT1']],
+            ['小区ID', '设备数量', '合同编号'],
+            [['DC1', device_value, 'DC-HT1']],
         )
         from django.core.files.uploadedfile import SimpleUploadedFile
 
@@ -262,13 +297,17 @@ class ImportRowCollectionTests(APITestCase):
         """Excel 格式残留的空行不能把 3 行数据顶成「超过 5000 行」"""
         from unittest import mock
 
+        headers = contract_headers('car-projects')
         wb = Workbook()
         ws = wb.active
-        ws.append(['小区ID', '小区名称'])
+        ws.append(headers)
+        ws.append([''] * len(headers))  # 必填标记行
         for i in range(3):
-            ws.append([f'RB{i}', f'空行小区{i}'])
+            row = [''] * len(headers)
+            row[0], row[1] = f'RB{i}', f'空行小区{i}'
+            ws.append(row)
         # 模拟格式残留：空单元格也带上样式，max_row 被撑到 30
-        for row in range(5, 31):
+        for row in range(6, 31):
             ws.cell(row=row, column=1).value = None
             ws.cell(row=row, column=2).value = None
         buffer = io.BytesIO()
@@ -276,21 +315,21 @@ class ImportRowCollectionTests(APITestCase):
         buffer.seek(0)
 
         # 把上限压到 5，空行若仍计数会得到 26 行而整批拒绝
-        with mock.patch('core.import_export.import_view.MAX_IMPORT_ROWS', 5):
+        with mock.patch('core.imports.service.MAX_IMPORT_ROWS', 5):
             response = self._upload(buffer.getvalue())
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['success_count'], 3)
 
     def test_error_row_number_keeps_excel_position(self):
         """跳过空行后，报错行号仍是 Excel 中的真实行号"""
-        wb = Workbook()
-        ws = wb.active
-        ws.append(['小区ID', '小区名称'])
-        ws.append([None, None])   # 第 2 行空
-        ws.append(['', ''])       # 第 3 行空
-        ws.append(['RW1', ''])    # 第 4 行缺小区名称
+        headers = contract_headers('car-projects')
+        ws = Workbook().active
+        ws.append(headers)
+        ws.append([None] * len(headers))          # 第 2 行空
+        ws.append([''] * len(headers))            # 第 3 行空
+        ws.append(['RW1'] + [''] * (len(headers) - 1))   # 第 4 行缺小区名称
         buffer = io.BytesIO()
-        wb.save(buffer)
+        ws.parent.save(buffer)
         buffer.seek(0)
 
         response = self._upload(buffer.getvalue())
@@ -316,7 +355,7 @@ class ExportSearchParityTests(APITestCase):
         )
 
     def _export_rows(self, data_type, search):
-        response = self.client.get(f'/api/{data_type}/export/', {'search': search})
+        response = self.client.get(f'/api/{data_type}/export-excel/', {'search': search})
         self.assertEqual(response.status_code, 200)
         return load_workbook(io.BytesIO(response.content)).active.max_row - 1
 
@@ -405,16 +444,9 @@ class AllBusinessFieldTests(APITestCase):
         return [cell.value for cell in load_workbook(io.BytesIO(response.content)).active[1]]
 
     def _upload(self, data_type, headers, row):
-        wb = Workbook()
-        ws = wb.active
-        ws.append(headers)
-        ws.append(row)
-        buffer = io.BytesIO()
-        wb.save(buffer)
-        buffer.seek(0)
         return self.client.post(
             f'/api/{data_type}/import/',
-            {'file': SimpleUploadedFile('fields.xlsx', buffer.getvalue())},
+            {'file': SimpleUploadedFile('fields.xlsx', build_xlsx(headers, [row]))},
             format='multipart',
         )
 
@@ -457,16 +489,16 @@ class AllBusinessFieldTests(APITestCase):
             project_id='BF3', project_name='导出负责人', owner=self.other,
             is_active=False,
         )
-        response = self.client.get('/api/car-projects/export/')
+        response = self.client.get('/api/car-projects/export-excel/')
         self.assertEqual(response.status_code, 200)
         ws = load_workbook(io.BytesIO(response.content)).active
         headers = [cell.value for cell in ws[1]]
         values = [cell.value for cell in ws[2]]
-        self.assertEqual(values[headers.index('负责人(用户名)')], 'field_owner')
-        self.assertEqual(values[headers.index('启用(是/否)')], '否')
+        self.assertEqual(values[headers.index('项目负责人')], 'field_owner')
+        self.assertEqual(values[headers.index('启用')], '否')
 
     def test_settlement_import_writes_payment_fields(self):
-        from core.models import BusinessType, CarSettlement
+        from core.models import CarSettlement
 
         CarProject.objects.create(project_id='BF4', project_name='结算小区')
         headers = self._headers('car-settlements')
@@ -517,16 +549,9 @@ class BlankCellAndScopeRegressionTests(APITestCase):
         return [cell.value for cell in load_workbook(io.BytesIO(response.content)).active[1]]
 
     def _upload(self, data_type, headers, row):
-        wb = Workbook()
-        ws = wb.active
-        ws.append(headers)
-        ws.append(row)
-        buffer = io.BytesIO()
-        wb.save(buffer)
-        buffer.seek(0)
         return self.client.post(
             f'/api/{data_type}/import/',
-            {'file': SimpleUploadedFile('blank.xlsx', buffer.getvalue())},
+            {'file': SimpleUploadedFile('blank.xlsx', build_xlsx(headers, [row]))},
             format='multipart',
         )
 
@@ -628,12 +653,80 @@ class BlankCellAndScopeRegressionTests(APITestCase):
         self.assertIn('不在你的数据范围内', response.data['errors'][0])
         self.assertEqual(CarProject.objects.get(project_id='BL6').project_name, '他人小区')
 
-    def test_settlement_template_sample_matches_field_count(self):
-        from core.import_export.schema import SETTLEMENT_FIELDS
+    def test_settlement_template_sample_follows_field_order(self):
+        """模板示例按字段生成，任何错位都会在这里失败"""
+        from core.exports.contracts import SETTLEMENT_FIELDS
 
         response = self.client.get('/api/car-settlements/template/')
         ws = load_workbook(io.BytesIO(response.content)).active
-        sample = ws.cell(row=1, column=1).comment.text.replace('示例：', '').split('，')
-        self.assertEqual(len(sample), len(SETTLEMENT_FIELDS))
-        # 第 2 个字段是结算开始日期，示例值必须落在这一位
-        self.assertEqual(sample[1], '2026-07-01')
+        comment = ws.cell(row=1, column=1).comment.text
+        lines = [line.strip() for line in comment.splitlines() if '：' in line]
+        for spec in SETTLEMENT_FIELDS:
+            if not spec.sample:
+                continue
+            self.assertIn(f'{spec.label}：{spec.sample}', lines)
+
+
+class HeaderContractTests(APITestCase):
+    """表头核对：与模板不一致就整批拒绝，一行都不写"""
+
+    def setUp(self):
+        self.user = User.objects.create_superuser('hdr_admin', 'a@a.com', 'Passw0rd!x')
+        self.client.force_authenticate(self.user)
+
+    def _upload(self, headers, rows):
+        return self.client.post(
+            '/api/car-projects/import/',
+            {'file': SimpleUploadedFile('h.xlsx', build_raw_xlsx(headers, rows))},
+            format='multipart',
+        )
+
+    def _row(self, project_id='H1', name='表头小区'):
+        row = [''] * len(contract_headers('car-projects'))
+        row[0], row[1] = project_id, name
+        return row
+
+    def test_missing_required_column_rejected(self):
+        headers = [label for label in contract_headers('car-projects') if label != '小区ID']
+        row = self._row()[1:]          # 去掉被删掉的那一列
+        response = self._upload(headers, [row])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('缺少必填列', response.data['error'])
+        self.assertIn('小区ID', response.data['error'])
+        self.assertFalse(CarProject.objects.filter(project_id='H1').exists())
+
+    def test_missing_optional_column_rejected(self):
+        headers = [label for label in contract_headers('car-projects') if label != '备注']
+        row = self._row()[:-1]
+        response = self._upload(headers, [row])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('缺少列：备注', response.data['error'])
+
+    def test_unknown_column_rejected(self):
+        headers = contract_headers('car-projects') + ['自造列']
+        response = self._upload(headers, [self._row() + ['x']])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('模板之外的列：自造列', response.data['error'])
+
+    def test_duplicate_column_rejected(self):
+        headers = contract_headers('car-projects')
+        response = self._upload(headers + ['小区ID'], [self._row() + ['H9']])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('重复的列：小区ID', response.data['error'])
+
+    def test_reordered_columns_still_import(self):
+        """只要求列名集合一致，调换顺序不影响：导入按列名取数"""
+        headers = list(reversed(contract_headers('car-projects')))
+        reversed_row = list(reversed(self._row('H2', '倒序小区')))
+        response = self._upload(headers, [reversed_row])
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['success_count'], 1)
+        self.assertEqual(CarProject.objects.get(project_id='H2').project_name, '倒序小区')
+
+    def test_rejected_batch_writes_nothing(self):
+        """表头不对时，即使数据行完整也不能写进去任何一条"""
+        headers = [label for label in contract_headers('car-projects') if label != '备注']
+        rows = [self._row(f'H{i}', f'小区{i}')[:-1] for i in range(3)]
+        response = self._upload(headers, rows)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(CarProject.objects.filter(project_id__startswith='H').count(), 0)

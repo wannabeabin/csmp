@@ -13,7 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from ..models import BikeProjectFile, CarProjectFile
 from ..permissions import HasModelPermission
 from ..platform.audit import OperationLogMixin
-from ..platform.excel import ExcelExportMixin
+from ..exports.mixin import ExcelExportMixin
 from ..platform.files import FileUploadDownloadMixin
 from ..platform.scoping import ScopedQuerysetMixin
 from ..serializers import BikeProjectFileSerializer, CarProjectFileSerializer

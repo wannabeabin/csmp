@@ -5,10 +5,10 @@
 import io
 
 from django.contrib.auth.models import User
-from django.core.files.uploadedfile import SimpleUploadedFile
-from openpyxl import Workbook, load_workbook
+from openpyxl import load_workbook
 from rest_framework.test import APITestCase
 
+from .helpers import build_upload
 from core.models import (
     BusinessPartner,
     CarContract,
@@ -257,7 +257,7 @@ class ExportPermissionTests(FixBaseTests):
             'car_projects.export': 'all',
             'car_contracts.view': 'all',
         }))
-        response = self._as(user).get('/api/car-contracts/export/')
+        response = self._as(user).get('/api/car-contracts/export-excel/')
         self.assertEqual(response.status_code, 403)
 
 
@@ -345,18 +345,8 @@ class ProjectImportTests(FixBaseTests):
         return user
 
     def _upload(self, rows):
-        workbook = Workbook()
-        sheet = workbook.active
-        sheet.append(self.HEADERS)
-        for row in rows:
-            sheet.append(row)
-        buffer = io.BytesIO()
-        workbook.save(buffer)
-        buffer.seek(0)
-        return SimpleUploadedFile(
-            'data.xlsx', buffer.read(),
-            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        )
+        return build_upload('car-projects', rows, self.HEADERS, 'data.xlsx', marker_row=False)
+
 
     def test_single_header_row_is_imported(self):
         """用户删掉第 2 行「*必填」后，数据不能被整段跳过"""
@@ -506,16 +496,11 @@ class ImportScopeTests(FixBaseTests):
         }))
         CarProject.objects.create(project_id='IS1', project_name='导入小区')
 
-        workbook = Workbook()
-        sheet = workbook.active
-        sheet.append(['小区ID', '设备数量', '甲方', '乙方', '丙方', '合同编号'])
-        sheet.append(['IS1', 5, '甲方公司', '乙方公司', '', 'IMP-001', ])
-        buffer = io.BytesIO()
-        workbook.save(buffer)
-        buffer.seek(0)
-        upload = SimpleUploadedFile(
-            'c.xlsx', buffer.read(),
-            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        upload = build_upload(
+            'car-contracts',
+            [{'小区ID': 'IS1', '设备数量': 5, '甲方': '甲方公司',
+              '乙方': '乙方公司', '合同编号': 'IMP-001'}],
+            name='c.xlsx', marker_row=False,
         )
 
         response = self._as(user).post(
@@ -597,18 +582,8 @@ class ImportDateTests(FixBaseTests):
     ]
 
     def _upload(self, rows):
-        workbook = Workbook()
-        sheet = workbook.active
-        sheet.append(self.HEADERS)
-        for row in rows:
-            sheet.append(row)
-        buffer = io.BytesIO()
-        workbook.save(buffer)
-        buffer.seek(0)
-        return SimpleUploadedFile(
-            'd.xlsx', buffer.read(),
-            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        )
+        return build_upload('car-contracts', rows, self.HEADERS, 'd.xlsx')
+
 
     def _importer(self):
         user = self._user('fix_date_imp')

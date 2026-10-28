@@ -37,27 +37,12 @@ const toQueryString = (params = {}) => {
   return search.toString()
 }
 
-// 导出当前查询结果为 Excel（通用）
+// 导出当前查询结果为 Excel：后端复用列表的筛选与数据范围，
+// 因此导出的一定是用户当前看到的那一屏
 export const exportQueryExcel = (apiPath, params, defaultFilename) => {
   const queryStr = toQueryString(params)
   return downloadWithToken(
     `/api/${apiPath}/export-excel/?${queryStr}`,
     defaultFilename || '数据导出',
-  )
-}
-
-// 导出数据（按筛选条件，走后端模板字段）
-export const exportData = (dataType, params) => {
-  const queryStr = toQueryString(params)
-  // 用本地日期拼文件名：toISOString 是 UTC，北京时间 8 点前会写成昨天
-  const now = new Date()
-  const today = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('')
-  return downloadWithToken(
-    `/api/${dataType}/export/?${queryStr}`,
-    `${TYPE_NAMES[dataType] || '数据'}导出_${today}.xlsx`,
   )
 }

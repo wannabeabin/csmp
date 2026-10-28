@@ -10,7 +10,8 @@ from rest_framework.permissions import IsAuthenticated
 from ..models import BikeSettlement, CarSettlement
 from ..permissions import HasModelPermission
 from ..platform.audit import OperationLogMixin
-from ..platform.excel import AmountSummaryMixin, ExcelExportMixin
+from ..exports.mixin import ExcelExportMixin
+from ..platform.aggregate import AmountSummaryMixin
 from ..platform.scoping import ScopedQuerysetMixin
 from ..serializers import BikeSettlementSerializer, CarSettlementSerializer
 

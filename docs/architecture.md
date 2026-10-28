@@ -43,13 +43,13 @@
 | `config/startup.py` | 生产配置校验（密钥、主机名），只在启动时执行 | 请求期逻辑 |
 | `core/models.py` | 17 张表、6 个抽象基类、审计日志写入 | 权限判断、HTTP 逻辑 |
 | `core/serializers.py` | 字段映射、跨字段校验、类型字典 scope 校验、范围校验 | 数据库查询编排 |
-| `core/views/common.py` | 兼容别名：只 re-export 平台类，新代码不要从这里导入 | 模型、序列化器、业务规则 |
 | `core/platform/scoping.py` | 数据范围 Mixin：把范围落到 `get_queryset` | 权限定义 |
 | `core/platform/audit.py` | 审计 Mixin：增删改写 `OperationLog` | 导出、文件上传 |
-| `core/platform/excel.py` | 导出 Mixin、金额汇总、单元格转义、行数上限 | 业务查询编排 |
+| `core/platform/aggregate.py` | 列表金额汇总（筛选后全量，不是当前页） | 业务查询编排 |
 | `core/platform/files.py` | 上传/下载/移除、扩展名白名单、路径校验、共享引用 | 业务权限 |
 | `core/views/*.py` | 每个业务域的 CRUD、批量、文件端点 | 跨域事务 |
-| `core/import_export/` | 模板、导入、导出、表头契约、限额（schema / parsing / views 分包） | 前端展示格式 |
+| `core/exports/` | 字段契约、模板下载、列表导出（excel / mixin / template / contracts） | 导入模块 |
+| `core/imports/` | 表头核对、单元格解析、逐条写入（header / parsing / service / views） | 导出模块 |
 | `core/rbac.py` | 模块/动作/范围定义、并集、授予上限 | 查询过滤 |
 | `core/scoping.py` | 把范围落到 QuerySet 与单条校验 | 权限定义 |
 | `frontend/src/views/` | 页面与交互 | 安全判断（只做入口隐藏） |
@@ -153,18 +153,49 @@ POST /api/car-contracts/
 - 下载前对 `realpath` 做 `commonpath` 校验，拒绝越出 `MEDIA_ROOT` 的路径；`Content-Length` 以磁盘实际大小为准。
 - 上传限制：单文件 66MB，扩展名白名单排除 `html/svg/js` 等可执行内容。
 
-## 9. 导入导出
+## 9. 导出与导入
 
-三条链路，职责不同：
+两块**完全独立**，只共用一份字段契约 `core/exports/contracts.py`：导出用它生成模板，导入用它核对表头。
 
-| 链路 | 端点 | 用途 | 限额 |
-|------|------|------|------|
-| 列表导出 | `GET /api/{type}/export-excel/` | 当前筛选结果导出，列与页面一致 | 5 万行 |
-| 模板下载 | `GET /api/{type}/template/` | 只含表头与必填标记，不含业务数据 | — |
-| 导入 | `POST /api/{type}/import/` | 按表头名匹配，项目/合同幂等更新，结算判重跳过 | 5000 行 / 10MB / 解压 100MB |
-| 旧导出 | `GET /api/{type}/export/` | 结算页「按筛选导出」，独立列定义 | 5 万行 |
+```
+core/exports/                  core/imports/
+├── contracts.py  字段契约      ├── header.py    表头核对
+├── excel.py      工作簿构建     ├── parsing.py   单元格解析
+├── mixin.py      列表导出       ├── service.py   逐条写入
+└── template.py   模板下载       └── views.py     导入接口
+```
 
-支持导入的类型：`car-projects`、`bike-projects`、`car-contracts`、`bike-contracts`、`car-settlements`、`bike-settlements`。项目文件与杂项备查只有导出，没有导入。
+### 9.1 导出
+
+| 端点 | 用途 | 限额 |
+|------|------|------|
+| `GET /api/{type}/export-excel/` | 每个列表自带的导出动作 | 5 万行 |
+| `GET /api/{type}/template/` | 导入模板，只含表头与必填标记 | — |
+
+**数据导出不另建查询**：直接用列表那一条链路 —— 同一个 `get_queryset()`（自带数据范围）、同一个 `filter_queryset()`（自带全部筛选与搜索）、同一个序列化器（自带派生字段）。因此导出的必然是用户当前看到的那一屏，不存在「列表看不到、导出全都有」或「列表能筛、导出筛不到」。
+
+列由各 ViewSet 的 `EXPORT_COLUMNS` 声明，`core.tests.test_exchange_contracts` 会校验每个列名都在序列化器里，写错会直接测试失败。
+
+**模板由字段契约生成**：列名、必填标记、示例值都挂在 `FieldSpec` 上，字段增减不会让示例错位（早前示例是三条硬编码数组，加一列就整体偏移）。
+
+### 9.2 导入
+
+两步，顺序固定：
+
+1. **核对表头**（`core/imports/header.py`）
+   上传文件的第 1 行必须与契约的列名集合完全一致：缺列、多列、重复列都拒绝，**整批不写库**，返回具体哪几列有问题。只比对集合不比对顺序——按列名取数，用户拖列不影响结果。
+2. **逐条写入**（`core/imports/service.py`）
+   每条都走页面新增的同一条路径：同一个序列化器、同一套字段校验、同一个数据范围判断，只是不需要手工填。页面上存不进去的值，导入也一定存不进去。
+
+事务边界是单行：某行失败只跳过该行并报出行号与原因，不影响其他行。
+
+| 类型 | 重复导入的处理 |
+|------|----------------|
+| 项目 | 按 `project_id` 命中则更新 |
+| 合同 | 按 `project_id + contract_code` 命中则更新 |
+| 结算 | 按项目/类型/周期/金额/收款方整行判重，命中跳过 |
+
+限额：5000 行、10MB、解压后 100MB。支持的类型为项目、合同、结算各两条业务线；项目文件与杂项备查只有导出，没有导入。
 
 导出统一做公式注入防护：单元格以 `= + - @` 开头时前置单引号。
 
@@ -189,7 +220,7 @@ POST /api/car-contracts/
 | `core/serializers.py` | DTO + 校验器 | 字段名、必填、错误消息语义、校验顺序 |
 | `core/views/` | Controller / Handler | URL、HTTP 方法、状态码、响应结构 |
 | `core/rbac.py` + `scoping.py` | 权限服务 + 查询拦截 | 权限键、范围算法、fail-closed |
-| `core/import_export/` | 导入导出服务 | 表头名称、判重键、限额、错误格式 |
+| `core/exports/contracts.py` | 字段契约（模板列、必填、解析类型、示例） | 表头名称、判重键、限额、错误格式 |
 | `core/authentication.py` | 认证中间件 | `Token <key>` 头、30 天有效期 |
 | `frontend/` | 任意前端 | 可完全替换，只要遵守 API 契约 |
 

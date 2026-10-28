@@ -299,29 +299,6 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
-  /api/{data_type}/export/:
-    get:
-      operationId: export_retrieve
-      description: 按筛选条件导出 Excel
-      parameters:
-      - in: path
-        name: data_type
-        schema:
-          type: string
-        required: true
-      tags:
-      - export
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: {}
-          description: ''
   /api/password-reset/request/:
     post:
       operationId: password_reset_request_create
@@ -409,33 +386,6 @@ paths:
                 additionalProperties: {}
           description: ''
   /api/car-projects/:
-    post:
-      operationId: car_projects_create
-      description: 汽车项目 API
-      tags:
-      - 项目
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CarProjectRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/CarProjectRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/CarProjectRequest'
-        required: true
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CarProject'
-          description: ''
     get:
       operationId: car_projects_list
       description: 汽车项目 API
@@ -499,10 +449,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedCarProjectList'
           description: ''
+    post:
+      operationId: car_projects_create
+      description: 汽车项目 API
+      tags:
+      - 项目
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarProjectRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CarProjectRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CarProjectRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarProject'
+          description: ''
   /api/car-projects/export-excel/:
     get:
       operationId: car_projects_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 汽车项目 API
       tags:
       - 项目
       security:
@@ -591,29 +568,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarProject'
           description: ''
-    delete:
-      operationId: car_projects_destroy
-      description: |-
-        删除前检查业务引用
-
-        db_constraint=False 的外键不会在数据库层拦住删除，必须显式检查。
-        检查放在 destroy 而不是 perform_destroy：后者在审计 mixin 之后执行，
-        会先写一条「已删除」日志再失败，日志就与实际状态不符了。
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 汽车项目 的 唯一整数值。
-        required: true
-      tags:
-      - 项目
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: car_projects_update
       description: 汽车项目 API
@@ -648,34 +602,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarProject'
           description: ''
-  /api/bike-projects/:
-    post:
-      operationId: bike_projects_create
-      description: 单车项目 API
+    delete:
+      operationId: car_projects_destroy
+      description: |-
+        删除前检查业务引用
+
+        db_constraint=False 的外键不会在数据库层拦住删除，必须显式检查。
+        检查放在 destroy 而不是 perform_destroy：后者在审计 mixin 之后执行，
+        会先写一条「已删除」日志再失败，日志就与实际状态不符了。
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 汽车项目 的 唯一整数值。
+        required: true
       tags:
       - 项目
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BikeProjectRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/BikeProjectRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/BikeProjectRequest'
-        required: true
       security:
       - tokenAuth: []
       - cookieAuth: []
       responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BikeProject'
-          description: ''
+        '204':
+          description: No response body
+  /api/bike-projects/:
     get:
       operationId: bike_projects_list
       description: 单车项目 API
@@ -739,10 +689,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedBikeProjectList'
           description: ''
+    post:
+      operationId: bike_projects_create
+      description: 单车项目 API
+      tags:
+      - 项目
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BikeProjectRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BikeProjectRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BikeProjectRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BikeProject'
+          description: ''
   /api/bike-projects/export-excel/:
     get:
       operationId: bike_projects_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 单车项目 API
       tags:
       - 项目
       security:
@@ -831,29 +808,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeProject'
           description: ''
-    delete:
-      operationId: bike_projects_destroy
-      description: |-
-        删除前检查业务引用
-
-        db_constraint=False 的外键不会在数据库层拦住删除，必须显式检查。
-        检查放在 destroy 而不是 perform_destroy：后者在审计 mixin 之后执行，
-        会先写一条「已删除」日志再失败，日志就与实际状态不符了。
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 单车项目 的 唯一整数值。
-        required: true
-      tags:
-      - 项目
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: bike_projects_update
       description: 单车项目 API
@@ -888,34 +842,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeProject'
           description: ''
-  /api/car-contracts/:
-    post:
-      operationId: car_contracts_create
-      description: 汽车合同 API
-      tags:
-      - 合同
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CarContractRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/CarContractRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/CarContractRequest'
+    delete:
+      operationId: bike_projects_destroy
+      description: |-
+        删除前检查业务引用
+
+        db_constraint=False 的外键不会在数据库层拦住删除，必须显式检查。
+        检查放在 destroy 而不是 perform_destroy：后者在审计 mixin 之后执行，
+        会先写一条「已删除」日志再失败，日志就与实际状态不符了。
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 单车项目 的 唯一整数值。
         required: true
+      tags:
+      - 项目
       security:
       - tokenAuth: []
       - cookieAuth: []
       responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CarContract'
-          description: ''
+        '204':
+          description: No response body
+  /api/car-contracts/:
     get:
       operationId: car_contracts_list
       description: 汽车合同 API
@@ -1007,6 +957,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedCarContractList'
           description: ''
+    post:
+      operationId: car_contracts_create
+      description: 汽车合同 API
+      tags:
+      - 合同
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarContractRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CarContractRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CarContractRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarContract'
+          description: ''
   /api/car-contracts/batch-create/:
     post:
       operationId: car_contracts_batch_create_create
@@ -1091,7 +1068,7 @@ paths:
   /api/car-contracts/export-excel/:
     get:
       operationId: car_contracts_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 汽车合同 API
       tags:
       - 合同
       security:
@@ -1160,24 +1137,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarContract'
           description: ''
-    delete:
-      operationId: car_contracts_destroy
-      description: 汽车合同 API
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 汽车合同 的 唯一整数值。
-        required: true
-      tags:
-      - 合同
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: car_contracts_update
       description: 汽车合同 API
@@ -1212,6 +1171,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarContract'
           description: ''
+    delete:
+      operationId: car_contracts_destroy
+      description: 汽车合同 API
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 汽车合同 的 唯一整数值。
+        required: true
+      tags:
+      - 合同
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/car-contracts/{id}/download-file/:
     get:
       operationId: car_contracts_download_file_retrieve
@@ -1303,33 +1280,6 @@ paths:
                 $ref: '#/components/schemas/CarContract'
           description: ''
   /api/bike-contracts/:
-    post:
-      operationId: bike_contracts_create
-      description: 单车合同 API
-      tags:
-      - 合同
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BikeContractRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/BikeContractRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/BikeContractRequest'
-        required: true
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BikeContract'
-          description: ''
     get:
       operationId: bike_contracts_list
       description: 单车合同 API
@@ -1421,6 +1371,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedBikeContractList'
           description: ''
+    post:
+      operationId: bike_contracts_create
+      description: 单车合同 API
+      tags:
+      - 合同
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BikeContractRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BikeContractRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BikeContractRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BikeContract'
+          description: ''
   /api/bike-contracts/batch-create/:
     post:
       operationId: bike_contracts_batch_create_create
@@ -1505,7 +1482,7 @@ paths:
   /api/bike-contracts/export-excel/:
     get:
       operationId: bike_contracts_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 单车合同 API
       tags:
       - 合同
       security:
@@ -1574,24 +1551,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeContract'
           description: ''
-    delete:
-      operationId: bike_contracts_destroy
-      description: 单车合同 API
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 单车合同 的 唯一整数值。
-        required: true
-      tags:
-      - 合同
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: bike_contracts_update
       description: 单车合同 API
@@ -1626,6 +1585,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeContract'
           description: ''
+    delete:
+      operationId: bike_contracts_destroy
+      description: 单车合同 API
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 单车合同 的 唯一整数值。
+        required: true
+      tags:
+      - 合同
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/bike-contracts/{id}/download-file/:
     get:
       operationId: bike_contracts_download_file_retrieve
@@ -1717,33 +1694,6 @@ paths:
                 $ref: '#/components/schemas/BikeContract'
           description: ''
   /api/car-settlements/:
-    post:
-      operationId: car_settlements_create
-      description: 汽车结算 API
-      tags:
-      - 结算
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CarSettlementRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/CarSettlementRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/CarSettlementRequest'
-        required: true
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CarSettlement'
-          description: ''
     get:
       operationId: car_settlements_list
       description: 汽车结算 API
@@ -1808,10 +1758,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedCarSettlementList'
           description: ''
+    post:
+      operationId: car_settlements_create
+      description: 汽车结算 API
+      tags:
+      - 结算
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarSettlementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CarSettlementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CarSettlementRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarSettlement'
+          description: ''
   /api/car-settlements/export-excel/:
     get:
       operationId: car_settlements_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 汽车结算 API
       tags:
       - 结算
       security:
@@ -1880,24 +1857,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarSettlement'
           description: ''
-    delete:
-      operationId: car_settlements_destroy
-      description: 汽车结算 API
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 汽车结算 的 唯一整数值。
-        required: true
-      tags:
-      - 结算
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: car_settlements_update
       description: 汽车结算 API
@@ -1932,34 +1891,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarSettlement'
           description: ''
-  /api/bike-settlements/:
-    post:
-      operationId: bike_settlements_create
-      description: 单车结算 API
+    delete:
+      operationId: car_settlements_destroy
+      description: 汽车结算 API
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 汽车结算 的 唯一整数值。
+        required: true
       tags:
       - 结算
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BikeSettlementRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/BikeSettlementRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/BikeSettlementRequest'
-        required: true
       security:
       - tokenAuth: []
       - cookieAuth: []
       responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BikeSettlement'
-          description: ''
+        '204':
+          description: No response body
+  /api/bike-settlements/:
     get:
       operationId: bike_settlements_list
       description: 单车结算 API
@@ -2024,10 +1974,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedBikeSettlementList'
           description: ''
+    post:
+      operationId: bike_settlements_create
+      description: 单车结算 API
+      tags:
+      - 结算
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BikeSettlementRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BikeSettlementRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BikeSettlementRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BikeSettlement'
+          description: ''
   /api/bike-settlements/export-excel/:
     get:
       operationId: bike_settlements_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 单车结算 API
       tags:
       - 结算
       security:
@@ -2096,24 +2073,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeSettlement'
           description: ''
-    delete:
-      operationId: bike_settlements_destroy
-      description: 单车结算 API
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 单车结算 的 唯一整数值。
-        required: true
-      tags:
-      - 结算
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: bike_settlements_update
       description: 单车结算 API
@@ -2148,34 +2107,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeSettlement'
           description: ''
-  /api/car-investments/:
-    post:
-      operationId: car_investments_create
-      description: 汽车项目投入 API
-      tags:
-      - 投入
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CarProjectInvestmentRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/CarProjectInvestmentRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/CarProjectInvestmentRequest'
+    delete:
+      operationId: bike_settlements_destroy
+      description: 单车结算 API
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 单车结算 的 唯一整数值。
         required: true
+      tags:
+      - 结算
       security:
       - tokenAuth: []
       - cookieAuth: []
       responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CarProjectInvestment'
-          description: ''
+        '204':
+          description: No response body
+  /api/car-investments/:
     get:
       operationId: car_investments_list
       description: 汽车项目投入 API
@@ -2236,10 +2186,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedCarProjectInvestmentList'
           description: ''
+    post:
+      operationId: car_investments_create
+      description: 汽车项目投入 API
+      tags:
+      - 投入
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarProjectInvestmentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CarProjectInvestmentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CarProjectInvestmentRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarProjectInvestment'
+          description: ''
   /api/car-investments/export-excel/:
     get:
       operationId: car_investments_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 汽车项目投入 API
       tags:
       - 投入
       security:
@@ -2308,24 +2285,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarProjectInvestment'
           description: ''
-    delete:
-      operationId: car_investments_destroy
-      description: 汽车项目投入 API
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 汽车项目投入 的 唯一整数值。
-        required: true
-      tags:
-      - 投入
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: car_investments_update
       description: 汽车项目投入 API
@@ -2360,34 +2319,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarProjectInvestment'
           description: ''
-  /api/bike-investments/:
-    post:
-      operationId: bike_investments_create
-      description: 单车项目投入 API
+    delete:
+      operationId: car_investments_destroy
+      description: 汽车项目投入 API
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 汽车项目投入 的 唯一整数值。
+        required: true
       tags:
       - 投入
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BikeProjectInvestmentRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/BikeProjectInvestmentRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/BikeProjectInvestmentRequest'
-        required: true
       security:
       - tokenAuth: []
       - cookieAuth: []
       responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BikeProjectInvestment'
-          description: ''
+        '204':
+          description: No response body
+  /api/bike-investments/:
     get:
       operationId: bike_investments_list
       description: 单车项目投入 API
@@ -2448,10 +2398,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedBikeProjectInvestmentList'
           description: ''
+    post:
+      operationId: bike_investments_create
+      description: 单车项目投入 API
+      tags:
+      - 投入
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BikeProjectInvestmentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BikeProjectInvestmentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BikeProjectInvestmentRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BikeProjectInvestment'
+          description: ''
   /api/bike-investments/export-excel/:
     get:
       operationId: bike_investments_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 单车项目投入 API
       tags:
       - 投入
       security:
@@ -2520,24 +2497,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeProjectInvestment'
           description: ''
-    delete:
-      operationId: bike_investments_destroy
-      description: 单车项目投入 API
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 单车项目投入 的 唯一整数值。
-        required: true
-      tags:
-      - 投入
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: bike_investments_update
       description: 单车项目投入 API
@@ -2572,34 +2531,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeProjectInvestment'
           description: ''
-  /api/car-project-files/:
-    post:
-      operationId: car_project_files_create
-      description: 汽车项目文件 API
-      tags:
-      - 项目文件
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CarProjectFileRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/CarProjectFileRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/CarProjectFileRequest'
+    delete:
+      operationId: bike_investments_destroy
+      description: 单车项目投入 API
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 单车项目投入 的 唯一整数值。
         required: true
+      tags:
+      - 投入
       security:
       - tokenAuth: []
       - cookieAuth: []
       responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CarProjectFile'
-          description: ''
+        '204':
+          description: No response body
+  /api/car-project-files/:
     get:
       operationId: car_project_files_list
       description: 汽车项目文件 API
@@ -2650,10 +2600,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedCarProjectFileList'
           description: ''
+    post:
+      operationId: car_project_files_create
+      description: 汽车项目文件 API
+      tags:
+      - 项目文件
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CarProjectFileRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CarProjectFileRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CarProjectFileRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CarProjectFile'
+          description: ''
   /api/car-project-files/export-excel/:
     get:
       operationId: car_project_files_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 汽车项目文件 API
       tags:
       - 项目文件
       security:
@@ -2722,24 +2699,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarProjectFile'
           description: ''
-    delete:
-      operationId: car_project_files_destroy
-      description: 汽车项目文件 API
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 汽车项目文件 的 唯一整数值。
-        required: true
-      tags:
-      - 项目文件
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: car_project_files_update
       description: 汽车项目文件 API
@@ -2774,6 +2733,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/CarProjectFile'
           description: ''
+    delete:
+      operationId: car_project_files_destroy
+      description: 汽车项目文件 API
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 汽车项目文件 的 唯一整数值。
+        required: true
+      tags:
+      - 项目文件
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/car-project-files/{id}/download-file/:
     get:
       operationId: car_project_files_download_file_retrieve
@@ -2865,33 +2842,6 @@ paths:
                 $ref: '#/components/schemas/CarProjectFile'
           description: ''
   /api/bike-project-files/:
-    post:
-      operationId: bike_project_files_create
-      description: 单车项目文件 API
-      tags:
-      - 项目文件
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BikeProjectFileRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/BikeProjectFileRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/BikeProjectFileRequest'
-        required: true
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BikeProjectFile'
-          description: ''
     get:
       operationId: bike_project_files_list
       description: 单车项目文件 API
@@ -2942,10 +2892,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedBikeProjectFileList'
           description: ''
+    post:
+      operationId: bike_project_files_create
+      description: 单车项目文件 API
+      tags:
+      - 项目文件
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BikeProjectFileRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BikeProjectFileRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BikeProjectFileRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BikeProjectFile'
+          description: ''
   /api/bike-project-files/export-excel/:
     get:
       operationId: bike_project_files_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 单车项目文件 API
       tags:
       - 项目文件
       security:
@@ -3014,24 +2991,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeProjectFile'
           description: ''
-    delete:
-      operationId: bike_project_files_destroy
-      description: 单车项目文件 API
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 单车项目文件 的 唯一整数值。
-        required: true
-      tags:
-      - 项目文件
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: bike_project_files_update
       description: 单车项目文件 API
@@ -3066,6 +3025,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/BikeProjectFile'
           description: ''
+    delete:
+      operationId: bike_project_files_destroy
+      description: 单车项目文件 API
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 单车项目文件 的 唯一整数值。
+        required: true
+      tags:
+      - 项目文件
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/bike-project-files/{id}/download-file/:
     get:
       operationId: bike_project_files_download_file_retrieve
@@ -3157,33 +3134,6 @@ paths:
                 $ref: '#/components/schemas/BikeProjectFile'
           description: ''
   /api/misc-records/:
-    post:
-      operationId: misc_records_create
-      description: 杂项备查 API
-      tags:
-      - misc-records
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MiscRecordRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/MiscRecordRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/MiscRecordRequest'
-        required: true
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MiscRecord'
-          description: ''
     get:
       operationId: misc_records_list
       description: 杂项备查 API
@@ -3228,10 +3178,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedMiscRecordList'
           description: ''
+    post:
+      operationId: misc_records_create
+      description: 杂项备查 API
+      tags:
+      - misc-records
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MiscRecordRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MiscRecordRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MiscRecordRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MiscRecord'
+          description: ''
   /api/misc-records/export-excel/:
     get:
       operationId: misc_records_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 杂项备查 API
       tags:
       - misc-records
       security:
@@ -3300,24 +3277,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/MiscRecord'
           description: ''
-    delete:
-      operationId: misc_records_destroy
-      description: 杂项备查 API
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 杂项备查 的 唯一整数值。
-        required: true
-      tags:
-      - misc-records
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: misc_records_update
       description: 杂项备查 API
@@ -3352,6 +3311,24 @@ paths:
               schema:
                 $ref: '#/components/schemas/MiscRecord'
           description: ''
+    delete:
+      operationId: misc_records_destroy
+      description: 杂项备查 API
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 杂项备查 的 唯一整数值。
+        required: true
+      tags:
+      - misc-records
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/misc-records/{id}/download-file/:
     get:
       operationId: misc_records_download_file_retrieve
@@ -3443,33 +3420,6 @@ paths:
                 $ref: '#/components/schemas/MiscRecord'
           description: ''
   /api/business-partners/:
-    post:
-      operationId: business_partners_create
-      description: 往来单位管理
-      tags:
-      - 往来单位
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BusinessPartnerRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/BusinessPartnerRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/BusinessPartnerRequest'
-        required: true
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BusinessPartner'
-          description: ''
     get:
       operationId: business_partners_list
       description: 往来单位管理
@@ -3514,6 +3464,33 @@ paths:
               schema:
                 $ref: '#/components/schemas/PaginatedBusinessPartnerList'
           description: ''
+    post:
+      operationId: business_partners_create
+      description: 往来单位管理
+      tags:
+      - 往来单位
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BusinessPartnerRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BusinessPartnerRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BusinessPartnerRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessPartner'
+          description: ''
   /api/business-partners/active/:
     get:
       operationId: business_partners_active_retrieve
@@ -3539,7 +3516,7 @@ paths:
   /api/business-partners/export-excel/:
     get:
       operationId: business_partners_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 往来单位管理
       tags:
       - 往来单位
       security:
@@ -3608,29 +3585,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/BusinessPartner'
           description: ''
-    delete:
-      operationId: business_partners_destroy
-      description: |-
-        往来单位是主数据，只允许停用，不提供删除
-
-        本表不再被业务表引用，删掉不会破坏历史单据；但一条单位记录
-        带着统一社会信用代码、地址、联系人等长期维护的信息，误删后
-        要重新收集，而停用已经能达到「下拉里不再出现」的目的。
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 往来单位 的 唯一整数值。
-        required: true
-      tags:
-      - 往来单位
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: business_partners_update
       description: 往来单位管理
@@ -3665,6 +3619,29 @@ paths:
               schema:
                 $ref: '#/components/schemas/BusinessPartner'
           description: ''
+    delete:
+      operationId: business_partners_destroy
+      description: |-
+        往来单位是主数据，只允许停用，不提供删除
+
+        本表不再被业务表引用，删掉不会破坏历史单据；但一条单位记录
+        带着统一社会信用代码、地址、联系人等长期维护的信息，误删后
+        要重新收集，而停用已经能达到「下拉里不再出现」的目的。
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 往来单位 的 唯一整数值。
+        required: true
+      tags:
+      - 往来单位
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/operation-logs/:
     get:
       operationId: operation_logs_list
@@ -3797,7 +3774,7 @@ paths:
   /api/operation-logs/export-excel/:
     get:
       operationId: operation_logs_export_excel_retrieve
-      description: 导出当前查询结果为 Excel — 使用与 list 相同的过滤/搜索/排序逻辑
+      description: 操作日志 API（只读）
       tags:
       - 系统
       security:
@@ -3856,6 +3833,22 @@ paths:
                 additionalProperties: {}
           description: ''
   /api/users/:
+    get:
+      operationId: users_list
+      description: 用户列表（分页）
+      tags:
+      - users
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
     post:
       operationId: users_create
       description: 创建用户
@@ -3880,22 +3873,6 @@ paths:
       - cookieAuth: []
       responses:
         '201':
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: {}
-          description: ''
-    get:
-      operationId: users_list
-      description: 用户列表（分页）
-      tags:
-      - users
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '200':
           content:
             application/json:
               schema:
@@ -3953,29 +3930,6 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
-    delete:
-      operationId: users_destroy
-      description: 删除用户
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 用户 的 唯一整数值。
-        required: true
-      - in: path
-        name: pk
-        schema:
-          type: string
-        required: true
-      tags:
-      - users
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: users_update
       description: 更新用户信息和权限
@@ -4018,34 +3972,30 @@ paths:
                 type: object
                 additionalProperties: {}
           description: ''
-  /api/roles/:
-    post:
-      operationId: roles_create
-      description: 角色管理
-      tags:
-      - roles
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RoleRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/RoleRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/RoleRequest'
+    delete:
+      operationId: users_destroy
+      description: 删除用户
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 用户 的 唯一整数值。
         required: true
+      - in: path
+        name: pk
+        schema:
+          type: string
+        required: true
+      tags:
+      - users
       security:
       - tokenAuth: []
       - cookieAuth: []
       responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Role'
-          description: ''
+        '204':
+          description: No response body
+  /api/roles/:
     get:
       operationId: roles_list
       description: 角色管理
@@ -4085,6 +4035,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedRoleList'
+          description: ''
+    post:
+      operationId: roles_create
+      description: 角色管理
+      tags:
+      - roles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RoleRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RoleRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
           description: ''
   /api/roles/{id}/:
     get:
@@ -4142,24 +4119,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/Role'
           description: ''
-    delete:
-      operationId: roles_destroy
-      description: 角色管理
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 角色 的 唯一整数值。
-        required: true
-      tags:
-      - roles
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: roles_update
       description: 角色管理
@@ -4194,34 +4153,25 @@ paths:
               schema:
                 $ref: '#/components/schemas/Role'
           description: ''
-  /api/business-types/:
-    post:
-      operationId: business_types_create
-      description: 类型字典的增删改查
-      tags:
-      - business-types
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BusinessTypeRequest'
-          application/x-www-form-urlencoded:
-            schema:
-              $ref: '#/components/schemas/BusinessTypeRequest'
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/BusinessTypeRequest'
+    delete:
+      operationId: roles_destroy
+      description: 角色管理
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 角色 的 唯一整数值。
         required: true
+      tags:
+      - roles
       security:
       - tokenAuth: []
       - cookieAuth: []
       responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BusinessType'
-          description: ''
+        '204':
+          description: No response body
+  /api/business-types/:
     get:
       operationId: business_types_list
       description: 类型字典的增删改查
@@ -4261,6 +4211,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedBusinessTypeList'
+          description: ''
+    post:
+      operationId: business_types_create
+      description: 类型字典的增删改查
+      tags:
+      - business-types
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BusinessTypeRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BusinessTypeRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BusinessTypeRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessType'
           description: ''
   /api/business-types/{id}/:
     get:
@@ -4318,27 +4295,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/BusinessType'
           description: ''
-    delete:
-      operationId: business_types_destroy
-      description: |-
-        已被结算引用时只能停用，不能删除
-
-        外键是 PROTECT，硬删会直接抛 ProtectedError；这里先给出可读提示。
-      parameters:
-      - in: path
-        name: id
-        schema:
-          type: integer
-        description: 标识此 类型字典 的 唯一整数值。
-        required: true
-      tags:
-      - business-types
-      security:
-      - tokenAuth: []
-      - cookieAuth: []
-      responses:
-        '204':
-          description: No response body
     put:
       operationId: business_types_update
       description: 类型字典的增删改查
@@ -4373,6 +4329,27 @@ paths:
               schema:
                 $ref: '#/components/schemas/BusinessType'
           description: ''
+    delete:
+      operationId: business_types_destroy
+      description: |-
+        已被结算引用时只能停用，不能删除
+
+        外键是 PROTECT，硬删会直接抛 ProtectedError；这里先给出可读提示。
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 类型字典 的 唯一整数值。
+        required: true
+      tags:
+      - business-types
+      security:
+      - tokenAuth: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
 components:
   schemas:
     ActionEnum:

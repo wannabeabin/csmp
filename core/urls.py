@@ -19,7 +19,8 @@ from .views import (
 )
 from .auth_api import LoginView, LogoutView, UserInfoView
 from .warning_api import ContractExpiryWarningView
-from .import_export_api import TemplateDownloadView, ImportView, ExportView
+from .exports.template import TemplateDownloadView
+from .imports.views import ImportView
 from .meta_api import (
     BusinessTypeOptionsView, PermissionMetaView,
     OperationLogTableMetaView, PermissionMatrixMetaView, HealthView,
@@ -98,10 +99,9 @@ urlpatterns = [
     path('meta/log-tables/', OperationLogTableMetaView.as_view(), name='meta-log-tables'),
     path('meta/permission-matrix/', PermissionMatrixMetaView.as_view(), name='meta-permission-matrix'),
 
-    # 导入导出
+    # 导入（导出走各列表的 export-excel 动作，不另设接口）
     path('<str:data_type>/template/', TemplateDownloadView.as_view(), name='template-download'),
     path('<str:data_type>/import/', ImportView.as_view(), name='data-import'),
-    path('<str:data_type>/export/', ExportView.as_view(), name='data-export'),
 
     # 密码重置
     path('password-reset/request/', PasswordResetRequestView.as_view(), name='password-reset-request'),

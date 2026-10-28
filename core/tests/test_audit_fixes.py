@@ -11,7 +11,7 @@ import json
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
-from core.import_export.parsing import _resolve_fee_type
+from core.imports.service import resolve_fee_type
 from core.models import (
     BusinessType, CarContract, CarProject, CarProjectFile, PasswordResetRequest,
     Role, UserProfile,
@@ -141,7 +141,7 @@ class SettlementTypeScopeTests(AuditBaseTests):
         """两组都有「其他」时，导入结算必须取结算组那一条"""
         settlement_other = BusinessType.objects.create(name='其他', scope='settlement')
         BusinessType.objects.create(name='其他', scope='investment')
-        self.assertEqual(_resolve_fee_type('其他'), settlement_other.id)
+        self.assertEqual(resolve_fee_type('其他'), settlement_other.id)
 
 
 class PasswordResetPermissionTests(AuditBaseTests):
@@ -227,7 +227,7 @@ class BatchUploadFilenameTests(AuditBaseTests):
 
 
 class LegacySettlementExportTests(AuditBaseTests):
-    """/api/{type}/export/ 旧导出接口——结算页「按筛选导出」按钮的入口"""
+    """结算导出：列由列表的 EXPORT_COLUMNS 决定，与列表同一条查询链路"""
 
     def setUp(self):
         super().setUp()
@@ -248,7 +248,7 @@ class LegacySettlementExportTests(AuditBaseTests):
 
         from openpyxl import load_workbook
 
-        response = self.client.get(f'/api/{data_type}/export/')
+        response = self.client.get(f'/api/{data_type}/export-excel/')
         self.assertEqual(response.status_code, 200)
         ws = load_workbook(io.BytesIO(response.content)).active
         return [cell.value for cell in ws[1]], [cell.value for cell in ws[2]]
@@ -268,7 +268,7 @@ class LegacySettlementExportTests(AuditBaseTests):
         from core.models import BikeSettlement
 
         BikeSettlement.objects.all().delete()
-        response = self.client.get('/api/bike-settlements/export/')
+        response = self.client.get('/api/bike-settlements/export-excel/')
         self.assertEqual(response.status_code, 200)
 
 

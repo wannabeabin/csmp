@@ -74,7 +74,8 @@
 │   ├── views/                     # 视图层（按业务域拆分）
 │   ├── auth_api.py                # 认证
 │   ├── warning_api.py             # 合同到期预警
-│   ├── import_export/             # Excel 导入导出（schema/parsing/视图）
+│   ├── exports/                   # 导出：字段契约、模板、列表导出
+│   ├── imports/                   # 导入：表头核对、解析、逐条写入
 │   ├── type_api.py                # 类型字典
 │   ├── user_api.py                # 用户管理
 │   ├── role_api.py                # 角色管理

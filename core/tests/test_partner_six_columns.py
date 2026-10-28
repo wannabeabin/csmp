@@ -226,20 +226,9 @@ SETTLEMENT_HEADERS = [
 
 
 def _build_xlsx(headers, rows):
-    import io
+    from .helpers import build_xlsx
 
-    from openpyxl import Workbook
-
-    wb = Workbook()
-    ws = wb.active
-    ws.append(headers)
-    ws.append([''] * len(headers))  # 必填标记行，导入时跳过
-    for row in rows:
-        ws.append(row)
-    buffer = io.BytesIO()
-    wb.save(buffer)
-    buffer.seek(0)
-    return buffer.getvalue()
+    return build_xlsx('car-settlements', rows, headers)
 
 
 class SettlementImportSixColumnsTests(SixColumnBaseTests):

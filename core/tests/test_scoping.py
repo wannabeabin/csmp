@@ -121,7 +121,7 @@ class OwnScopeTests(ScopeBaseTests):
         self.assertEqual([item['project_id'] for item in r.data], ['SA1'])
 
     def test_export_follows_scope(self):
-        r = self._as(self.owner_a).get('/api/car-contracts/export/')
+        r = self._as(self.owner_a).get('/api/car-contracts/export-excel/')
         self.assertEqual(r.status_code, 200)
 
         import io

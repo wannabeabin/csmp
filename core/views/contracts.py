@@ -6,7 +6,6 @@ import posixpath
 import uuid
 
 from django.conf import settings
-from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.http import Http404
 from django.utils import timezone
@@ -22,7 +21,7 @@ from rest_framework.response import Response
 from ..models import BikeContract, CarContract
 from ..permissions import HasModelPermission
 from ..platform.audit import OperationLogMixin
-from ..platform.excel import ExcelExportMixin
+from ..exports.mixin import ExcelExportMixin
 from ..platform.files import FileUploadDownloadMixin, _check_upload_ext
 from ..platform.scoping import ScopedQuerysetMixin
 from ..serializers import (

@@ -66,13 +66,6 @@
           >
             <el-icon><Upload /></el-icon>导入
           </el-button>
-          <el-button
-            v-if="canExport"
-            type="success"
-            @click="handleExport"
-          >
-            <el-icon><Download /></el-icon>导出
-          </el-button>
         </div>
         <div class="toolbar-right">
           <span class="toolbar-count">
@@ -350,7 +343,6 @@ import {
   createSettlement,
   updateSettlement,
   deleteSettlement,
-  exportData,
   exportQueryExcel,
   getActiveBusinessPartners,
   getBusinessTypeOptions,
@@ -697,18 +689,6 @@ const settleFilterParams = () => {
     params.period_end = filterForm.period_range[1]
   }
   return params
-}
-
-const handleExport = async () => {
-  const dataType = `${props.settlementType}-settlements`
-  try {
-    // 必须等下载真正完成再提示：原实现同步弹「导出中」，
-    // 后端 403/参数错误时同样提示成功，用户拿不到文件也不知道原因
-    await exportData(dataType, settleFilterParams())
-    ElMessage.success('导出成功')
-  } catch (e) {
-    // 错误提示由请求拦截器统一弹出
-  }
 }
 
 // 导出Excel（查询结果）

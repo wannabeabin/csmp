@@ -60,13 +60,13 @@
 | `config/startup.py` | 生产配置校验（密钥、主机名），只在启动时执行 | 请求期逻辑 |
 | `core/models.py` | 17 张表、6 个抽象基类、审计日志写入 | 权限判断、HTTP 逻辑 |
 | `core/serializers.py` | 字段映射、跨字段校验、类型字典 scope 校验、范围校验 | 数据库查询编排 |
-| `core/views/common.py` | 兼容别名：只 re-export 平台类，新代码不要从这里导入 | 模型、序列化器、业务规则 |
 | `core/platform/scoping.py` | 数据范围 Mixin：把范围落到 `get_queryset` | 权限定义 |
 | `core/platform/audit.py` | 审计 Mixin：增删改写 `OperationLog` | 导出、文件上传 |
-| `core/platform/excel.py` | 导出 Mixin、金额汇总、单元格转义、行数上限 | 业务查询编排 |
+| `core/platform/aggregate.py` | 列表金额汇总（筛选后全量，不是当前页） | 业务查询编排 |
 | `core/platform/files.py` | 上传/下载/移除、扩展名白名单、路径校验、共享引用 | 业务权限 |
 | `core/views/*.py` | 每个业务域的 CRUD、批量、文件端点 | 跨域事务 |
-| `core/import_export/` | 模板、导入、导出、表头契约、限额（schema / parsing / views 分包） | 前端展示格式 |
+| `core/exports/` | 字段契约、模板下载、列表导出（excel / mixin / template / contracts） | 导入模块 |
+| `core/imports/` | 表头核对、单元格解析、逐条写入（header / parsing / service / views） | 导出模块 |
 | `core/rbac.py` | 模块/动作/范围定义、并集、授予上限 | 查询过滤 |
 | `core/scoping.py` | 把范围落到 QuerySet 与单条校验 | 权限定义 |
 | `frontend/src/views/` | 页面与交互 | 安全判断（只做入口隐藏） |
@@ -1203,7 +1203,10 @@ PUT /api/car-contracts/batch-update/
 | 逐行提交 | 单行失败不影响其他行 |
 | 错误最多返回 100 条 | 其余只计数 |
 
-实现：`core/import_export/import_view.py`。
+实现：`core/imports/header.py`（表头核对）、`core/imports/service.py`（逐条写入）。
+
+**表头核对**：上传文件的列名集合必须与模板完全一致，缺列/多列/重复列整批拒绝，一条不写。
+只比集合不比顺序——导入按列名取数，拖列不影响结果。
 
 ### 11. 删除与文件生命周期
 
@@ -1531,15 +1534,43 @@ Authorization: Token 9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b
 | GET | `/api/password-reset/list/` | 仅超管 | 申请列表；7 天内可查看临时密码 |
 | POST | `/api/password-reset/{id}/handle/` | 仅超管 | 处理 `{action: "approve"\|"reject", remark}` |
 
-#### 3.9 导入导出
+#### 3.9 模板与导入
+
+数据导出不在这里——每个列表自带 `GET /api/{type}/export-excel/`（见上文各业务章节），导出内容就是列表当前筛选结果。
 
 | 方法 | 路径 | 权限 | 说明 |
 |------|------|------|------|
-| GET | `/api/{data_type}/template/` | `view` 或 `import` 任一 | 下载模板，不含业务数据 |
-| POST | `/api/{data_type}/import/` | `{module}.import` | 上传 `.xlsx`，逐行导入 |
-| GET | `/api/{data_type}/export/` | `{module}.export` | 按筛选导出（结算页使用） |
+| GET | `/api/{data_type}/template/` | `view` 或 `import` 任一 | 下载模板，只含表头与必填标记 |
+| POST | `/api/{data_type}/import/` | `{module}.import` | 上传 `.xlsx`，核对表头后逐条写入 |
 
 `data_type` 取值：`car-projects`、`bike-projects`、`car-contracts`、`bike-contracts`、`car-settlements`、`bike-settlements`。
+
+**导入的两步语义**
+
+1. 表头必须与模板完全一致（列名集合相同）。缺列、多列、重复列一律返回 400，**一条都不写**：
+
+   ```json
+   {
+     "error": "表头与模板不一致，缺少列：备注（请重新下载模板，不要删减列）",
+     "errors": ["表头与模板不一致，缺少列：备注（请重新下载模板，不要删减列）"]
+   }
+   ```
+
+2. 表头通过后逐条写入，每条都走页面新增的同一条序列化器路径：
+
+   ```json
+   {
+     "message": "导入完成，成功新增 3 条，更新 1 条，跳过重复 2 条，失败 1 条",
+     "success_count": 4,
+     "created_count": 3,
+     "updated_count": 1,
+     "skipped_count": 2,
+     "error_count": 1,
+     "errors": ["第7行：金额格式不正确：1200元"]
+   }
+   ```
+
+   `errors` 最多返回 100 条，其余只计数；行号是 Excel 里的真实行号（空行不占额度但仍计数）。
 
 ### 4. 批量新增合同
 
@@ -1707,7 +1738,7 @@ POST /api/car-contracts/{id}/remove-file/
 - 合同：`小区ID`、`设备数量`、`甲方（付款方）`、`乙方（收款方）`、`丙方`、`合同编号`、`合同名称`、`合同类型`、`状态`、`签订日期`、`开始日期`、`结束日期`、`押金金额`、`押金状态`、`押金支付日期`、`押金退还日期`、`备注`
 - 结算：`小区ID`、`费用类型`、`结算开始日期`、`结算结束日期`、`金额`、`收款方名称`、`收款开户行`、`收款账号`、`付款方名称`、`付款开户行`、`付款账号`、`是否已付`、`付款日期`、`付款方式`、`付款流水号`、`备注`
 
-完整顺序与是否必填见 `core/import_export/schema.py` 的 `PROJECT_FIELDS`、`CONTRACT_FIELDS`、`SETTLEMENT_FIELDS`，或直接下载模板。
+完整顺序与是否必填见 `core/exports/contracts.py` 的 `PROJECT_FIELDS`、`CONTRACT_FIELDS`、`SETTLEMENT_FIELDS`，或直接下载模板。每个字段声明了列名、是否必填、解析类型与示例值。
 
 ### 6. 数据迁移
 

@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from ..models import BusinessPartner
 from ..permissions import HasModelPermission
 from ..platform.audit import OperationLogMixin
-from ..platform.excel import ExcelExportMixin
+from ..exports.mixin import ExcelExportMixin
 from ..platform.scoping import ScopedQuerysetMixin
 from ..serializers import BusinessPartnerSerializer
 

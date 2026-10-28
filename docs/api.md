@@ -209,15 +209,43 @@ Authorization: Token 9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b
 | GET | `/api/password-reset/list/` | 仅超管 | 申请列表；7 天内可查看临时密码 |
 | POST | `/api/password-reset/{id}/handle/` | 仅超管 | 处理 `{action: "approve"\|"reject", remark}` |
 
-### 3.9 导入导出
+### 3.9 模板与导入
+
+数据导出不在这里——每个列表自带 `GET /api/{type}/export-excel/`（见上文各业务章节），导出内容就是列表当前筛选结果。
 
 | 方法 | 路径 | 权限 | 说明 |
 |------|------|------|------|
-| GET | `/api/{data_type}/template/` | `view` 或 `import` 任一 | 下载模板，不含业务数据 |
-| POST | `/api/{data_type}/import/` | `{module}.import` | 上传 `.xlsx`，逐行导入 |
-| GET | `/api/{data_type}/export/` | `{module}.export` | 按筛选导出（结算页使用） |
+| GET | `/api/{data_type}/template/` | `view` 或 `import` 任一 | 下载模板，只含表头与必填标记 |
+| POST | `/api/{data_type}/import/` | `{module}.import` | 上传 `.xlsx`，核对表头后逐条写入 |
 
 `data_type` 取值：`car-projects`、`bike-projects`、`car-contracts`、`bike-contracts`、`car-settlements`、`bike-settlements`。
+
+**导入的两步语义**
+
+1. 表头必须与模板完全一致（列名集合相同）。缺列、多列、重复列一律返回 400，**一条都不写**：
+
+   ```json
+   {
+     "error": "表头与模板不一致，缺少列：备注（请重新下载模板，不要删减列）",
+     "errors": ["表头与模板不一致，缺少列：备注（请重新下载模板，不要删减列）"]
+   }
+   ```
+
+2. 表头通过后逐条写入，每条都走页面新增的同一条序列化器路径：
+
+   ```json
+   {
+     "message": "导入完成，成功新增 3 条，更新 1 条，跳过重复 2 条，失败 1 条",
+     "success_count": 4,
+     "created_count": 3,
+     "updated_count": 1,
+     "skipped_count": 2,
+     "error_count": 1,
+     "errors": ["第7行：金额格式不正确：1200元"]
+   }
+   ```
+
+   `errors` 最多返回 100 条，其余只计数；行号是 Excel 里的真实行号（空行不占额度但仍计数）。
 
 ## 4. 批量新增合同
 
