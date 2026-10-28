@@ -30,11 +30,13 @@
         </template>
       </el-upload>
       <div v-if="importResult" class="import-result">
-        <el-alert
-          :title="importResult.message"
-          :type="importResult.error_count > 0 ? 'warning' : 'success'"
-          show-icon
-        />
+        <el-alert :title="importResult.message" :type="resultType" show-icon />
+        <div v-if="importResult.skipped?.length" class="skip-list">
+          <div class="skip-title">以下数据在库中已存在，已弃用、未写入：</div>
+          <div v-for="(item, i) in importResult.skipped" :key="i" class="skip-item">
+            {{ item }}
+          </div>
+        </div>
         <div v-if="importResult.errors?.length" class="error-list">
           <div v-for="(err, i) in importResult.errors" :key="i" class="error-item">
             {{ err }}
@@ -73,6 +75,15 @@ const dialogVisible = computed({
 const loading = ref(false)
 const uploadFile = ref(null)
 const importResult = ref(null)
+
+// 跳过（重复弃用）不是错误，但要显眼到用户能看见，否则会以为数据全进去了
+const resultType = computed(() => {
+  const result = importResult.value
+  if (!result) return 'success'
+  if (result.error_count > 0) return 'warning'
+  if (result.skipped_count > 0) return 'info'
+  return 'success'
+})
 
 watch(
   () => props.visible,
@@ -136,6 +147,25 @@ const handleSubmit = async () => {
 }
 
 .error-item {
+  padding: 2px 0;
+}
+
+/* 被弃用的重复行：与「失败」区分开，用中性色而不是红色 */
+.skip-list {
+  margin-top: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  line-height: 1.6;
+}
+
+.skip-title {
+  color: var(--el-text-color-secondary);
+  margin-bottom: 2px;
+}
+
+.skip-item {
   padding: 2px 0;
 }
 </style>

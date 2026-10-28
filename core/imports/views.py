@@ -70,10 +70,10 @@ class ImportView(APIView):
 
         return Response({
             'message': outcome.message,
-            'success_count': outcome.created + outcome.updated,
+            'success_count': outcome.created,
             'created_count': outcome.created,
-            'updated_count': outcome.updated,
             'skipped_count': outcome.skipped,
+            'skipped': outcome.skipped_rows[:MAX_REPORTED_ERRORS],
             'error_count': len(outcome.errors),
             'errors': outcome.errors[:MAX_REPORTED_ERRORS],
         })

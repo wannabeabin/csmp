@@ -107,27 +107,53 @@ class ProjectImportTests(APITestCase):
         self.assertIsNone(project.platform_tag)
         self.assertIsNone(project.cooperation_mode)
 
-    def test_reimport_updates_instead_of_duplicating(self):
-        content = build_xlsx(
+    def test_reimport_skips_existing_project(self):
+        """导入只新增：重复的小区ID 整行弃用，已有数据一个字都不改"""
+        first = build_xlsx(
             PROJECT_HEADERS,
             [['P701', '第一次', '未设置', '未设置', '66物联', '广州帝兴科技有限公司',
               '', '', '', '', '运营中', '', '', '']],
         )
-        self._upload(content)
+        self._upload(first)
 
-        content = build_xlsx(
+        again = build_xlsx(
             PROJECT_HEADERS,
             [['P701', '第二次改名', '未设置', '未设置', '66好运', '广州帝能云科技股份有限公司',
               '', '', '', '', '已撤场', '', '2024-06-01 00:00:00', '']],
         )
-        self._upload(content)
+        response = self._upload(again)
+
+        self.assertEqual(response.data['created_count'], 0)
+        self.assertEqual(response.data['skipped_count'], 1)
+        self.assertEqual(response.data['error_count'], 0)
+        # 提示带行号与判重依据，用户能定位到是哪一行没进去
+        self.assertIn('第3行', response.data['skipped'][0])
+        self.assertIn('P701', response.data['skipped'][0])
 
         self.assertEqual(CarProject.objects.filter(project_id='P701').count(), 1)
         project = CarProject.objects.get(project_id='P701')
-        self.assertEqual(project.project_name, '第二次改名')
-        self.assertEqual(project.status, '已撤场')
-        self.assertEqual(project.wechat_public, '66好运')
-        self.assertEqual(project.operating_company, '广州帝能云科技股份有限公司')
+        self.assertEqual(project.project_name, '第一次')
+        self.assertEqual(project.status, '运营中')
+        self.assertEqual(project.wechat_public, '66物联')
+        self.assertEqual(project.operating_company, '广州帝兴科技有限公司')
+
+    def test_duplicate_rows_inside_one_batch(self):
+        """同一个文件里重复的行也只进第一条，其余弃用"""
+        content = build_xlsx(
+            PROJECT_HEADERS,
+            [
+                ['P702', '第一条', '未设置', '未设置', '', '', '', '', '', '', '运营中', '', '', ''],
+                ['P702', '第二条', '未设置', '未设置', '', '', '', '', '', '', '运营中', '', '', ''],
+            ],
+        )
+        response = self._upload(content)
+
+        self.assertEqual(response.data['created_count'], 1)
+        self.assertEqual(response.data['skipped_count'], 1)
+        self.assertEqual(CarProject.objects.filter(project_id='P702').count(), 1)
+        self.assertEqual(CarProject.objects.get(project_id='P702').project_name, '第一条')
+        # 第二条在 Excel 的第 4 行
+        self.assertIn('第4行', response.data['skipped'][0])
 
     def test_trimmed_template_rejected_whole_batch(self):
         """删掉列的旧模板整批拒绝：列对不上时继续解析只会写错列"""
@@ -371,7 +397,7 @@ class ExportSearchParityTests(APITestCase):
 
 
 class ImportOnlyRoleTests(APITestCase):
-    """只有 import 权限的角色，导入更新已有记录不应被 update 范围挡住"""
+    """只有 import 权限的角色：能新增、能下载模板，重复行只跳过不报权限错"""
 
     def setUp(self):
         from core.models import Role, UserProfile
@@ -388,20 +414,28 @@ class ImportOnlyRoleTests(APITestCase):
         profile.save()
         self.client.force_authenticate(user)
 
-    def test_import_updates_existing_project(self):
-        content = build_xlsx(
-            PROJECT_HEADERS[
-                :2], [['IO1', '导入改名后']],
-        )
-        response = self.client.post(
+    def _upload(self, rows):
+        return self.client.post(
             '/api/car-projects/import/',
-            {'file': SimpleUploadedFile('p.xlsx', content)},
+            {'file': SimpleUploadedFile('p.xlsx', build_xlsx(PROJECT_HEADERS[:2], rows))},
             format='multipart',
         )
+
+    def test_import_only_role_can_create(self):
+        response = self._upload([['IO2', '导入新建']])
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+        self.assertEqual(response.data['created_count'], 1, response.data['errors'])
+        self.assertTrue(CarProject.objects.filter(project_id='IO2').exists())
+
+    def test_import_only_role_skips_duplicate_without_permission_error(self):
+        """重复行走弃用分支，不经过 update 权限判断，不会被范围挡成 403"""
+        response = self._upload([['IO1', '导入改名后']])
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created_count'], 0)
+        self.assertEqual(response.data['skipped_count'], 1)
+        self.assertEqual(response.data['error_count'], 0)
         self.assertEqual(
-            CarProject.objects.get(project_id='IO1').project_name, '导入改名后',
+            CarProject.objects.get(project_id='IO1').project_name, '导入专用小区',
         )
 
 
@@ -537,7 +571,7 @@ class AllBusinessFieldTests(APITestCase):
 
 
 class BlankCellAndScopeRegressionTests(APITestCase):
-    """空单元格不得覆盖已有值；本人范围可以导入新项目"""
+    """空白单元格按模型默认值新增；重复行弃用；本人范围可以导入新项目"""
 
     def setUp(self):
         self.admin = User.objects.create_superuser('blank_admin', 'a@a.com', 'Passw0rd!x')
@@ -555,18 +589,20 @@ class BlankCellAndScopeRegressionTests(APITestCase):
             format='multipart',
         )
 
-    def test_blank_is_active_keeps_existing_value(self):
+    def test_duplicate_import_keeps_existing_values(self):
+        """重复行被弃用：库里的值不会被导入覆盖"""
         CarProject.objects.create(
             project_id='BL1', project_name='停用小区', is_active=False,
         )
         response = self._upload(
             'car-projects', ['小区ID', '小区名称', '启用(是/否)'],
-            ['BL1', '停用小区改名', ''],
+            ['BL1', '停用小区改名', '是'],
         )
-        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+        self.assertEqual(response.data['created_count'], 0)
+        self.assertEqual(response.data['skipped_count'], 1)
         project = CarProject.objects.get(project_id='BL1')
-        self.assertEqual(project.project_name, '停用小区改名')
-        self.assertFalse(project.is_active, '空白的「启用」列不应把项目停用/启用')
+        self.assertEqual(project.project_name, '停用小区')
+        self.assertFalse(project.is_active)
 
     def test_blank_column_creates_with_model_default(self):
         response = self._upload(
@@ -576,7 +612,8 @@ class BlankCellAndScopeRegressionTests(APITestCase):
         self.assertEqual(response.data['success_count'], 1, response.data['errors'])
         self.assertTrue(CarProject.objects.get(project_id='BL2').is_active)
 
-    def test_blank_device_count_keeps_existing_value(self):
+    def test_duplicate_contract_row_skipped(self):
+        """合同按「小区ID + 合同编号」判重，重复行弃用、不覆盖原记录"""
         CarProject.objects.create(project_id='BL3', project_name='合同小区')
         CarContract.objects.create(
             project_id='BL3', contract_code='BL-C1', device_count=20,
@@ -584,12 +621,14 @@ class BlankCellAndScopeRegressionTests(APITestCase):
         )
         response = self._upload(
             'car-contracts', ['小区ID', '设备数量', '合同编号', '备注'],
-            ['BL3', '', 'BL-C1', '只改备注'],
+            ['BL3', '99', 'BL-C1', '第二次导入'],
         )
-        self.assertEqual(response.data['success_count'], 1, response.data['errors'])
+        self.assertEqual(response.data['created_count'], 0)
+        self.assertEqual(response.data['skipped_count'], 1)
+        self.assertIn('合同编号 BL-C1', response.data['skipped'][0])
         contract = CarContract.objects.get(contract_code='BL-C1')
-        self.assertEqual(contract.device_count, 20, '空白的设备数量不应清零')
-        self.assertEqual(contract.remark, '只改备注')
+        self.assertEqual(contract.device_count, 20, '重复行不得改写已有设备数量')
+        self.assertIsNone(contract.remark)
 
     def test_blank_amount_rejected_instead_of_written_as_zero(self):
         from core.models import BusinessType, CarSettlement
@@ -629,7 +668,8 @@ class BlankCellAndScopeRegressionTests(APITestCase):
             CarProject.objects.get(project_id='BL5').owner.username, 'own_creator',
         )
 
-    def test_own_scope_still_cannot_overwrite_others_project(self):
+    def test_own_scope_import_of_others_project_is_skipped(self):
+        """他人名下的项目已存在 → 该行弃用，不报错也改不动"""
         from core.models import Role, UserProfile
 
         CarProject.objects.create(
@@ -649,8 +689,9 @@ class BlankCellAndScopeRegressionTests(APITestCase):
         response = self._upload(
             'car-projects', ['小区ID', '小区名称'], ['BL6', '被改名'],
         )
-        self.assertEqual(response.data['success_count'], 0)
-        self.assertIn('不在你的数据范围内', response.data['errors'][0])
+        self.assertEqual(response.data['created_count'], 0)
+        self.assertEqual(response.data['skipped_count'], 1)
+        self.assertEqual(response.data['error_count'], 0)
         self.assertEqual(CarProject.objects.get(project_id='BL6').project_name, '他人小区')
 
     def test_settlement_template_sample_follows_field_order(self):

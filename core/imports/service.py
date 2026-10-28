@@ -1,8 +1,13 @@
-"""导入执行：核对 → 逐条新增/更新 → 汇总
+"""导入执行：核对 → 逐条新增 → 汇总
 
 每条数据都走「页面新增」的同一条路径：同一个序列化器、同一套字段校验、
 同一个数据范围判断，只是不需要人手工填。因此页面上不允许的值，导入
 也一定不允许，不会出现「页面存不进去、导入却能存」的漏洞。
+
+导入只新增，不改已有数据。判重键（:attr:`DataTypeConfig.duplicate_fields`）
+命中已有记录时**整行弃用**：不写库、不更新，并在结果里报出行号，让用户
+知道哪几行没进去。这样导入不会变成一条绕过权限的隐形编辑通道——要改
+数据应该去页面上改。
 
 事务边界是单行：某一行失败只跳过该行并记录原因，不影响其他行。
 表头核对失败是唯一整批拒绝的情况——列都对不上时继续解析只会把数据
@@ -20,15 +25,11 @@ from ..exports.contracts import DataTypeConfig
 from ..models import BusinessType
 from ..platform.audit import log_many
 from ..rbac import scope_of
-from ..scoping import project_in_scope
 from .config import MAX_IMPORT_ROWS
 from .header import build_column_map, check_headers
 from .parsing import is_empty_row, is_marker_row, parse_cell
 
 logger = logging.getLogger(__name__)
-
-# 命中判重键且无需覆盖时的标记
-SKIP_DUPLICATE = object()
 
 
 class ImportRejected(Exception):
@@ -37,24 +38,29 @@ class ImportRejected(Exception):
 
 @dataclass
 class ImportOutcome:
+    """导入结果：新增多少、弃用多少、失败多少
+
+    ``skipped`` 是「因重复被弃用」的行数，不算失败——这些数据库里已经有
+    一份，再写一遍只会多出一条重复记录。``skipped_rows`` 逐行留下行号与
+    判重依据，用户据此定位是哪几行没进去。
+    """
+
     created: int = 0
-    updated: int = 0
     skipped: int = 0
     errors: list = field(default_factory=list)
-    logs: dict = field(default_factory=lambda: {'create': [], 'update': []})
+    skipped_rows: list = field(default_factory=list)
+    logs: list = field(default_factory=list)
 
     @property
     def message(self) -> str:
         parts = []
         if self.created:
             parts.append(f'新增 {self.created} 条')
-        if self.updated:
-            parts.append(f'更新 {self.updated} 条')
         if self.skipped:
             parts.append(f'跳过重复 {self.skipped} 条')
         if self.errors:
             parts.append(f'失败 {len(self.errors)} 条')
-        return '导入完成，' + ('，'.join(parts) if parts else '没有变化')
+        return '导入完成，' + ('，'.join(parts) if parts else '没有可新增的数据')
 
 
 def resolve_fee_type(value):
@@ -93,7 +99,7 @@ def record_desc(config: DataTypeConfig, obj):
 
 
 def run_import(request, config: DataTypeConfig, workbook) -> ImportOutcome:
-    """执行导入
+    """执行导入：逐行新增，重复行弃用并记录行号
 
     :raises ImportRejected: 表头与模板不一致，未写入任何数据
     """
@@ -157,7 +163,7 @@ def _import_row(request, config, row, column_map, row_number, outcome):
     for index, spec in column_map.items():
         if index < len(row):
             data[spec.name] = parse_cell(row[index], spec)
-    # 空单元格统一丢弃：更新时保留原值，新建时由模型默认值兜底
+    # 空单元格统一丢弃：新建时由模型默认值兜底，不把空白写成 0/False
     data = {name: value for name, value in data.items() if value is not None}
 
     # 模板里标 * 的列不能留空。序列化器对「模型有 default」的字段不报
@@ -169,14 +175,19 @@ def _import_row(request, config, row, column_map, row_number, outcome):
     if missing:
         raise ValueError(f'{"、".join(missing)} 不能为空')
 
+    # 判重提示要在解析外键之前留一份原样值：费用类型解析后只剩 id，
+    # 提示里写「费用类型 3」用户对不上模板里的「电费」
+    display = dict(data)
     _resolve_references(request, config, data)
-    instance = _locate_instance(request, config, data)
-    if instance is SKIP_DUPLICATE:
+
+    duplicate = _duplicate_reason(config, data, display)
+    if duplicate:
         outcome.skipped += 1
+        outcome.skipped_rows.append(f'第{row_number}行：{duplicate}，该行未新增')
         return
 
     serializer = config.serializer(
-        instance=instance, data=data,
+        data=data,
         # scope_action 显式传 import：否则会按「新增」范围判断，
         # 只有导入权限、没有新增权限的用户会被整批拒绝
         context={'request': request, 'scope_action': 'import'},
@@ -185,20 +196,15 @@ def _import_row(request, config, row, column_map, row_number, outcome):
         raise ValueError(_format_errors(serializer.errors))
 
     save_kwargs = {}
-    if instance is None:
-        for key, value in config.create_extra.items():
-            save_kwargs[key] = request.user if value == 'request_user' else value
-        # 新建项目默认由导入人负责，避免「本人」范围的人导完看不到
-        if 'owner' in {spec.name for spec in config.fields} and 'owner' not in data:
-            save_kwargs['owner'] = request.user
+    for key, value in config.create_extra.items():
+        save_kwargs[key] = request.user if value == 'request_user' else value
+    # 新建项目默认由导入人负责，避免「本人」范围的人导完看不到
+    if 'owner' in {spec.name for spec in config.fields} and 'owner' not in data:
+        save_kwargs['owner'] = request.user
 
     obj = serializer.save(**save_kwargs)
-    action = 'update' if instance is not None else 'create'
-    if action == 'update':
-        outcome.updated += 1
-    else:
-        outcome.created += 1
-    outcome.logs[action].append((obj.id, record_desc(config, obj), None))
+    outcome.created += 1
+    outcome.logs.append((obj.id, record_desc(config, obj), None))
 
 
 def _resolve_references(request, config, data):
@@ -223,31 +229,28 @@ def _resolve_references(request, config, data):
         data[spec.name] = owner.pk
 
 
-def _locate_instance(request, config, data):
-    """按业务键找已有记录；结算用整行判重，命中直接跳过"""
-    if config.lookup_fields:
-        if not all(name in data for name in config.lookup_fields):
-            return None
-        instance = config.model.objects.filter(
-            **{name: data[name] for name in config.lookup_fields}
-        ).first()
-        if instance is None:
-            return None
-        # 已存在的记录必须在自己的数据范围内，否则等于越权改写他人数据。
-        # 新建不校验：新记录还没落到任何人名下，project_in_scope 查不到它
-        if not project_in_scope(
-            request.user, config.module, instance.project_id, 'import',
-        ):
-            raise ValueError('该记录不在你的数据范围内')
-        return instance
+def _duplicate_reason(config: DataTypeConfig, data, display):
+    """命中判重键就返回一句「为什么弃用这一行」，未命中返回空串
 
-    if config.dedup_fields and all(name in data for name in config.dedup_fields):
-        exists = config.model.objects.filter(
-            **{name: data[name] for name in config.dedup_fields}
-        ).exists()
-        if exists:
-            return SKIP_DUPLICATE
-    return None
+    只查存在性、不读已有记录的内容，也不把它带进任何返回字段：导入者
+    只需要知道「这条库里已经有了」，不需要看到别人的数据。
+    """
+    if not config.duplicate_fields:
+        return ''
+    if not all(name in data for name in config.duplicate_fields):
+        # 判重键不全说明该行缺必填项，交给上面的必填校验报错，这里不猜
+        return ''
+    if not config.model.objects.filter(
+        **{name: data[name] for name in config.duplicate_fields}
+    ).exists():
+        return ''
+
+    labels = {spec.name: spec.label for spec in config.fields}
+    pairs = '、'.join(
+        f'{labels.get(name, name)} {display.get(name, data.get(name))}'
+        for name in config.duplicate_fields
+    )
+    return f'{pairs} 已存在'
 
 
 def _format_errors(errors):
@@ -266,10 +269,9 @@ def _format_errors(errors):
 
 def _write_logs(request, config, outcome):
     """批量补写操作日志，与「全表增删改自动审计」保持一致"""
-    for action, items in outcome.logs.items():
-        if not items:
-            continue
-        try:
-            log_many(request, action, config.log_table, items)
-        except Exception:
-            logger.warning('导入操作日志写入失败（%s）', config.key, exc_info=True)
+    if not outcome.logs:
+        return
+    try:
+        log_many(request, 'create', config.log_table, outcome.logs)
+    except Exception:
+        logger.warning('导入操作日志写入失败（%s）', config.key, exc_info=True)

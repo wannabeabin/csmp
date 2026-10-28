@@ -134,9 +134,9 @@ class DataTypeConfig:
     ``label`` 用于导出与模板的文件名，``module`` 是权限矩阵里的模块键，
     ``log_table`` 是审计日志里记的表名。
 
-    ``lookup_fields`` 是重复导入时的定位键：命中则走更新，满足「同一份
-    表重复导不出重复数据」。``dedup_fields`` 用于没有业务唯一键的表
-    （结算）：完全相同的一行直接跳过，不新建也不覆盖。
+    ``duplicate_fields`` 是判重键。导入只做**新增**：命中即弃用该行、
+    不写库、不修改已有记录，并在结果里报出行号，让用户知道哪几行没进去。
+    没有判重键的类型（或键值不全的行）不判重，直接新增。
     """
 
     key: str
@@ -146,8 +146,7 @@ class DataTypeConfig:
     module: str
     log_table: str
     label: str
-    lookup_fields: tuple = ()
-    dedup_fields: tuple = ()
+    duplicate_fields: tuple = ()
     # 审计日志里的记录描述，取这些字段拼成「A - B」
     desc_fields: tuple = ()
     # 新建时补写的字段（结算要记录入人）
@@ -166,31 +165,31 @@ DATA_TYPES: dict[str, DataTypeConfig] = {
     'car-projects': DataTypeConfig(
         'car-projects', CarProject, CarProjectSerializer, PROJECT_FIELDS,
         'car_projects', 'car_projects', '汽车项目',
-        lookup_fields=('project_id',),
+        duplicate_fields=('project_id',),
         desc_fields=('project_id', 'project_name'),
     ),
     'bike-projects': DataTypeConfig(
         'bike-projects', BikeProject, BikeProjectSerializer, PROJECT_FIELDS,
         'bike_projects', 'bike_projects', '单车项目',
-        lookup_fields=('project_id',),
+        duplicate_fields=('project_id',),
         desc_fields=('project_id', 'project_name'),
     ),
     'car-contracts': DataTypeConfig(
         'car-contracts', CarContract, CarContractSerializer, CONTRACT_FIELDS,
         'car_contracts', 'car_contracts', '汽车合同',
-        lookup_fields=('project_id', 'contract_code'),
+        duplicate_fields=('project_id', 'contract_code'),
         desc_fields=('contract_code', 'project_name'),
     ),
     'bike-contracts': DataTypeConfig(
         'bike-contracts', BikeContract, BikeContractSerializer, CONTRACT_FIELDS,
         'bike_contracts', 'bike_contracts', '单车合同',
-        lookup_fields=('project_id', 'contract_code'),
+        duplicate_fields=('project_id', 'contract_code'),
         desc_fields=('contract_code', 'project_name'),
     ),
     'car-settlements': DataTypeConfig(
         'car-settlements', CarSettlement, CarSettlementSerializer, SETTLEMENT_FIELDS,
         'car_settlements', 'car_settlements', '汽车结算',
-        dedup_fields=(
+        duplicate_fields=(
             'project_id', 'fee_type', 'period_start', 'period_end', 'amount', 'payee_name',
         ),
         desc_fields=('project_name', 'fee_type'),
@@ -199,7 +198,7 @@ DATA_TYPES: dict[str, DataTypeConfig] = {
     'bike-settlements': DataTypeConfig(
         'bike-settlements', BikeSettlement, BikeSettlementSerializer, SETTLEMENT_FIELDS,
         'bike_settlements', 'bike_settlements', '单车结算',
-        dedup_fields=(
+        duplicate_fields=(
             'project_id', 'fee_type', 'period_start', 'period_end', 'amount', 'payee_name',
         ),
         desc_fields=('project_name', 'fee_type'),

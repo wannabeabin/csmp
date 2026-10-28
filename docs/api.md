@@ -216,7 +216,7 @@ Authorization: Token 9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b
 | 方法 | 路径 | 权限 | 说明 |
 |------|------|------|------|
 | GET | `/api/{data_type}/template/` | `view` 或 `import` 任一 | 下载模板，只含表头与必填标记 |
-| POST | `/api/{data_type}/import/` | `{module}.import` | 上传 `.xlsx`，核对表头后逐条写入 |
+| POST | `/api/{data_type}/import/` | `{module}.import` | 上传 `.xlsx`，核对表头后逐条新增，重复行弃用 |
 
 `data_type` 取值：`car-projects`、`bike-projects`、`car-contracts`、`bike-contracts`、`car-settlements`、`bike-settlements`。
 
@@ -231,21 +231,21 @@ Authorization: Token 9944b09199c62bcf9418ad846dd0e4bbdfc6ee4b
    }
    ```
 
-2. 表头通过后逐条写入，每条都走页面新增的同一条序列化器路径：
+2. 表头通过后逐条新增，每条都走页面新增的同一条序列化器路径。命中判重键的行**整行弃用**（不写库、不改已有记录），单独计入 `skipped_count` 并在 `skipped` 里给出行号：
 
    ```json
    {
-     "message": "导入完成，成功新增 3 条，更新 1 条，跳过重复 2 条，失败 1 条",
-     "success_count": 4,
+     "message": "导入完成，新增 3 条，跳过重复 2 条，失败 1 条",
+     "success_count": 3,
      "created_count": 3,
-     "updated_count": 1,
      "skipped_count": 2,
+     "skipped": ["第5行：小区ID P100 已存在，该行未新增"],
      "error_count": 1,
      "errors": ["第7行：金额格式不正确：1200元"]
    }
    ```
 
-   `errors` 最多返回 100 条，其余只计数；行号是 Excel 里的真实行号（空行不占额度但仍计数）。
+   `errors` 与 `skipped` 各最多返回 100 条，其余只计数；行号是 Excel 里的真实行号（空行不占额度但仍计数）。导入没有 `updated_count`——它只新增，不更新。
 
 ## 4. 批量新增合同
 
@@ -336,16 +336,19 @@ POST /api/car-contracts/{id}/remove-file/
 | xlsx 解压后总大小 | 100MB | 400（防压缩炸弹） |
 | 返回错误条数 | 100 | 其余只计数 |
 
-### 判重与更新
+### 判重与新增
 
-| 类型 | 业务键 | 命中行为 |
+导入**只新增，不更新**。判重键命中已有记录时整行弃用：不写库、不修改已有记录，结果里报出行号与判重依据。
+
+| 类型 | 判重键 | 命中行为 |
 |------|--------|----------|
-| 项目 | `project_id` | 更新已有项目 |
-| 合同 | `project_id` + `contract_code` | 更新已有合同 |
-| 结算 | `project_id` + 费用类型 + 周期 + 金额 + 收款方 | 跳过，不重复插入 |
+| 项目 | `project_id` | 弃用该行 |
+| 合同 | `project_id` + `contract_code` | 弃用该行 |
+| 结算 | `project_id` + 费用类型 + 周期 + 金额 + 收款方 | 弃用该行 |
 
-- 空单元格被丢弃，不会清空已有值；要清空需在页面编辑。
-- 已存在记录必须在当前用户 `import` 范围内，否则该行报错。
+- 空单元格被丢弃，不写成 `0`/`False`，由模型默认值兜底。
+- 弃用不是失败：`skipped_count` 与 `error_count` 分开统计。
+- 判重只查存在性，不读也不返回已有记录的内容。
 - 新建项目默认负责人为导入人；非 `all/line` 范围只能把负责人设为自己。
 - 结算导入的 `created_by` 为导入人。
 - 费用类型按名称匹配 `scope=settlement` 的启用项。
@@ -354,11 +357,13 @@ POST /api/car-contracts/{id}/remove-file/
 
 ```json
 {
-  "message": "导入完成，成功 120 条，跳过重复 3 条，失败 2 条",
+  "message": "导入完成，新增 120 条，跳过重复 3 条，失败 2 条",
   "success_count": 120,
+  "created_count": 120,
   "skipped_count": 3,
+  "skipped": ["第9行：小区ID P100 已存在，该行未新增"],
   "error_count": 2,
-  "errors": ["第 5 行：结束日期不能早于开始日期", "第 18 行：项目不存在……"]
+  "errors": ["第5行：结束日期不能早于开始日期", "第18行：项目不存在……"]
 }
 ```
 
