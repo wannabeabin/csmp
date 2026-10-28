@@ -6,7 +6,7 @@
 
 新增一种可导入类型只需在 ``DATA_TYPES`` 加一条配置；新增一列只需在
 对应的 ``*_FIELDS`` 里加一个 ``FieldSpec``。字段名是否真实存在于模型，
-由 ``core.tests.test_contracts`` 与 ``scripts/docs.py check`` 共同把关。
+由 ``core.tests.test_exchange_contracts`` 把关。
 """
 
 from __future__ import annotations

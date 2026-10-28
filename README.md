@@ -2,24 +2,6 @@
 
 自用的项目合同及结算管理系统，支持汽车充电桩和电单车两条业务线。以项目（小区）为主数据，围绕合同、结算、项目投入、项目文件展开，覆盖从合同签订到费用结算再到回本分析的全流程。
 
-## 文档地图
-
-> **要换语言重写？** 先看 [docs/rewrite-guide.md](docs/rewrite-guide.md) 的 6 步施工表；想一次读完或直接交给 AI，用 [docs/rewrite-spec.md](docs/rewrite-spec.md)（全量合并版，自动生成）。
-
-| 文档 | 内容 | 什么时候读 |
-|------|------|------------|
-| [docs/rewrite-guide.md](docs/rewrite-guide.md) | 6 步施工表、外部契约、迁移路径、25 条验收 | **重写从这开始** |
-| [docs/rewrite-spec.md](docs/rewrite-spec.md) | 上述内容的全量合并版（约 1800 行，自动生成） | 一次读完 / 交给 AI |
-| [docs/database.md](docs/database.md) | 17 张表的字段、索引、关系、枚举与约束 | 建库、改模型（重写第 1 步） |
-| [docs/architecture.md](docs/architecture.md) | 分层、模块边界、请求链路、领域模型、事务与文件存储 | 接手项目、重写第 2 步 |
-| [docs/business-rules.md](docs/business-rules.md) | 状态机、校验规则、权限算法、数据范围、审计 | 改业务逻辑（重写第 3-4 步） |
-| [docs/api.md](docs/api.md) | 认证、统一响应、端点清单、批量/文件/导入导出协议 | 前后端联调（重写第 5 步） |
-| [docs/operations.md](docs/operations.md) | 环境变量、部署、备份恢复、切库、排障 | 部署与运维 |
-| [docs/schema.json](docs/schema.json) | 机器可读的表结构快照（由模型生成） | 生成目标语言模型 |
-| [docs/openapi.yaml](docs/openapi.yaml) | OpenAPI 3 契约（由代码生成） | 生成客户端/服务端骨架 |
-
-字段表与 `schema.json` 由 `python scripts/docs.py sync` 从 `core/models.py` 生成；`scripts/check.sh` 会检查文档是否与模型漂移。
-
 ## 功能模块
 
 | 模块 | 说明 |
@@ -85,11 +67,8 @@
 ├── frontend/                      # Vue 3 前端
 │   ├── src/
 │   └── package.json
-├── docs/                          # 文档（数据库、API、业务规则、运维、重写指南）
 ├── scripts/
-│   ├── check.sh                   # 一键质量检查
-│   ├── docs.py                    # 文档同步 / 漂移检查
-│   └── docgen/                    # 模型内省、Markdown 渲染、OpenAPI 导出
+│   └── check.sh                   # 一键质量检查
 ├── requirements.txt
 └── docker-compose.yml
 ```
@@ -122,8 +101,7 @@
   6. 恢复数据（数据库 + 文件库）
   7. 安装 / 更新依赖
   8. 检查环境
-  9. 同步数据库文档
-  10. 退出
+  9. 退出
 ============================================
 
 请输入选项数字:
@@ -140,7 +118,6 @@ python cli.py backup    # 备份数据库 + 文件库
 python cli.py restore   # 恢复（交互选择）
 python cli.py deps      # 检查/安装依赖
 python cli.py check     # 只检查环境
-python cli.py docs      # 从模型同步数据库文档
 ```
 
 脚本自动完成：安装依赖 → 构建前端 → 数据库迁移 → 收集静态文件 → 启动服务。
@@ -201,9 +178,6 @@ pnpm dev
 | `python cli.py restore [文件] [--db-only\|--files-only]` | 恢复数据库与文件库（危险操作，需输入 RESTORE，恢复前自动备份当前内容） |
 | `python cli.py deps` | 按 `requirements.txt` 的哈希检查并安装 Python 依赖 |
 | `python cli.py check` | 只检查环境（Python / 依赖 / Node / 前端 / 数据库 / 文件库 / 备份），不修改 |
-| `python cli.py docs` | 从模型同步 `docs/schema.json`、`docs/database.md` 与 `docs/openapi.yaml` |
-
-部署、备份恢复、数据库切换与排障见 [docs/operations.md](docs/operations.md)。
 
 ## 质量检查
 
@@ -211,19 +185,17 @@ pnpm dev
 bash scripts/check.sh
 ```
 
-依次执行：Django 系统检查、迁移一致性检查、文档同步检查、后端单元测试、前端 ESLint、前端构建。可接入任意 CI（Gitee Go、GitHub Actions）作为流水线脚本。
+依次执行：Django 系统检查、迁移一致性检查、后端单元测试、前端 ESLint、前端构建。可接入任意 CI（Gitee Go、GitHub Actions）作为流水线脚本。
 
 单独运行：
 
 ```bash
 python manage.py test               # 后端测试
-python scripts/docs.py check        # 文档与模型是否一致
-python scripts/docs.py sync         # 改完模型后同步文档
 cd frontend && pnpm lint            # 前端静态检查
 cd frontend && pnpm format          # 按 .prettierrc 格式化
 ```
 
-测试覆盖：项目主数据与受控改号、合同/结算/投入字段校验、角色与权限授予上限、数据范围隔离、文件上传下载安全、Excel 导入导出、类型字典、文档同步。
+测试覆盖：项目主数据与受控改号、合同/结算/投入字段校验、角色与权限授予上限、数据范围隔离、文件上传下载安全、Excel 导入导出、类型字典。
 
 ## 许可证
 

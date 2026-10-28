@@ -10,11 +10,7 @@
 3. 模板表头 == 契约表头 —— 导入核对与模板生成读的是同一份数据
 """
 
-import re
-from pathlib import Path
-
 from django.apps import apps
-from django.conf import settings
 from django.test import SimpleTestCase
 from rest_framework.test import APITestCase
 
@@ -163,33 +159,6 @@ class TemplateMatchesContractTests(APITestCase):
         )
         self.assertEqual(result.status_code, 200, result.data)
         self.assertEqual(result.data['success_count'], 1)
-
-
-class RewriteGuideHeaderTests(SimpleTestCase):
-    """重写指南里的表头清单要逐字等于契约
-
-    那三行是给「用别的语言重写」的人抄的样板。抄错了不会报错，只会在
-    新系统上线后才发现导入收不了旧模板——所以让测试盯着。
-    """
-
-    GUIDE = Path(settings.BASE_DIR) / 'docs' / 'rewrite-guide.md'
-    LABELS = {'项目': 'car-projects', '合同': 'car-contracts', '结算': 'car-settlements'}
-
-    def test_headers_match_contract(self):
-        text = self.GUIDE.read_text(encoding='utf-8')
-        # 只看「3.4 导入表头」这一节：正文别处也有「- 合同：……」的清单
-        start = text.index('### 3.4 导入表头')
-        section = text[start:].split('\n## ', 1)[0]
-        for label, key in self.LABELS.items():
-            with self.subTest(label=label):
-                line = next(
-                    (item for item in section.splitlines()
-                     if item.startswith(f'- {label}：')),
-                    None,
-                )
-                self.assertIsNotNone(line, f'rewrite-guide.md 缺少「{label}」表头行')
-                headers = re.findall(r'`([^`]+)`', line)
-                self.assertEqual(headers, get_config(key).headers)
 
 
 class RegistryIntegrityTests(SimpleTestCase):
