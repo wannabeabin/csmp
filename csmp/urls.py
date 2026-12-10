@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from csmp import views
 
@@ -14,4 +14,5 @@ urlpatterns = [
     path("password-reset/list/", views.PasswordResetListView.as_view()),
     path("password-reset/<int:pk>/", views.PasswordResetDetailView.as_view()),
     path("password-reset/<int:pk>/handle/", views.PasswordResetHandleView.as_view()),
+    path("", include("csmp.api.router")),
 ]
