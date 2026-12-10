@@ -1,0 +1,14 @@
+工作目录：C:\Users\12621\Documents\Trae-CN\temp_20261210_01\.worktrees\M04
+
+请严格按以下任务卡执行，不要修改卡外文件：
+1. 先读 AGENTS.md、tasks/M04-项目投入.md、spec/packs/M04-项目投入.md、spec/packs/00-公共规则.md。
+2. 只新建/修改：csmp/api/investments.py、csmp/api/investment_urls.py、tests/test_iv.py。
+3. 实现 IV-01 ~ IV-17 共 17 条；测试函数名必须是 test_IV_01 ... test_IV_17。
+4. 类型校验复用 csmp.api.types.validate_business_type，撤场闸门复用 csmp.api.gates.project_gate_violation；不要另写一套。
+5. 不要改 csmp/urls.py、csmp/models/、迁移、settings.py、gates.py、已有测试；路由由 csmp/api/router.py 自动发现。
+6. 不得出现 contract / period_start / period_end / is_paid；summary 用 Python Decimal 求和，不用数据库 SUM。
+7. 完成后运行并保证全绿：
+   python manage.py test tests.test_iv --settings=config.test_settings
+   python tools/check_coverage.py --module M04
+   python tools/check_schema.py --strict
+8. 报告改动文件、测试结果、覆盖率、未决问题；不要提交 git。
