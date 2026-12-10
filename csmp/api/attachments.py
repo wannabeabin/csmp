@@ -101,7 +101,11 @@ def path_referenced_by_others(model, file_path: str, *, exclude_pk=None) -> bool
 
 
 def replace_attachment(item, file, request, *, table_name: str, subdir: str) -> Response:
-    """替换附件：写新文件 → 保存字段 → 删旧文件（FL-08）；共享时不删旧文件（FL-09）。"""
+    """替换附件：写新文件 → 保存字段 → 删旧文件（FL-08）；共享时不删旧文件（FL-09）。
+
+    保存失败必须原样退出：旧文件不动、记录仍指向旧路径（FL-08），新写的文件就地清理，
+    以免留下无人引用的孤儿文件。
+    """
     error = validate_upload(file)
     if error:
         raise ValidationError({"file": [error]})
@@ -115,7 +119,12 @@ def replace_attachment(item, file, request, *, table_name: str, subdir: str) -> 
     item.file_path = fields["file_path"]
     item.file_size = fields["file_size"]
     item.file_uploaded_at = fields["file_uploaded_at"]
-    item.save()
+    try:
+        item.save()
+    except Exception:  # noqa: BLE001
+        # 顺序的第一半保持成立：旧文件、旧记录都没动；新文件回滚掉（FL-08）。
+        remove_disk_file(fields["file_path"])
+        raise
 
     if old_path and not path_referenced_by_others(type(item), old_path, exclude_pk=item.pk):
         remove_disk_file(old_path)
@@ -148,7 +157,8 @@ def download_response(item, request, *, table_name: str):
         table_name=table_name,
         record_id=item.pk,
         record_desc=item.file_name,
-        changes={"file_name": {"old": item.file_name, "new": item.file_name}},
+        # F-02：下载不改变任何业务值，changes 置空；文件名已在 record_desc 里。
+        changes={},
         user=request.user,
         request=request,
     )
