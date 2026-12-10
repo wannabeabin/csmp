@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+var/
+media/
+.worktrees/
+.pytest_cache/
+*.log
+.uploads/
+.trae/
