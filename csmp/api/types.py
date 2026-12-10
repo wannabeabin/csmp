@@ -79,6 +79,7 @@ def validate_business_type(
     field: str,
     label: str,
     current_id=None,
+    empty_hint: str | None = None,
 ) -> BusinessType:
     """CS-05~CS-08 的唯一入口：原类型放行、scope 校验、启用校验。"""
     try:
@@ -91,7 +92,7 @@ def validate_business_type(
         return item
     if item.scope != scope:
         if not BusinessType.objects.filter(scope=scope).exists():
-            message = f"还没有可用的{label}类型"
+            message = empty_hint or f"还没有可用的{label}类型"
         else:
             message = f"该类型不适用于{label}"
         raise ValidationError({field: [message]})
