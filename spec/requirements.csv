@@ -102,23 +102,23 @@ ST-18,M03,结算管理,4,关联合同,1243,test_ST_18,covered
 ST-19,M03,结算管理,4,列表与合计,1247,test_ST_19,covered
 ST-20,M03,结算管理,4,列表与合计,1248,test_ST_20,covered
 ST-21,M03,结算管理,4,列表与合计,1249,test_ST_21,covered
-IV-01,M04,项目投入,4,9.4 项目投入 `IV`,1266,test_IV_01,todo
-IV-02,M04,项目投入,4,9.4 项目投入 `IV`,1267,test_IV_02,todo
-IV-03,M04,项目投入,4,9.4 项目投入 `IV`,1268,test_IV_03,todo
-IV-04,M04,项目投入,4,9.4 项目投入 `IV`,1269,test_IV_04,todo
-IV-05,M04,项目投入,4,9.4 项目投入 `IV`,1270,test_IV_05,todo
-IV-06,M04,项目投入,4,9.4 项目投入 `IV`,1271,test_IV_06,todo
-IV-07,M04,项目投入,4,9.4 项目投入 `IV`,1272,test_IV_07,todo
-IV-08,M04,项目投入,4,9.4 项目投入 `IV`,1273,test_IV_08,todo
-IV-09,M04,项目投入,4,9.4 项目投入 `IV`,1274,test_IV_09,todo
-IV-10,M04,项目投入,4,9.4 项目投入 `IV`,1275,test_IV_10,todo
-IV-11,M04,项目投入,4,9.4 项目投入 `IV`,1276,test_IV_11,todo
-IV-12,M04,项目投入,4,9.4 项目投入 `IV`,1277,test_IV_12,todo
-IV-13,M04,项目投入,4,9.4 项目投入 `IV`,1278,test_IV_13,todo
-IV-14,M04,项目投入,4,9.4 项目投入 `IV`,1279,test_IV_14,todo
-IV-14a,M04,项目投入,4,9.4 项目投入 `IV`,1280,test_IV_14a,todo
-IV-14b,M04,项目投入,4,9.4 项目投入 `IV`,1281,test_IV_14b,todo
-IV-14c,M04,项目投入,4,9.4 项目投入 `IV`,1282,test_IV_14c,todo
+IV-01,M04,项目投入,4,9.4 项目投入 `IV`,1266,test_IV_01,covered
+IV-02,M04,项目投入,4,9.4 项目投入 `IV`,1267,test_IV_02,covered
+IV-03,M04,项目投入,4,9.4 项目投入 `IV`,1268,test_IV_03,covered
+IV-04,M04,项目投入,4,9.4 项目投入 `IV`,1269,test_IV_04,covered
+IV-05,M04,项目投入,4,9.4 项目投入 `IV`,1270,test_IV_05,covered
+IV-06,M04,项目投入,4,9.4 项目投入 `IV`,1271,test_IV_06,covered
+IV-07,M04,项目投入,4,9.4 项目投入 `IV`,1272,test_IV_07,covered
+IV-08,M04,项目投入,4,9.4 项目投入 `IV`,1273,test_IV_08,covered
+IV-09,M04,项目投入,4,9.4 项目投入 `IV`,1274,test_IV_09,covered
+IV-10,M04,项目投入,4,9.4 项目投入 `IV`,1275,test_IV_10,covered
+IV-11,M04,项目投入,4,9.4 项目投入 `IV`,1276,test_IV_11,covered
+IV-12,M04,项目投入,4,9.4 项目投入 `IV`,1277,test_IV_12,covered
+IV-13,M04,项目投入,4,9.4 项目投入 `IV`,1278,test_IV_13,covered
+IV-14,M04,项目投入,4,9.4 项目投入 `IV`,1279,test_IV_14,covered
+IV-14a,M04,项目投入,4,9.4 项目投入 `IV`,1280,test_IV_14a,covered
+IV-14b,M04,项目投入,4,9.4 项目投入 `IV`,1281,test_IV_14b,covered
+IV-14c,M04,项目投入,4,9.4 项目投入 `IV`,1282,test_IV_14c,covered
 PF-01,M05,项目文件,4,9.5 项目文件 `PF`,1290,test_PF_01,todo
 PF-02,M05,项目文件,4,9.5 项目文件 `PF`,1291,test_PF_02,todo
 PF-03,M05,项目文件,4,9.5 项目文件 `PF`,1292,test_PF_03,todo
