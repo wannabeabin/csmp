@@ -80,28 +80,28 @@ CT-36,M02,合同管理,4,查询与删除,1201,test_CT_36,covered
 CT-37,M02,合同管理,4,查询与删除,1202,test_CT_37,covered
 CT-38,M02,合同管理,4,查询与删除,1203,test_CT_38,covered
 CT-39,M02,合同管理,4,查询与删除,1204,test_CT_39,covered
-ST-01,M03,结算管理,4,周期与金额,1214,test_ST_01,todo
-ST-02,M03,结算管理,4,周期与金额,1215,test_ST_02,todo
-ST-03,M03,结算管理,4,周期与金额,1216,test_ST_03,todo
-ST-04,M03,结算管理,4,费用类型（scope 闸门）,1220,test_ST_04,todo
-ST-05,M03,结算管理,4,费用类型（scope 闸门）,1221,test_ST_05,todo
-ST-06,M03,结算管理,4,费用类型（scope 闸门）,1222,test_ST_06,todo
-ST-07,M03,结算管理,4,费用类型（scope 闸门）,1223,test_ST_07,todo
-ST-08,M03,结算管理,4,费用类型（scope 闸门）,1224,test_ST_08,todo
-ST-09,M03,结算管理,4,收款与付款,1228,test_ST_09,todo
-ST-10,M03,结算管理,4,收款与付款,1229,test_ST_10,todo
-ST-11,M03,结算管理,4,收款与付款,1230,test_ST_11,todo
-ST-12,M03,结算管理,4,收款与付款,1231,test_ST_12,todo
-ST-13,M03,结算管理,4,收款与付款,1232,test_ST_13,todo
-ST-14,M03,结算管理,4,关联合同,1238,test_ST_14,todo
-ST-15,M03,结算管理,4,关联合同,1239,test_ST_15,todo
-ST-16,M03,结算管理,4,关联合同,1240,test_ST_16,todo
-ST-17,M03,结算管理,4,关联合同,1241,test_ST_17,todo
-ST-17a,M03,结算管理,4,关联合同,1242,test_ST_17a,todo
-ST-18,M03,结算管理,4,关联合同,1243,test_ST_18,todo
-ST-19,M03,结算管理,4,列表与合计,1247,test_ST_19,todo
-ST-20,M03,结算管理,4,列表与合计,1248,test_ST_20,todo
-ST-21,M03,结算管理,4,列表与合计,1249,test_ST_21,todo
+ST-01,M03,结算管理,4,周期与金额,1214,test_ST_01,covered
+ST-02,M03,结算管理,4,周期与金额,1215,test_ST_02,covered
+ST-03,M03,结算管理,4,周期与金额,1216,test_ST_03,covered
+ST-04,M03,结算管理,4,费用类型（scope 闸门）,1220,test_ST_04,covered
+ST-05,M03,结算管理,4,费用类型（scope 闸门）,1221,test_ST_05,covered
+ST-06,M03,结算管理,4,费用类型（scope 闸门）,1222,test_ST_06,covered
+ST-07,M03,结算管理,4,费用类型（scope 闸门）,1223,test_ST_07,covered
+ST-08,M03,结算管理,4,费用类型（scope 闸门）,1224,test_ST_08,covered
+ST-09,M03,结算管理,4,收款与付款,1228,test_ST_09,covered
+ST-10,M03,结算管理,4,收款与付款,1229,test_ST_10,covered
+ST-11,M03,结算管理,4,收款与付款,1230,test_ST_11,covered
+ST-12,M03,结算管理,4,收款与付款,1231,test_ST_12,covered
+ST-13,M03,结算管理,4,收款与付款,1232,test_ST_13,covered
+ST-14,M03,结算管理,4,关联合同,1238,test_ST_14,covered
+ST-15,M03,结算管理,4,关联合同,1239,test_ST_15,covered
+ST-16,M03,结算管理,4,关联合同,1240,test_ST_16,covered
+ST-17,M03,结算管理,4,关联合同,1241,test_ST_17,covered
+ST-17a,M03,结算管理,4,关联合同,1242,test_ST_17a,covered
+ST-18,M03,结算管理,4,关联合同,1243,test_ST_18,covered
+ST-19,M03,结算管理,4,列表与合计,1247,test_ST_19,covered
+ST-20,M03,结算管理,4,列表与合计,1248,test_ST_20,covered
+ST-21,M03,结算管理,4,列表与合计,1249,test_ST_21,covered
 IV-01,M04,项目投入,4,9.4 项目投入 `IV`,1266,test_IV_01,todo
 IV-02,M04,项目投入,4,9.4 项目投入 `IV`,1267,test_IV_02,todo
 IV-03,M04,项目投入,4,9.4 项目投入 `IV`,1268,test_IV_03,todo
