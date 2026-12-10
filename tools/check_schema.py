@@ -89,7 +89,7 @@ def main() -> int:
         actual = tables & EXPECTED_TABLES
         missing_tables = EXPECTED_TABLES - tables
         if missing_tables:
-            failures.append(f"缺表: {sorted(missing_tables)}")
+            failures.append(f"缺表: {sorted(missing_tables)}（先运行 python manage.py migrate）")
         extra_note = sorted(tables - EXPECTED_TABLES)
         print(f"表: {len(actual)}/{len(EXPECTED_TABLES)}")
         if extra_note:
