@@ -1,0 +1,16 @@
+工作目录：C:\Users\12621\Documents\Trae-CN\temp_20261210_01\.worktrees\M11
+
+请严格按以下任务卡执行，不要修改卡外文件：
+1. 先读 AGENTS.md、tasks/M11-到期预警.md、spec/packs/M11-到期预警.md、spec/packs/00-公共规则.md。
+2. 只新建/修改：csmp/api/warnings.py、csmp/api/warning_urls.py、tests/test_wn.py。
+3. 实现 WN-01 ~ WN-05 共 5 条；测试函数名必须是 test_WN_01 ... test_WN_05。
+4. 只注册 GET /api/warning/contract-expiry/；不新增其他端点。
+5. 不要改 csmp/urls.py、csmp/models/、迁移、settings.py、已有测试；路由由 csmp/api/router.py 自动发现。
+6. 排序按 remaining_days、车辆类型、合同编号、小区ID；分页必须在数据库侧完成；今天用 localdate。
+7. 测试要覆盖「杂项不进入 total_count」（F-12 交叉断言）。
+8. 卡外发现的问题写入 docs/发现与待办.md，用 F-ID，报告里列出；不要顺手改。
+9. 完成后运行并保证全绿：
+   python manage.py test tests.test_wn --settings=config.test_settings
+   python tools/check_coverage.py --module M11
+   python tools/check_schema.py --strict
+10. 报告改动文件、测试结果、覆盖率、F-ID、未决问题；不要提交 git。
