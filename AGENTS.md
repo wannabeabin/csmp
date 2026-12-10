@@ -55,6 +55,12 @@
 - 交付必须附：`pytest` 输出、`check_coverage` 结果、diff 摘要、未决问题。
 - 调度方合并前跑 strict 门禁并审 diff；红了一律退回，不采信「已完成」的自述。
 
+## 发现记录（强制）
+
+- 卡外发现的问题、歧义、旧代码缺陷，**先写入 `docs/发现与待办.md`**，用 `F-ID`；不得顺手改卡外文件。
+- 交付报告必须列出本次新增或更新的 `F-ID`；没有就写「无」。
+- 执行方只追加 `open` 条目；状态由调度方维护。
+
 ## 门禁命令
 
 - `python manage.py test tests --settings=config.test_settings`
