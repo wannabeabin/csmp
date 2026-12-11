@@ -243,24 +243,24 @@ AC-15a,M13,账号与认证,3,7. 账号与认证 `AC`,864,test_AC_15a,covered
 AC-15b,M13,账号与认证,3,7. 账号与认证 `AC`,869,test_AC_15b,covered
 AC-16,M13,账号与认证,3,7. 账号与认证 `AC`,870,test_AC_16,covered
 AC-17,M13,账号与认证,3,7. 账号与认证 `AC`,871,test_AC_17,covered
-LG-01,M14,操作日志,4,9.9 操作日志 `LG`,1382,test_LG_01,todo
-LG-01a,M14,操作日志,4,9.9 操作日志 `LG`,1383,test_LG_01a,todo
-LG-02,M14,操作日志,4,9.9 操作日志 `LG`,1384,test_LG_02,todo
-LG-03,M14,操作日志,4,9.9 操作日志 `LG`,1385,test_LG_03,todo
-LG-04,M14,操作日志,4,9.9 操作日志 `LG`,1386,test_LG_04,todo
-LG-05,M14,操作日志,4,9.9 操作日志 `LG`,1387,test_LG_05,todo
-LG-06,M14,操作日志,4,9.9 操作日志 `LG`,1388,test_LG_06,todo
-LG-06a,M14,操作日志,4,9.9 操作日志 `LG`,1389,test_LG_06a,todo
-LG-06b,M14,操作日志,4,9.9 操作日志 `LG`,1390,test_LG_06b,todo
-LG-06c,M14,操作日志,4,9.9 操作日志 `LG`,1391,test_LG_06c,todo
-LG-06d,M14,操作日志,4,9.9 操作日志 `LG`,1392,test_LG_06d,todo
-LG-07,M14,操作日志,4,9.9 操作日志 `LG`,1393,test_LG_07,todo
-LG-08,M14,操作日志,4,9.9 操作日志 `LG`,1394,test_LG_08,todo
-LG-09,M14,操作日志,4,9.9 操作日志 `LG`,1395,test_LG_09,todo
-LG-10,M14,操作日志,4,9.9 操作日志 `LG`,1396,test_LG_10,todo
-LG-11,M14,操作日志,4,9.9 操作日志 `LG`,1397,test_LG_11,todo
-LG-12,M14,操作日志,4,9.9 操作日志 `LG`,1398,test_LG_12,todo
-LG-13,M14,操作日志,4,9.9 操作日志 `LG`,1399,test_LG_13,todo
+LG-01,M14,操作日志,4,9.9 操作日志 `LG`,1382,test_LG_01,covered
+LG-01a,M14,操作日志,4,9.9 操作日志 `LG`,1383,test_LG_01a,covered
+LG-02,M14,操作日志,4,9.9 操作日志 `LG`,1384,test_LG_02,covered
+LG-03,M14,操作日志,4,9.9 操作日志 `LG`,1385,test_LG_03,covered
+LG-04,M14,操作日志,4,9.9 操作日志 `LG`,1386,test_LG_04,covered
+LG-05,M14,操作日志,4,9.9 操作日志 `LG`,1387,test_LG_05,covered
+LG-06,M14,操作日志,4,9.9 操作日志 `LG`,1388,test_LG_06,covered
+LG-06a,M14,操作日志,4,9.9 操作日志 `LG`,1389,test_LG_06a,covered
+LG-06b,M14,操作日志,4,9.9 操作日志 `LG`,1390,test_LG_06b,covered
+LG-06c,M14,操作日志,4,9.9 操作日志 `LG`,1391,test_LG_06c,covered
+LG-06d,M14,操作日志,4,9.9 操作日志 `LG`,1392,test_LG_06d,covered
+LG-07,M14,操作日志,4,9.9 操作日志 `LG`,1393,test_LG_07,covered
+LG-08,M14,操作日志,4,9.9 操作日志 `LG`,1394,test_LG_08,covered
+LG-09,M14,操作日志,4,9.9 操作日志 `LG`,1395,test_LG_09,covered
+LG-10,M14,操作日志,4,9.9 操作日志 `LG`,1396,test_LG_10,covered
+LG-11,M14,操作日志,4,9.9 操作日志 `LG`,1397,test_LG_11,covered
+LG-12,M14,操作日志,4,9.9 操作日志 `LG`,1398,test_LG_12,covered
+LG-13,M14,操作日志,4,9.9 操作日志 `LG`,1399,test_LG_13,covered
 GL-01,M15,全局规范,3,6.1 业务线隔离与编号,777,test_GL_01,todo
 GL-02,M15,全局规范,3,6.1 业务线隔离与编号,778,test_GL_02,todo
 GL-03,M15,全局规范,3,6.1 业务线隔离与编号,779,test_GL_03,todo
