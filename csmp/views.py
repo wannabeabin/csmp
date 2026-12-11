@@ -414,7 +414,9 @@ class UserDetailView(APIView):
             profile.phone = data.get("phone") or None
             profile.department = data.get("department") or None
             profile.save(update_fields=["real_name", "phone", "department"])
-
+            # F-33：user 若由 select_related("profile") 取回，缓存的是旧档案；
+            # 刷新后再取快照，保证「只改 real_name」也能写出一条 update 日志（LG-04）。
+            user.refresh_from_db()
             new = _snapshot_user(user)
             changes = diff_changes(old, new)
             if "password" in data:

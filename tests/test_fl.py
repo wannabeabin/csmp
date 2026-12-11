@@ -14,7 +14,7 @@ from unittest import mock
 from urllib.parse import unquote
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import get_resolver
 from django.urls.resolvers import URLPattern, URLResolver
 from rest_framework.exceptions import ValidationError
@@ -62,7 +62,7 @@ class FakeUpload:
             remaining -= step
 
 
-class AttachmentTestBase(TestCase):
+class AttachmentTestBase(TransactionTestCase):
     def setUp(self):
         # 每个用例独占一个 MEDIA_ROOT，避免污染仓库 media/ 与用例间互相干扰
         self.media_root = Path(tempfile.mkdtemp(prefix="csmp-media-"))
@@ -508,8 +508,7 @@ class AttachmentTestBase(TestCase):
     # ---------- FL-12 ----------
 
     def test_FL_12(self):
-        """上传/下载各写一条审计，含文件名（上传另含大小）；日志失败不影响文件操作；
-        下载文件不存在时不写 download 日志。"""
+        """上传写一条审计（含文件名与大小）；下载不写日志（F-24）；日志失败不影响文件操作。"""
         item = self.create("contract", SimpleUploadedFile("审计附件.pdf", b"one"))
         OperationLog.objects.all().delete()
 
@@ -527,17 +526,14 @@ class AttachmentTestBase(TestCase):
         self.assertEqual(changes["file_name"]["new"], "替换附件.pdf")
         self.assertEqual(changes["file_size"]["new"], 3)
 
+        # F-24（原文 E-14 裁决）：下载是只读动作，不写 download 日志。
         OperationLog.objects.all().delete()
-        response, _body = self.download("contract", item.pk)
+        response, body = self.download("contract", item.pk)
         self.assertEqual(response.status_code, 200)
-        log = OperationLog.objects.get(
-            action="download", table_name="car_contracts", record_id=item.pk
-        )
-        self.assertIn("替换附件.pdf", log.record_desc)
-        # F-02：下载动作日志的 changes 置空，不再写同名 old/new
-        self.assertEqual(json.loads(log.changes), {})
+        self.assertEqual(body, b"two")
+        self.assertEqual(OperationLog.objects.count(), 0)
 
-        # 下载文件不存在时不写 download 日志
+        # 下载文件不存在时同样是 404，且不写任何日志。
         item.refresh_from_db()
         self.disk_of(item).unlink()
         OperationLog.objects.all().delete()

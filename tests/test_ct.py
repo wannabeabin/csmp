@@ -748,9 +748,20 @@ class ContractDanglingTests(ContractTestMixin, TransactionTestCase):
     def test_CT_09(self):
         project = self.make_project(project_id="DANGLE", project_name="要删除的小区", province="广东省", city="深圳市", district="南山区", address="地址", wechat_public="公众号")
         contract = self.make_contract(project, "HT-DANGLE")
-        with connection.constraint_checks_disabled():
+        if connection.vendor == "postgresql":
+            # PG 不能像 SQLite 一样关闭外键检查；用会话级 replica 角色模拟悬空引用。
             with connection.cursor() as cursor:
-                cursor.execute("DELETE FROM car_projects WHERE id = %s", [project.pk])
+                cursor.execute("SET session_replication_role = replica")
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("DELETE FROM car_projects WHERE id = %s", [project.pk])
+            finally:
+                with connection.cursor() as cursor:
+                    cursor.execute("SET session_replication_role = origin")
+        else:
+            with connection.constraint_checks_disabled():
+                with connection.cursor() as cursor:
+                    cursor.execute("DELETE FROM car_projects WHERE id = %s", [project.pk])
 
         response = self.client.get(f"/api/car-contracts/{contract.pk}/")
         self.assertEqual(response.status_code, 200)

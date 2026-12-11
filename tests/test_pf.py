@@ -870,7 +870,7 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
         self.assertIn("attachment", response["Content-Disposition"])
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
         self.assertEqual(response["Content-Length"], str(item.file_size))
-        self.assertTrue(OperationLog.objects.filter(action="download", record_id=pk).exists())
+        self.assertFalse(OperationLog.objects.filter(action="download", record_id=pk).exists())
 
         # --- 共享旧路径时替换不误删 ---
         shared_path = item.file_path

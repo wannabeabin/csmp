@@ -1,7 +1,7 @@
 """附件共享底座：合同、项目文件、杂项备查三张表共用，M09 后续复用。
 
 集中实现：文件校验（FL-01/FL-02）、UUID 存储命名（FL-03）、文件名截断（FL-04）、
-上传写盘、替换（FL-08/FL-09）、下载（FL-05~FL-07）、删除清理（FL-11）、审计（FL-12）。
+上传写盘、替换（FL-08/FL-09）、下载（FL-05~FL-07）、删除清理（FL-11）、上传审计（F-24 后只剩 upload）。
 """
 from __future__ import annotations
 
@@ -145,23 +145,17 @@ def replace_attachment(item, file, request, *, table_name: str, subdir: str) -> 
 
 
 def download_response(item, request, *, table_name: str):
+    """下载附件（FL-05 ~ FL-07）：只读，不写日志。
+
+    F-24 / 原文 E-14：FL-12 与 LG-07 冲突时以 LG-07 为准——只读操作不留痕，
+    下载不写 `download` 日志，`download` 这个动作也不再被任何路径写入。
+    """
     file_path = item.file_path
     if not file_path:
         raise NotFound("该记录未上传文件")
     absolute = resolve_disk_path(file_path)
     if absolute is None or not absolute.is_file():
         raise NotFound("文件不存在")
-
-    write_log(
-        action="download",
-        table_name=table_name,
-        record_id=item.pk,
-        record_desc=item.file_name,
-        # F-02：下载不改变任何业务值，changes 置空；文件名已在 record_desc 里。
-        changes={},
-        user=request.user,
-        request=request,
-    )
 
     response = FileResponse(open(absolute, "rb"), as_attachment=True, filename=item.file_name)
     response["Content-Length"] = absolute.stat().st_size
