@@ -569,14 +569,27 @@ class CheckTests(TempMixin, TestCase):
         self.assertEqual(BusinessType.objects.count(), 0)
         self.assertEqual(User.objects.count(), 0)
 
-    def test_check_warns_on_non_target_python_without_crashing(self):
+    def test_check_warns_on_python_below_minimum_without_crashing(self):
         ctx, tmp = self.temp()
         cli.generate_config(Path(ctx.env["CSMP_CONFIG_FILE"]), 8000)
         mark_deps_synced(ctx)
-        with patch.object(sys, "version_info", (3, 13, 0, "final", 0)):
+        with patch.object(sys, "version_info", (3, 10, 0, "final", 0)), patch.object(
+            cli.platform, "python_version", return_value="3.10.0"
+        ):
             out = capture(cli.cmd_check, ctx)
         self.assertIn("[WARN]", out)
         self.assertIn("3.11", out)
+
+    def test_check_accepts_python_above_minimum(self):
+        ctx, tmp = self.temp()
+        cli.generate_config(Path(ctx.env["CSMP_CONFIG_FILE"]), 8000)
+        mark_deps_synced(ctx)
+        with patch.object(sys, "version_info", (3, 13, 0, "final", 0)), patch.object(
+            cli.platform, "python_version", return_value="3.13.0"
+        ):
+            out = capture(cli.cmd_check, ctx)
+        self.assertNotIn("[WARN] 最低支持", out)
+        self.assertIn("3.13.0", out)
 
     def test_check_reports_deps_out_of_sync(self):
         ctx, tmp = self.temp()

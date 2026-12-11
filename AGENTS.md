@@ -10,7 +10,7 @@
 
 ## 技术基线
 
-- Python 3.11 / Django 5.2 / DRF；开发用 SQLite，CI 并行 PostgreSQL。
+- Python 3.11+ / Django 5.2 / DRF；开发用 SQLite，CI 并行 PostgreSQL。
 - 单进程 WSGI；无缓存、无消息队列、无定时任务。
 - 前端不在本期范围，只交付接口契约与 CORS。
 

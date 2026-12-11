@@ -48,7 +48,7 @@ DEFAULT_ADMIN = "admin"
 REGULAR_KEEP = 30
 PRE_RESTORE_KEEP = 10
 
-TARGET_PYTHON = (3, 11)
+MIN_PYTHON = (3, 11)
 
 #: 配置文件必须写全的键：缺密钥 / 允许主机 / CORS 允许源，服务直接拒绝启动。
 CONFIG_KEYS = (
@@ -1106,11 +1106,11 @@ def cmd_check(ctx: Context) -> int:
     print("CSMP 环境自检（只读）")
 
     py_version = platform.python_version()
-    print(f"Python：{py_version}")
-    if sys.version_info[:2] != TARGET_PYTHON:
+    print(f"Python：{py_version}（要求 {MIN_PYTHON[0]}.{MIN_PYTHON[1]} 及以上）")
+    if sys.version_info[:2] < MIN_PYTHON:
         print(
-            f"[WARN] 目标运行环境为 Python {TARGET_PYTHON[0]}.{TARGET_PYTHON[1]}，"
-            f"当前 {py_version}；功能可用但未经该版本验证（F-05）"
+            f"[WARN] 最低支持 Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]}，"
+            f"当前 {py_version}；请升级后再部署（F-05）"
         )
     try:
         import django
