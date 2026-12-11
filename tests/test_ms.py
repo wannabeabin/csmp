@@ -499,8 +499,8 @@ class MiscRecordTests(MiscRecordTestMixin, TestCase):
             self.assertEqual(self.client.post(path, {}, format="json").status_code, 404)
             self.assertEqual(self.client.delete(path).status_code, 404)
 
-        # 导出归 M10，本模块一个导出路径都不注册（AP-03a）。
-        self.assertEqual(self.client.get(f"{MISC_LIST}export-excel/").status_code, 404)
+        # 导出归 M10：列表导出已注册；详情级导出仍不存在（AP-03a）。
+        self.assertEqual(self.client.get(f"{MISC_LIST}export-excel/").status_code, 200)
         self.assertEqual(self.client.get(f"{MISC_LIST}{pk}/export-excel/").status_code, 404)
 
         # 替换的唯一入口是 upload-file；缺文件 400。

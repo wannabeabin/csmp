@@ -164,7 +164,8 @@ def _snapshot(item: BusinessPartner) -> dict:
     return {field: getattr(item, field) for field in SNAPSHOT_FIELDS}
 
 
-def _payload(item: BusinessPartner) -> dict:
+def serialize_item(item: BusinessPartner) -> dict:
+    """接口输出形态（EX-03）：列表、详情与导出都只用这一个形状。"""
     # 备注必须可见（GL-28）；列表与详情同一形状（AP-07a）。
     return {
         "id": item.pk,
@@ -200,34 +201,43 @@ def _ordering(queryset, raw: str | None):
     return queryset.order_by(*expressions, "id")
 
 
+def serialize_items(items) -> list[dict]:
+    return [serialize_item(item) for item in items]
+
+
+def filtered_queryset(request):
+    """EX-01：列表与导出共用同一个查询集（筛选、搜索、排序），忽略分页参数。"""
+    unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
+    if unknown:
+        raise ValidationError(unknown)
+
+    queryset = BusinessPartner.objects.all()
+    if "is_active" in request.query_params:
+        is_active = parse_bool(request.query_params.get("is_active"))
+        if is_active is None:
+            raise ValidationError({"is_active": ["只能是 true/false"]})
+        queryset = queryset.filter(is_active=is_active)
+
+    search = request.query_params.get("search")
+    if search:
+        queryset = queryset.filter(
+            Q(name__icontains=search)
+            | Q(credit_code__icontains=search)
+            | Q(bank_account__icontains=search)
+        )
+
+    ordered = _ordering(queryset, request.query_params.get("ordering"))
+    if ordered is None:
+        raise ValidationError({"ordering": ["非法排序字段"]})
+    return ordered
+
+
 class BusinessPartnerListView(APIView):
     def get(self, request):
-        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
-        if unknown:
-            return Response(unknown, status=400)
-
-        queryset = BusinessPartner.objects.all()
-        if "is_active" in request.query_params:
-            is_active = parse_bool(request.query_params.get("is_active"))
-            if is_active is None:
-                return Response({"is_active": ["只能是 true/false"]}, status=400)
-            queryset = queryset.filter(is_active=is_active)
-
-        search = request.query_params.get("search")
-        if search:
-            queryset = queryset.filter(
-                Q(name__icontains=search)
-                | Q(credit_code__icontains=search)
-                | Q(bank_account__icontains=search)
-            )
-
-        ordered = _ordering(queryset, request.query_params.get("ordering"))
-        if ordered is None:
-            return Response({"ordering": ["非法排序字段"]}, status=400)
-
+        queryset = filtered_queryset(request)
         paginator = StandardPagination()
-        page = paginator.paginate_queryset(ordered, request, self)
-        return paginator.get_paginated_response([_payload(item) for item in page])
+        page = paginator.paginate_queryset(queryset, request, self)
+        return paginator.get_paginated_response(serialize_items(page))
 
     def post(self, request):
         values = _validated_data(json_dict(request))
@@ -246,7 +256,7 @@ class BusinessPartnerListView(APIView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item), status=201)
+        return Response(serialize_item(item), status=201)
 
 
 class BusinessPartnerDetailView(APIView):
@@ -257,7 +267,7 @@ class BusinessPartnerDetailView(APIView):
         return item
 
     def get(self, request, pk: int):
-        return Response(_payload(self.get_object(pk)))
+        return Response(serialize_item(self.get_object(pk)))
 
     def put(self, request, pk: int):
         return self._update(request, pk, partial=False)
@@ -280,7 +290,7 @@ class BusinessPartnerDetailView(APIView):
         changes = diff_changes(before, _snapshot(item))
         if not changes:
             # 变更集为空不写日志（LG-06a、E-08）。
-            return Response(_payload(item))
+            return Response(serialize_item(item))
         try:
             with transaction.atomic():
                 item.save()
@@ -295,7 +305,7 @@ class BusinessPartnerDetailView(APIView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item))
+        return Response(serialize_item(item))
 
 
 class BusinessPartnerActiveView(APIView):

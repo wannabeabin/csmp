@@ -100,7 +100,8 @@ def _snapshot(item) -> dict:
     }
 
 
-def _payload(item) -> dict:
+def serialize_item(item) -> dict:
+    """接口输出形态（EX-03）：列表、详情与导出都只用这一个形状。"""
     project = item.project
     fee_type = item.fee_type
     contract = item.contract
@@ -130,6 +131,76 @@ def _payload(item) -> dict:
         "created_at": format_datetime(item.created_at),
         "updated_at": format_datetime(item.updated_at),
     }
+
+
+def serialize_items(items) -> list[dict]:
+    return [serialize_item(item) for item in items]
+
+
+def filtered_queryset(request, *, model):
+    """EX-01：列表与导出共用同一个查询集（筛选、搜索、排序），忽略分页参数。"""
+    unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
+    if unknown:
+        raise ValidationError(unknown)
+
+    queryset = model.objects.select_related(
+        "project", "fee_type", "contract", "created_by", "created_by__profile"
+    ).all()
+
+    if "fee_type" in request.query_params:
+        type_id = parse_int_or_none(request.query_params.get("fee_type"))
+        if type_id is None:
+            raise ValidationError({"fee_type": ["必须传类型 id"]})
+        queryset = queryset.filter(fee_type_id=type_id)
+
+    if "is_paid" in request.query_params:
+        is_paid = parse_bool(request.query_params.get("is_paid"))
+        if is_paid is None:
+            raise ValidationError({"is_paid": ["只能是 true/false"]})
+        queryset = queryset.filter(is_paid=is_paid)
+
+    if "project_id" in request.query_params:
+        project_id = request.query_params.get("project_id", "").strip()
+        queryset = queryset.filter(project__project_id=project_id)
+
+    # 周期筛选是重叠语义（ST-20）
+    if "period_start" in request.query_params:
+        d = parse_query_date(request.query_params.get("period_start"))
+        if d is None:
+            raise ValidationError({"period_start": ["日期格式不正确"]})
+        queryset = queryset.filter(period_end__gte=d)
+
+    if "period_end" in request.query_params:
+        d = parse_query_date(request.query_params.get("period_end"))
+        if d is None:
+            raise ValidationError({"period_end": ["日期格式不正确"]})
+        queryset = queryset.filter(period_start__lte=d)
+
+    search = request.query_params.get("search")
+    if search:
+        queryset = queryset.filter(
+            Q(project__project_id__icontains=search)
+            | Q(project__project_name__icontains=search)
+            | Q(remark__icontains=search)
+        )
+
+    ordering = request.query_params.get("ordering")
+    if ordering is not None:
+        expressions = []
+        for raw_field in ordering.split(","):
+            if not raw_field:
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            descending = raw_field.startswith("-")
+            field = raw_field[1:] if descending else raw_field
+            if field not in ORDERING_FIELDS:
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            expressions.append(
+                F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
+            )
+        return queryset.order_by(*expressions, "id")
+    return queryset.order_by(
+        F("period_end").desc(nulls_last=True), F("created_at").desc(nulls_last=True), "id"
+    )
 
 
 def _resolve_contract(value, *, contract_model, project, errors):
@@ -426,74 +497,11 @@ class SettlementBaseView(APIView):
 
 class SettlementListView(SettlementBaseView):
     def get(self, request):
-        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
-        if unknown:
-            return Response(unknown, status=400)
-
-        queryset = self.model.objects.select_related(
-            "project", "fee_type", "contract", "created_by", "created_by__profile"
-        ).all()
-
-        if "fee_type" in request.query_params:
-            type_id = parse_int_or_none(request.query_params.get("fee_type"))
-            if type_id is None:
-                return Response({"fee_type": ["必须传类型 id"]}, status=400)
-            queryset = queryset.filter(fee_type_id=type_id)
-
-        if "is_paid" in request.query_params:
-            is_paid = parse_bool(request.query_params.get("is_paid"))
-            if is_paid is None:
-                return Response({"is_paid": ["只能是 true/false"]}, status=400)
-            queryset = queryset.filter(is_paid=is_paid)
-
-        if "project_id" in request.query_params:
-            project_id = request.query_params.get("project_id", "").strip()
-            queryset = queryset.filter(project__project_id=project_id)
-
-        # 周期筛选是重叠语义（ST-20）
-        if "period_start" in request.query_params:
-            d = parse_query_date(request.query_params.get("period_start"))
-            if d is None:
-                return Response({"period_start": ["日期格式不正确"]}, status=400)
-            queryset = queryset.filter(period_end__gte=d)
-
-        if "period_end" in request.query_params:
-            d = parse_query_date(request.query_params.get("period_end"))
-            if d is None:
-                return Response({"period_end": ["日期格式不正确"]}, status=400)
-            queryset = queryset.filter(period_start__lte=d)
-
-        search = request.query_params.get("search")
-        if search:
-            queryset = queryset.filter(
-                Q(project__project_id__icontains=search)
-                | Q(project__project_name__icontains=search)
-                | Q(remark__icontains=search)
-            )
-
-        ordering = request.query_params.get("ordering")
-        if ordering is not None:
-            expressions = []
-            for raw_field in ordering.split(","):
-                if not raw_field:
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                descending = raw_field.startswith("-")
-                field = raw_field[1:] if descending else raw_field
-                if field not in ORDERING_FIELDS:
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                expressions.append(
-                    F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
-                )
-            queryset = queryset.order_by(*expressions, "id")
-        else:
-            queryset = queryset.order_by(
-                F("period_end").desc(nulls_last=True), F("created_at").desc(nulls_last=True), "id"
-            )
-
+        queryset = filtered_queryset(request, model=self.model)
         summary = _summary(queryset)
         paginator = StandardPagination()
-        page = list(paginator.paginate_queryset(queryset, request, self))
-        response = paginator.get_paginated_response([_payload(item) for item in page])
+        page = paginator.paginate_queryset(queryset, request, self)
+        response = paginator.get_paginated_response(serialize_items(page))
         response.data["summary"] = summary
         return response
 
@@ -513,12 +521,12 @@ class SettlementListView(SettlementBaseView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item), status=201)
+        return Response(serialize_item(item), status=201)
 
 
 class SettlementDetailView(SettlementBaseView):
     def get(self, request, pk: int):
-        return Response(_payload(self.get_object(pk)))
+        return Response(serialize_item(self.get_object(pk)))
 
     def put(self, request, pk: int):
         return self._update(request, pk, partial=False)
@@ -534,7 +542,7 @@ class SettlementDetailView(SettlementBaseView):
             setattr(item, field, value)
         changes = diff_changes(before, _snapshot(item))
         if not changes:
-            return Response(_payload(item))
+            return Response(serialize_item(item))
 
         with transaction.atomic():
             item.save()
@@ -550,7 +558,7 @@ class SettlementDetailView(SettlementBaseView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item))
+        return Response(serialize_item(item))
 
     def delete(self, request, pk: int):
         item = self.get_object(pk)

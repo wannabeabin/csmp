@@ -428,13 +428,15 @@ class BusinessPartnerTests(TestCase):
         self.assertEqual([row["name"] for row in body["results"]], ["A公司", "B公司"])
         self.assertIn("remark", body["results"][0])
 
-        # 不新增汇总 / 对账 / 导出端点（BP-10、卡外 M10）
+        # 不新增汇总 / 对账端点；导出由 M10 统一提供（EX-14）。
         for path in (
             "/api/business-partners/summary/",
             "/api/business-partners/reconciliation/",
-            "/api/business-partners/export-excel/",
         ):
             self.assertEqual(self.client.get(path).status_code, 404)
+        self.assertEqual(
+            self.client.get("/api/business-partners/export-excel/").status_code, 200
+        )
 
         # 也不接受统计口径的字段
         response = self.create_partner(name="C公司", bank_account="333", total_amount="1.00")

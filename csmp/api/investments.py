@@ -117,7 +117,8 @@ def _snapshot(item) -> dict:
     }
 
 
-def _payload(item) -> dict:
+def serialize_item(item) -> dict:
+    """接口输出形态（EX-03）：列表、详情与导出都只用这一个形状。"""
     project = item.project
     investment_type = item.investment_type
     return {
@@ -142,6 +143,74 @@ def _payload(item) -> dict:
         "created_at": format_datetime(item.created_at),
         "updated_at": format_datetime(item.updated_at),
     }
+
+
+def serialize_items(items) -> list[dict]:
+    return [serialize_item(item) for item in items]
+
+
+def filtered_queryset(request, *, model):
+    """EX-01：列表与导出共用同一个查询集（筛选、搜索、排序），忽略分页参数。"""
+    # IV-12：period_start / period_end / is_paid 一出现即 400，不得静默忽略（AP-18）。
+    unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
+    if unknown:
+        raise ValidationError(unknown)
+
+    queryset = model.objects.select_related(
+        "project", "investment_type", "created_by", "created_by__profile"
+    ).all()
+
+    if "investment_type" in request.query_params:
+        type_id = parse_int_or_none(request.query_params.get("investment_type"))
+        if type_id is None:
+            raise ValidationError({"investment_type": ["必须传类型 id"]})
+        queryset = queryset.filter(investment_type_id=type_id)
+
+    if "project_id" in request.query_params:
+        project_id = request.query_params.get("project_id", "").strip()
+        queryset = queryset.filter(project__project_id=project_id)
+
+    # IV-10：付款日期区间，两端闭区间，各可选（AP-17）。
+    if "paid_date_from" in request.query_params:
+        d = parse_query_date(request.query_params.get("paid_date_from"))
+        if d is None:
+            raise ValidationError({"paid_date_from": ["日期格式不正确"]})
+        queryset = queryset.filter(paid_date__gte=d)
+
+    if "paid_date_to" in request.query_params:
+        d = parse_query_date(request.query_params.get("paid_date_to"))
+        if d is None:
+            raise ValidationError({"paid_date_to": ["日期格式不正确"]})
+        queryset = queryset.filter(paid_date__lte=d)
+
+    # 搜索覆盖小区名称/ID、备注、付款流水号（AP-17）。
+    search = request.query_params.get("search")
+    if search:
+        queryset = queryset.filter(
+            Q(project__project_id__icontains=search)
+            | Q(project__project_name__icontains=search)
+            | Q(remark__icontains=search)
+            | Q(payment_reference__icontains=search)
+        )
+
+    ordering = request.query_params.get("ordering")
+    if ordering is not None:
+        expressions = []
+        for raw_field in ordering.split(","):
+            if not raw_field:
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            descending = raw_field.startswith("-")
+            field = raw_field[1:] if descending else raw_field
+            if field not in ORDERING_FIELDS:
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            expressions.append(
+                F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
+            )
+        return queryset.order_by(*expressions, "id")
+    # IV-10 默认排序：paid_date 降序、created_at 降序，id 兜底（GL-27）。
+    return queryset.order_by(
+        F("paid_date").desc(nulls_last=True), F("created_at").desc(nulls_last=True), "id"
+    )
 
 
 def _validated_data(data, *, config, instance=None, partial=False, actor=None) -> dict:
@@ -322,72 +391,11 @@ class InvestmentBaseView(APIView):
 
 class InvestmentListView(InvestmentBaseView):
     def get(self, request):
-        # IV-12：period_start / period_end / is_paid 一出现即 400，不得静默忽略（AP-18）。
-        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
-        if unknown:
-            return Response(unknown, status=400)
-
-        queryset = self.model.objects.select_related(
-            "project", "investment_type", "created_by", "created_by__profile"
-        ).all()
-
-        if "investment_type" in request.query_params:
-            type_id = parse_int_or_none(request.query_params.get("investment_type"))
-            if type_id is None:
-                return Response({"investment_type": ["必须传类型 id"]}, status=400)
-            queryset = queryset.filter(investment_type_id=type_id)
-
-        if "project_id" in request.query_params:
-            project_id = request.query_params.get("project_id", "").strip()
-            queryset = queryset.filter(project__project_id=project_id)
-
-        # IV-10：付款日期区间，两端闭区间，各可选（AP-17）。
-        if "paid_date_from" in request.query_params:
-            d = parse_query_date(request.query_params.get("paid_date_from"))
-            if d is None:
-                return Response({"paid_date_from": ["日期格式不正确"]}, status=400)
-            queryset = queryset.filter(paid_date__gte=d)
-
-        if "paid_date_to" in request.query_params:
-            d = parse_query_date(request.query_params.get("paid_date_to"))
-            if d is None:
-                return Response({"paid_date_to": ["日期格式不正确"]}, status=400)
-            queryset = queryset.filter(paid_date__lte=d)
-
-        # 搜索覆盖小区名称/ID、备注、付款流水号（AP-17）。
-        search = request.query_params.get("search")
-        if search:
-            queryset = queryset.filter(
-                Q(project__project_id__icontains=search)
-                | Q(project__project_name__icontains=search)
-                | Q(remark__icontains=search)
-                | Q(payment_reference__icontains=search)
-            )
-
-        ordering = request.query_params.get("ordering")
-        if ordering is not None:
-            expressions = []
-            for raw_field in ordering.split(","):
-                if not raw_field:
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                descending = raw_field.startswith("-")
-                field = raw_field[1:] if descending else raw_field
-                if field not in ORDERING_FIELDS:
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                expressions.append(
-                    F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
-                )
-            queryset = queryset.order_by(*expressions, "id")
-        else:
-            # IV-10 默认排序：paid_date 降序、created_at 降序，id 兜底（GL-27）。
-            queryset = queryset.order_by(
-                F("paid_date").desc(nulls_last=True), F("created_at").desc(nulls_last=True), "id"
-            )
-
+        queryset = filtered_queryset(request, model=self.model)
         summary = _summary(queryset)
         paginator = StandardPagination()
-        page = list(paginator.paginate_queryset(queryset, request, self))
-        response = paginator.get_paginated_response([_payload(item) for item in page])
+        page = paginator.paginate_queryset(queryset, request, self)
+        response = paginator.get_paginated_response(serialize_items(page))
         response.data["summary"] = summary
         return response
 
@@ -407,12 +415,12 @@ class InvestmentListView(InvestmentBaseView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item), status=201)
+        return Response(serialize_item(item), status=201)
 
 
 class InvestmentDetailView(InvestmentBaseView):
     def get(self, request, pk: int):
-        return Response(_payload(self.get_object(pk)))
+        return Response(serialize_item(self.get_object(pk)))
 
     def put(self, request, pk: int):
         return self._update(request, pk, partial=False)
@@ -428,7 +436,7 @@ class InvestmentDetailView(InvestmentBaseView):
             setattr(item, field, value)
         changes = diff_changes(before, _snapshot(item))
         if not changes:
-            return Response(_payload(item))
+            return Response(serialize_item(item))
 
         with transaction.atomic():
             item.save()
@@ -447,7 +455,7 @@ class InvestmentDetailView(InvestmentBaseView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item))
+        return Response(serialize_item(item))
 
     def delete(self, request, pk: int):
         item = self.get_object(pk)
