@@ -1,9 +1,26 @@
-"""分页：默认 20、上限 200；非法页码 400；next/previous 返回相对路径（Q-06）。"""
+"""分页：默认 20、上限 200；非法页码 400；next/previous 返回相对路径（Q-06）。
+
+`paginate_queryset(..., total=N)` 供已知总数的调用方使用（F-22）：分页器不再
+对查询集发 COUNT，直接用调用方给的总数算页数。预警端点的两条线各自已经数过一次，
+合并后的 UNION 再数一次纯属浪费；响应结构完全不变。
+"""
 from __future__ import annotations
 
-from django.core.paginator import InvalidPage
+from django.core.paginator import InvalidPage, Paginator
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
+
+
+class KnownTotalPaginator(Paginator):
+    """总数已知的分页器：`count` 不再查库，其余行为与 Paginator 一致。"""
+
+    def __init__(self, object_list, per_page, total: int, **kwargs):
+        super().__init__(object_list, per_page, **kwargs)
+        self._known_total = total
+
+    @property
+    def count(self) -> int:
+        return self._known_total
 
 
 class StandardPagination(PageNumberPagination):
@@ -11,7 +28,7 @@ class StandardPagination(PageNumberPagination):
     page_size_query_param = "page_size"
     max_page_size = 200
 
-    def paginate_queryset(self, queryset, request, view=None):
+    def paginate_queryset(self, queryset, request, view=None, total: int | None = None):
         page_raw = request.query_params.get(self.page_query_param)
         if page_raw is not None:
             try:
@@ -34,7 +51,10 @@ class StandardPagination(PageNumberPagination):
         if not page_size:
             return None
 
-        paginator = self.django_paginator_class(queryset, page_size)
+        if total is None:
+            paginator = self.django_paginator_class(queryset, page_size)
+        else:
+            paginator = KnownTotalPaginator(queryset, page_size, total)
         number = self.get_page_number(request, paginator)
         try:
             self.page = paginator.page(number)

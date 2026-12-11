@@ -5,17 +5,27 @@
 """
 from __future__ import annotations
 
-import re
-from datetime import date
 from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import F, Q
-from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from csmp.api.fields import (
+    PARTY_BANK_LIMITS,
+    clean_date,
+    clean_decimal,
+    clean_id,
+    clean_optional_text,
+    format_date,
+    format_datetime,
+    is_reserved_null,
+    json_dict,
+    parse_int_or_none,
+    parse_query_date,
+)
 from csmp.api.gates import project_gate_violation
 from csmp.api.types import validate_business_type
 from csmp.audit import diff_changes, write_log
@@ -67,17 +77,8 @@ LIST_PARAMS = {
 }
 ORDERING_FIELDS = {"paid_date", "amount", "created_at"}
 
-# 收付方六列与付款方式/流水号的长度，对应 5.4；与结算完全一致（CS-09）。
-TEXT_LIMITS = {
-    "payee_name": 200,
-    "payee_bank_name": 200,
-    "payee_bank_account": 50,
-    "payer_name": 200,
-    "payer_bank_name": 200,
-    "payer_bank_account": 50,
-    "payment_method": 20,
-    "payment_reference": 100,
-}
+# 收付方六列与付款方式/流水号的长度，对应 5.4；与结算共用同一份常量（CS-09）。
+TEXT_LIMITS = PARTY_BANK_LIMITS
 
 EMPTY_TYPE_HINT = "还没有可用的投入类型，请先在类型字典中新增（适用范围选投入）"
 
@@ -95,106 +96,6 @@ LINE_CONFIG = {
         "label": "单车",
     },
 }
-
-
-def _format_date(value) -> str | None:
-    return value.isoformat() if value else None
-
-
-def _format_datetime(value) -> str | None:
-    return timezone.localtime(value).isoformat() if value else None
-
-
-def _is_reserved_null(value) -> bool:
-    return isinstance(value, str) and value.strip().lower() in {"null", "undefined"}
-
-
-def _clean_optional_text(value, *, field, max_length, errors):
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        errors[field] = ["必须是字符串或 null"]
-        return None
-    if _is_reserved_null(value):
-        errors[field] = ["必须是合法字符串"]
-        return None
-    if value.strip() == "":
-        return None
-    if max_length is not None and len(value) > max_length:
-        errors[field] = [f"最长 {max_length} 字"]
-        return None
-    return value
-
-
-def _clean_date(value, *, field, errors):
-    if isinstance(value, str):
-        try:
-            return date.fromisoformat(value)
-        except ValueError:
-            pass
-    errors[field] = ["日期格式不正确"]
-    return None
-
-
-def _clean_id(value, *, field, errors):
-    if isinstance(value, bool):
-        errors[field] = ["必须是类型 id"]
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        s = value.strip()
-        if s.isdigit():
-            return int(s)
-    errors[field] = ["必须是类型 id"]
-    return None
-
-
-def _clean_decimal(value, *, field, errors):
-    if isinstance(value, bool) or not isinstance(value, str):
-        errors[field] = ["金额请用字符串"]
-        return None
-    s = value.strip()
-    if s.startswith("-"):
-        errors[field] = ["金额不能为负数"]
-        return None
-    if not re.fullmatch(r"[0-9]{1,10}(\.[0-9]{1,2})?", s):
-        if "." in s and len(s.split(".", 1)[1]) > 2:
-            errors[field] = ["金额最多两位小数"]
-        elif "." not in s and s.isdigit() and len(s) > 10:
-            errors[field] = ["金额超出范围"]
-        else:
-            errors[field] = ["金额格式不正确"]
-        return None
-    return Decimal(s).quantize(Decimal("0.01"))
-
-
-def _parse_int_or_none(value):
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        s = value.strip()
-        if s.isdigit():
-            return int(s)
-    return None
-
-
-def _parse_query_date(value):
-    if not isinstance(value, str):
-        return None
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        return None
-
-
-def _json_dict(request) -> dict:
-    data = request.data
-    if hasattr(data, "getlist") or not isinstance(data, dict):
-        raise BusinessError("请求体必须是 JSON 对象")
-    return data
 
 
 def _snapshot(item) -> dict:
@@ -226,7 +127,7 @@ def _payload(item) -> dict:
         "investment_type": item.investment_type_id,
         "investment_type_name": investment_type.name if investment_type is not None else None,
         "amount": str(item.amount),
-        "paid_date": _format_date(item.paid_date),
+        "paid_date": format_date(item.paid_date),
         "payee_name": item.payee_name,
         "payee_bank_name": item.payee_bank_name,
         "payee_bank_account": item.payee_bank_account,
@@ -238,8 +139,8 @@ def _payload(item) -> dict:
         "remark": item.remark,
         "created_by": item.created_by_id,
         "created_by_name": real_name_of(item.created_by) if item.created_by_id else "",
-        "created_at": _format_datetime(item.created_at),
-        "updated_at": _format_datetime(item.updated_at),
+        "created_at": format_datetime(item.created_at),
+        "updated_at": format_datetime(item.updated_at),
     }
 
 
@@ -271,7 +172,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
     # project_id（IV-01、GL-04）：接口收编号，库里存 id。
     if "project_id" in data:
         pid = data["project_id"]
-        if not isinstance(pid, str) or _is_reserved_null(pid):
+        if not isinstance(pid, str) or is_reserved_null(pid):
             errors["project_id"] = ["该字段必填" if pid in (None, "") else "必须是合法字符串"]
         else:
             cleaned = pid.strip()
@@ -294,7 +195,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if raw in (None, ""):
             errors["investment_type"] = ["请选择投入类型"]
         else:
-            type_id = _clean_id(raw, field="investment_type", errors=errors)
+            type_id = clean_id(raw, field="investment_type", errors=errors)
             if type_id is not None and "investment_type" not in errors:
                 current_id = instance.investment_type_id if instance is not None else None
                 try:
@@ -319,7 +220,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if v in (None, ""):
             errors["amount"] = ["该字段不能为空，请给出值或省略"]
         else:
-            amt = _clean_decimal(v, field="amount", errors=errors)
+            amt = clean_decimal(v, field="amount", errors=errors)
             if "amount" not in errors:
                 values["amount"] = amt
     elif creating:
@@ -331,7 +232,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if v in (None, ""):
             values["paid_date"] = None
         else:
-            d = _clean_date(v, field="paid_date", errors=errors)
+            d = clean_date(v, field="paid_date", errors=errors)
             if "paid_date" not in errors:
                 values["paid_date"] = d
     elif creating:
@@ -340,7 +241,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
     # 收付方六列与付款方式/流水号（IV-08、CS-09 ~ CS-11）：全部可空、彼此独立、纯文本。
     for field, max_length in TEXT_LIMITS.items():
         if field in data:
-            cleaned = _clean_optional_text(data[field], field=field, max_length=max_length, errors=errors)
+            cleaned = clean_optional_text(data[field], field=field, max_length=max_length, errors=errors)
             if field not in errors:
                 values[field] = cleaned
         elif creating:
@@ -431,7 +332,7 @@ class InvestmentListView(InvestmentBaseView):
         ).all()
 
         if "investment_type" in request.query_params:
-            type_id = _parse_int_or_none(request.query_params.get("investment_type"))
+            type_id = parse_int_or_none(request.query_params.get("investment_type"))
             if type_id is None:
                 return Response({"investment_type": ["必须传类型 id"]}, status=400)
             queryset = queryset.filter(investment_type_id=type_id)
@@ -442,13 +343,13 @@ class InvestmentListView(InvestmentBaseView):
 
         # IV-10：付款日期区间，两端闭区间，各可选（AP-17）。
         if "paid_date_from" in request.query_params:
-            d = _parse_query_date(request.query_params.get("paid_date_from"))
+            d = parse_query_date(request.query_params.get("paid_date_from"))
             if d is None:
                 return Response({"paid_date_from": ["日期格式不正确"]}, status=400)
             queryset = queryset.filter(paid_date__gte=d)
 
         if "paid_date_to" in request.query_params:
-            d = _parse_query_date(request.query_params.get("paid_date_to"))
+            d = parse_query_date(request.query_params.get("paid_date_to"))
             if d is None:
                 return Response({"paid_date_to": ["日期格式不正确"]}, status=400)
             queryset = queryset.filter(paid_date__lte=d)
@@ -491,7 +392,7 @@ class InvestmentListView(InvestmentBaseView):
         return response
 
     def post(self, request):
-        values = _validated_data(_json_dict(request), config=self.config, actor=request.user)
+        values = _validated_data(json_dict(request), config=self.config, actor=request.user)
         with transaction.atomic():
             item = self.model.objects.create(**values)
         project = values["project"]
@@ -522,7 +423,7 @@ class InvestmentDetailView(InvestmentBaseView):
     def _update(self, request, pk: int, *, partial: bool):
         item = self.get_object(pk)
         before = _snapshot(item)
-        values = _validated_data(_json_dict(request), config=self.config, instance=item, partial=partial)
+        values = _validated_data(json_dict(request), config=self.config, instance=item, partial=partial)
         for field, value in values.items():
             setattr(item, field, value)
         changes = diff_changes(before, _snapshot(item))

@@ -1,25 +1,41 @@
 """合同管理接口：汽车与单车两条线共用一套规则。"""
 from __future__ import annotations
 
-import json
-import re
 from datetime import date
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 from django.db.models import Count, F, ProtectedError, Q
-from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from csmp.api.attachments import (
+    create_with_attachment,
+    delete_with_attachment,
     download_response,
     path_referenced_by_others,
-    remove_disk_file,
+    remove_disk_file,  # noqa: F401  三张表共用同一个删盘实现（FL-11b）
     replace_attachment,
-    store_uploaded_file,
+    require_file,
 )
+from csmp.api.fields import (
+    clean_date,
+    clean_decimal,
+    clean_id,
+    clean_int,
+    clean_optional_text,
+    confirm_true,
+    form_data,
+    format_date,
+    format_datetime,
+    is_reserved_null,
+    json_dict,
+    parse_bool,
+    parse_int_or_none,
+    parse_project_ids,
+)
+from csmp.api.gates import project_gate_violation, project_withdrawn, validate_project_gate
 from csmp.api.types import validate_business_type
 from csmp.audit import diff_changes, write_log
 from csmp.errors import BusinessError
@@ -77,173 +93,6 @@ LINE_CONFIG = {
 }
 
 
-def _format_date(value) -> str | None:
-    return value.isoformat() if value else None
-
-
-def _format_datetime(value) -> str | None:
-    return timezone.localtime(value).isoformat() if value else None
-
-
-def _is_reserved_null(value) -> bool:
-    return isinstance(value, str) and value.strip().lower() in {"null", "undefined"}
-
-
-def _clean_optional_text(value, *, field, max_length, errors):
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        errors[field] = ["必须是字符串或 null"]
-        return None
-    if _is_reserved_null(value):
-        errors[field] = ["必须是合法字符串"]
-        return None
-    if value.strip() == "":
-        return None
-    if max_length is not None and len(value) > max_length:
-        errors[field] = [f"最长 {max_length} 字"]
-        return None
-    return value
-
-
-def _clean_date(value, *, field, errors):
-    if isinstance(value, str):
-        try:
-            return date.fromisoformat(value)
-        except ValueError:
-            pass
-    errors[field] = ["日期格式不正确"]
-    return None
-
-
-def _clean_int(value, *, field, errors):
-    if isinstance(value, bool):
-        errors[field] = ["设备数量必须是非负整数"]
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        s = value.strip()
-        if s and (s.isdigit() or (s.startswith("-") and s[1:].isdigit())):
-            return int(s)
-    errors[field] = ["设备数量必须是非负整数"]
-    return None
-
-
-def _clean_id(value, *, field, errors):
-    if isinstance(value, bool):
-        errors[field] = ["必须是类型 id"]
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        s = value.strip()
-        if s.isdigit():
-            return int(s)
-    errors[field] = ["必须是类型 id"]
-    return None
-
-
-def _clean_decimal(value, *, field, errors):
-    if isinstance(value, bool) or not isinstance(value, str):
-        errors[field] = ["金额请用字符串"]
-        return None
-    s = value.strip()
-    if s.startswith("-"):
-        errors[field] = ["金额不能为负数"]
-        return None
-    if not re.fullmatch(r"\d{1,10}(\.\d{1,2})?", s):
-        if "." in s and len(s.split(".", 1)[1]) > 2:
-            errors[field] = ["金额最多两位小数"]
-        elif "." not in s and s.isdigit() and len(s) > 10:
-            errors[field] = ["金额超出范围"]
-        else:
-            errors[field] = ["金额格式不正确"]
-        return None
-    return Decimal(s).quantize(Decimal("0.01"))
-
-
-def _confirm_true(value) -> bool:
-    return value is True or value == "true"
-
-
-def _parse_bool(value):
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, int) and value in (0, 1):
-        return bool(value)
-    if isinstance(value, str):
-        normalized = value.strip().lower()
-        if normalized in {"true", "1", "yes", "on", "是"}:
-            return True
-        if normalized in {"false", "0", "no", "off", "否"}:
-            return False
-    return None
-
-
-def _parse_int_or_none(value):
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        s = value.strip()
-        if s.isdigit():
-            return int(s)
-    return None
-
-
-def _json_dict(request) -> dict:
-    data = request.data
-    if hasattr(data, "getlist") or not isinstance(data, dict):
-        raise BusinessError("请求体必须是 JSON 对象")
-    return data
-
-
-def _form_data(request) -> dict:
-    data = request.data
-    if hasattr(data, "getlist"):
-        # QueryDict（multipart）：每个字段取第一个值，跳过文件字段。
-        result = {key: data.get(key) for key in data.keys() if key != "file"}
-    else:
-        result = dict(data)
-        result.pop("file", None)
-    return result
-
-
-def _parse_project_ids(request) -> list[str]:
-    data = request.data
-    if hasattr(data, "getlist"):
-        raw_list = data.getlist("project_ids")
-    else:
-        raw = data.get("project_ids")
-        raw_list = [] if raw is None else [raw]
-
-    ids: list[str] = []
-    for raw in raw_list:
-        if isinstance(raw, str):
-            s = raw.strip()
-            if s.startswith("["):
-                try:
-                    parsed = json.loads(s)
-                    if isinstance(parsed, list):
-                        ids.extend(str(x).strip() for x in parsed)
-                        continue
-                except (ValueError, TypeError):
-                    pass
-            ids.append(s)
-        else:
-            ids.append(str(raw).strip())
-
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in ids:
-        if item and item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
-
-
 def _snapshot(item, project) -> dict:
     return {
         "project_id": project.project_id if project is not None else None,
@@ -280,9 +129,9 @@ def _payload(item, *, project, contract_type, settlement_count) -> dict:
         "party_a": item.party_a,
         "party_b": item.party_b,
         "party_c": item.party_c,
-        "sign_date": _format_date(item.sign_date),
-        "start_date": _format_date(item.start_date),
-        "end_date": _format_date(item.end_date),
+        "sign_date": format_date(item.sign_date),
+        "start_date": format_date(item.start_date),
+        "end_date": format_date(item.end_date),
         "deposit_amount": str(item.deposit_amount),
         "project_name": project.project_name if project is not None else None,
         "province": project.province if project is not None else None,
@@ -293,13 +142,13 @@ def _payload(item, *, project, contract_type, settlement_count) -> dict:
         "file_name": item.file_name,
         "file_path": item.file_path,
         "file_size": item.file_size,
-        "file_uploaded_at": _format_datetime(item.file_uploaded_at),
+        "file_uploaded_at": format_datetime(item.file_uploaded_at),
         "remark": item.remark,
         "created_by": item.created_by_id,
         "created_by_name": real_name_of(item.created_by) if item.created_by_id else "",
         "settlement_count": settlement_count,
-        "created_at": _format_datetime(item.created_at),
-        "updated_at": _format_datetime(item.updated_at),
+        "created_at": format_datetime(item.created_at),
+        "updated_at": format_datetime(item.updated_at),
     }
 
 
@@ -354,7 +203,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
     # project_id
     if "project_id" in data:
         pid = data["project_id"]
-        if not isinstance(pid, str) or _is_reserved_null(pid):
+        if not isinstance(pid, str) or is_reserved_null(pid):
             errors["project_id"] = ["该字段必填" if pid in (None, "") else "必须是合法字符串"]
         else:
             cleaned = pid.strip()
@@ -368,15 +217,22 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
                     errors["project_id"] = ["项目不存在，请先在项目表中创建该项目"]
                 else:
                     values["project"] = project
-                    if creating and project.status == "已撤场":
-                        errors["project_id"] = [f"项目「{project.project_name}」已撤场，不能新增合同"]
     elif creating:
         errors["project_id"] = ["该字段必填"]
+
+    # 撤场闸门（CT-19、CS-01、CS-02）：判定与文案只在 gates 里实现一次（F-01）。
+    if creating and "project_id" not in errors:
+        gate = project_gate_violation(
+            creating=True, old_project=None, new_project=values.get("project"), business="合同"
+        )
+        if gate is not None:
+            field, message = gate
+            errors[field] = [message]
 
     # contract_code
     if "contract_code" in data:
         code = data["contract_code"]
-        if not isinstance(code, str) or _is_reserved_null(code):
+        if not isinstance(code, str) or is_reserved_null(code):
             errors["contract_code"] = ["该字段必填" if code in (None, "") else "必须是合法字符串"]
         else:
             cleaned = code.strip()
@@ -395,7 +251,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if type_raw in (None, ""):
             errors["contract_type"] = ["请选择合同类型"]
         else:
-            type_id = _clean_id(type_raw, field="contract_type", errors=errors)
+            type_id = clean_id(type_raw, field="contract_type", errors=errors)
             if type_id is not None and "contract_type" not in errors:
                 current_id = instance.contract_type_id if instance is not None else None
                 try:
@@ -410,7 +266,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
 
     # contract_name
     if "contract_name" in data:
-        cleaned = _clean_optional_text(data["contract_name"], field="contract_name", max_length=200, errors=errors)
+        cleaned = clean_optional_text(data["contract_name"], field="contract_name", max_length=200, errors=errors)
         if "contract_name" not in errors:
             values["contract_name"] = cleaned
     elif creating:
@@ -434,7 +290,9 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if v in (None, ""):
             errors["device_count"] = ["该字段不能为空，请给出值或省略"]
         else:
-            dc = _clean_int(v, field="device_count", errors=errors)
+            dc = clean_int(
+                v, field="device_count", errors=errors, message="设备数量必须是非负整数"
+            )
             if dc is not None and "device_count" not in errors:
                 if dc < 0:
                     errors["device_count"] = ["设备数量必须是非负整数"]
@@ -446,7 +304,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
     # party_a/b/c
     for field in ("party_a", "party_b", "party_c"):
         if field in data:
-            cleaned = _clean_optional_text(data[field], field=field, max_length=100, errors=errors)
+            cleaned = clean_optional_text(data[field], field=field, max_length=100, errors=errors)
             if field not in errors:
                 values[field] = cleaned
         elif creating:
@@ -459,7 +317,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
             if v in (None, ""):
                 values[field] = None
             else:
-                d = _clean_date(v, field=field, errors=errors)
+                d = clean_date(v, field=field, errors=errors)
                 if field not in errors:
                     values[field] = d
         elif creating:
@@ -471,7 +329,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if v in (None, ""):
             errors["end_date"] = ["该字段不能为空，请给出值或省略"]
         else:
-            d = _clean_date(v, field="end_date", errors=errors)
+            d = clean_date(v, field="end_date", errors=errors)
             if "end_date" not in errors:
                 values["end_date"] = d
     elif creating:
@@ -483,7 +341,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if v in (None, ""):
             errors["deposit_amount"] = ["该字段不能为空，请给出值或省略"]
         else:
-            amt = _clean_decimal(v, field="deposit_amount", errors=errors)
+            amt = clean_decimal(v, field="deposit_amount", errors=errors)
             if "deposit_amount" not in errors:
                 values["deposit_amount"] = amt
     elif creating:
@@ -527,7 +385,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
     if candidate_start is not None and candidate_end is not None and candidate_end < candidate_start:
         errors.setdefault("end_date", []).append("结束日期不得早于开始日期")
 
-    # 撤场项目不得恢复进行中（CT-21）
+    # 撤场项目不得恢复进行中（CT-21）：闸门之外的专属规则，状态判定仍走 gates。
     if instance is not None:
         final_status = values.get("status", instance.status)
         status_project = values.get("project")
@@ -536,8 +394,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if (
             final_status == STATUS_ACTIVE
             and instance.status == STATUS_TERMINATED
-            and status_project is not None
-            and status_project.status == "已撤场"
+            and project_withdrawn(status_project)
         ):
             errors["status"] = ["项目已撤场，不能将合同恢复为进行中"]
 
@@ -594,7 +451,7 @@ class ContractListView(ContractBaseView):
             queryset = queryset.filter(status=status)
 
         if "contract_type" in request.query_params:
-            type_id = _parse_int_or_none(request.query_params.get("contract_type"))
+            type_id = parse_int_or_none(request.query_params.get("contract_type"))
             if type_id is None:
                 return Response({"contract_type": ["必须传类型 id"]}, status=400)
             queryset = queryset.filter(contract_type_id=type_id)
@@ -649,18 +506,17 @@ class ContractListView(ContractBaseView):
         return paginator.get_paginated_response(payloads)
 
     def post(self, request):
-        data = _form_data(request)
-        file = request.FILES.get("file")
-        if file is None:
-            return Response({"file": ["请上传文件"]}, status=400)
+        data = form_data(request)
+        file = require_file(request)
 
         values = _validated_data(data, config=self.config, actor=request.user)
-        attachment = store_uploaded_file(file, subdir=self.config["subdir"])
         try:
-            with transaction.atomic():
-                item = self.model.objects.create(**values, **attachment)
+            item = create_with_attachment(
+                file=file,
+                subdir=self.config["subdir"],
+                create=lambda attachment: self.model.objects.create(**values, **attachment),
+            )
         except IntegrityError:
-            remove_disk_file(attachment["file_path"])
             raise ValidationError({"contract_code": ["合同编号冲突"]})
 
         project = values["project"]
@@ -700,9 +556,9 @@ class ContractDetailView(ContractBaseView):
 
     def _update(self, request, pk: int, *, partial: bool):
         item = self.get_object(pk)
-        data = _json_dict(request)
+        data = json_dict(request)
         confirm_raw = data.pop("confirm", None)
-        if confirm_raw is not None and not _confirm_true(confirm_raw):
+        if confirm_raw is not None and not confirm_true(confirm_raw):
             raise ValidationError({"confirm": ["confirm 只能是 true"]})
 
         old_project = self.project_model.objects.filter(pk=item.project_id).first()
@@ -715,15 +571,11 @@ class ContractDetailView(ContractBaseView):
 
         settlements = []
         if project_changed:
-            if old_project is not None and old_project.status == "已撤场":
-                raise ValidationError(
-                    {"project_id": [f"项目「{old_project.project_name}」已撤场，不能迁出合同"]}
-                )
-            if new_project.status == "已撤场":
-                raise ValidationError(
-                    {"project_id": [f"项目「{new_project.project_name}」已撤场，不能迁入合同"]}
-                )
-            if settlement_count and not _confirm_true(confirm_raw):
+            # 迁入/迁出闸门（CS-01、CS-02）：源与目标都看，文案只在 gates 里。
+            validate_project_gate(
+                creating=False, old_project=old_project, new_project=new_project, business="合同"
+            )
+            if settlement_count and not confirm_true(confirm_raw):
                 raise BusinessError(
                     f"该合同下有 {settlement_count} 条结算，改小区会将其一并迁到目标小区"
                 )
@@ -813,13 +665,10 @@ class ContractDetailView(ContractBaseView):
 
         project = self.project_model.objects.filter(pk=item.project_id).first()
         before = _snapshot(item, project)
-        file_path = item.file_path
-        should_delete_file = bool(file_path) and not path_referenced_by_others(
-            self.model, file_path, exclude_pk=item.pk
-        )
         try:
-            with transaction.atomic():
-                item.delete()
+            delete_with_attachment(
+                item=item, model=self.model, reference_check=path_referenced_by_others
+            )
         except (ProtectedError, IntegrityError):
             settlement_count = self.settlement_model.objects.filter(contract_id=pk).count()
             if settlement_count:
@@ -829,9 +678,6 @@ class ContractDetailView(ContractBaseView):
                     status=400,
                 )
             return Response({"error": "合同刚被其他记录引用，无法删除"}, status=400)
-
-        if should_delete_file:
-            remove_disk_file(file_path)
 
         write_log(
             action="delete",
@@ -847,15 +693,13 @@ class ContractDetailView(ContractBaseView):
 
 class ContractBatchCreateView(ContractBaseView):
     def post(self, request):
-        project_ids = _parse_project_ids(request)
+        project_ids = parse_project_ids(request)
         if not project_ids:
             return Response({"error": "请至少选择一个项目"}, status=400)
 
-        data = _form_data(request)
+        data = form_data(request)
         data.pop("project_ids", None)
-        file = request.FILES.get("file")
-        if file is None:
-            return Response({"file": ["请上传文件"]}, status=400)
+        file = require_file(request)
 
         validated = []
         errors_list = []
@@ -873,15 +717,17 @@ class ContractBatchCreateView(ContractBaseView):
         if errors_list:
             return Response({"error": "批量新增失败", "errors": errors_list}, status=400)
 
-        attachment = store_uploaded_file(file, subdir=self.config["subdir"])
-        created = []
+        # 批量只多两件事：附件只上传一次、整批一个事务（CT-27、CT-28、CS-20）。
+        def _create_all(attachment):
+            return [
+                self.model.objects.create(**values, **attachment) for _pid, values in validated
+            ]
+
         try:
-            with transaction.atomic():
-                for pid, values in validated:
-                    item = self.model.objects.create(**values, **attachment)
-                    created.append(item)
+            created = create_with_attachment(
+                file=file, subdir=self.config["subdir"], create=_create_all
+            )
         except IntegrityError:
-            remove_disk_file(attachment["file_path"])
             raise ValidationError({"contract_code": ["合同编号冲突"]})
 
         for item in created:
@@ -904,7 +750,7 @@ class ContractBatchCreateView(ContractBaseView):
 
 class ContractBatchUpdateView(ContractBaseView):
     def put(self, request):
-        data = _json_dict(request)
+        data = json_dict(request)
         allowed = {"contract_code", "update_all", "id", "data"}
         unknown = {key: ["未知字段"] for key in data if key not in allowed}
         if unknown:
@@ -915,7 +761,7 @@ class ContractBatchUpdateView(ContractBaseView):
             return Response({"contract_code": ["该字段必填"]}, status=400)
         contract_code = contract_code.strip()
 
-        update_all = _parse_bool(data.get("update_all", False))
+        update_all = parse_bool(data.get("update_all", False))
         if update_all is None:
             return Response({"update_all": ["只能是 true/false"]}, status=400)
 
@@ -931,7 +777,7 @@ class ContractBatchUpdateView(ContractBaseView):
             return Response({"data": ["data 必须是对象"]}, status=400)
 
         if not update_all:
-            record_id = _parse_int_or_none(id_value)
+            record_id = parse_int_or_none(id_value)
             if record_id is None:
                 return Response({"id": ["id 必须是整数"]}, status=400)
             record = (
@@ -1066,13 +912,15 @@ class ContractUploadFileView(ContractBaseView):
     def post(self, request, pk: int):
         item = self.get_object(pk)
         project = self.project_model.objects.filter(pk=item.project_id).first()
-        if project is not None and project.status == "已撤场":
+        # CT-19a：撤场后不得上传或替换附件，文本字段仍可编辑（CS-03 的专属例外）。
+        if project_withdrawn(project):
             return Response({"error": "项目已撤场，不能更换合同附件"}, status=400)
-        file = request.FILES.get("file")
-        if file is None:
-            return Response({"file": ["请上传文件"]}, status=400)
         return replace_attachment(
-            item, file, request, table_name=self.config["table_name"], subdir=self.config["subdir"]
+            item,
+            require_file(request),
+            request,
+            table_name=self.config["table_name"],
+            subdir=self.config["subdir"],
         )
 
 
