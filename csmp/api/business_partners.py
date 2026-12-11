@@ -12,7 +12,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from csmp.api.types import _parse_bool
+from csmp.api.fields import clean_optional_text, json_dict, parse_bool
 from csmp.audit import diff_changes, write_log
 from csmp.errors import BusinessError
 from csmp.models import BusinessPartner
@@ -51,29 +51,6 @@ SNAPSHOT_FIELDS = (
     "remark",
     "is_active",
 )
-
-
-def _is_reserved_null(value) -> bool:
-    return isinstance(value, str) and value.strip().lower() in {"null", "undefined"}
-
-
-def _clean_optional_text(value, *, field: str, max_length: int | None, strip: bool, errors: dict):
-    """可空文本：空串/纯空白落 NULL（GL-11、BP-02）。"""
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        errors[field] = ["必须是字符串或 null"]
-        return None
-    if _is_reserved_null(value):
-        errors[field] = ["必须是合法字符串"]
-        return None
-    text = value.strip() if strip else value
-    if text.strip() == "":
-        return None
-    if max_length is not None and len(text) > max_length:
-        errors[field] = [f"最长 {max_length} 字"]
-        return None
-    return text
 
 
 def _uniqueness_error(candidate_name: str, candidate_account, *, current_pk=None, target: str):
@@ -131,7 +108,7 @@ def _validated_data(data: dict, *, instance: BusinessPartner | None = None, part
         errors["name"] = [NAME_REQUIRED_MESSAGE]
 
     if "is_active" in data:
-        is_active = _parse_bool(data["is_active"])
+        is_active = parse_bool(data["is_active"])
         if is_active is None:
             errors["is_active"] = ["只能是 true/false"]
         else:
@@ -140,7 +117,7 @@ def _validated_data(data: dict, *, instance: BusinessPartner | None = None, part
         values["is_active"] = True
 
     if "remark" in data:
-        values["remark"] = _clean_optional_text(
+        values["remark"] = clean_optional_text(
             data["remark"], field="remark", max_length=None, strip=False, errors=errors
         )
     elif creating:
@@ -148,7 +125,7 @@ def _validated_data(data: dict, *, instance: BusinessPartner | None = None, part
 
     for field, max_length in TEXT_LIMITS.items():
         if field in data:
-            values[field] = _clean_optional_text(
+            values[field] = clean_optional_text(
                 data[field],
                 field=field,
                 max_length=max_length,
@@ -205,13 +182,6 @@ def _payload(item: BusinessPartner) -> dict:
     }
 
 
-def _request_data(request) -> dict:
-    data = request.data
-    if not isinstance(data, dict) or hasattr(data, "getlist"):
-        raise BusinessError("请求体必须是 JSON 对象")
-    return data
-
-
 def _ordering(queryset, raw: str | None):
     """排序只保证稳定（GL-27）：显式声明字段后一律追加 id 兜底。"""
     if raw is None:
@@ -238,7 +208,7 @@ class BusinessPartnerListView(APIView):
 
         queryset = BusinessPartner.objects.all()
         if "is_active" in request.query_params:
-            is_active = _parse_bool(request.query_params.get("is_active"))
+            is_active = parse_bool(request.query_params.get("is_active"))
             if is_active is None:
                 return Response({"is_active": ["只能是 true/false"]}, status=400)
             queryset = queryset.filter(is_active=is_active)
@@ -260,7 +230,7 @@ class BusinessPartnerListView(APIView):
         return paginator.get_paginated_response([_payload(item) for item in page])
 
     def post(self, request):
-        values = _validated_data(_request_data(request))
+        values = _validated_data(json_dict(request))
         try:
             with transaction.atomic():
                 item = BusinessPartner.objects.create(**values)
@@ -304,7 +274,7 @@ class BusinessPartnerDetailView(APIView):
     def _update(self, request, pk: int, *, partial: bool):
         item = self.get_object(pk)
         before = _snapshot(item)
-        values = _validated_data(_request_data(request), instance=item, partial=partial)
+        values = _validated_data(json_dict(request), instance=item, partial=partial)
         for field, value in values.items():
             setattr(item, field, value)
         changes = diff_changes(before, _snapshot(item))

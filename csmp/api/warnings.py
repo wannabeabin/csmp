@@ -115,7 +115,10 @@ class ContractExpiryWarningView(APIView):
         combined = borders[0].union(borders[1], all=True).order_by(*ORDERING)
 
         paginator = StandardPagination()
-        rows = list(paginator.paginate_queryset(combined, request, self))
+        # F-22：总数已由两条线各自数出，合并后不再让分页器对 UNION 发第三次 COUNT。
+        rows = list(
+            paginator.paginate_queryset(combined, request, self, total=car_count + bike_count)
+        )
         page = paginator.page
 
         return Response(

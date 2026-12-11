@@ -10,6 +10,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from csmp.api.fields import json_dict, parse_bool
 from csmp.audit import diff_changes, write_log
 from csmp.errors import BusinessError
 from csmp.models import (
@@ -44,23 +45,6 @@ TYPE_REFERENCES = (
     (CarContract, "contract_type", "汽车合同"),
     (BikeContract, "contract_type", "单车合同"),
 )
-
-TRUE_VALUES = {"true", "1", "yes", "on", "是"}
-FALSE_VALUES = {"false", "0", "no", "off", "否"}
-
-
-def _parse_bool(value):
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, int) and value in (0, 1):
-        return bool(value)
-    if isinstance(value, str):
-        normalized = value.strip().lower()
-        if normalized in TRUE_VALUES:
-            return True
-        if normalized in FALSE_VALUES:
-            return False
-    return None
 
 
 def is_deposit_type(item: BusinessType | None) -> bool:
@@ -150,12 +134,6 @@ def _payload(item: BusinessType, used_count: int | None = None) -> dict:
     }
 
 
-def _request_data(request) -> dict:
-    if not isinstance(request.data, dict):
-        raise BusinessError("请求体必须是 JSON 对象")
-    return request.data
-
-
 def _validated_data(data: dict, *, instance: BusinessType | None = None, partial: bool = False) -> dict:
     unknown = {key: ["未知字段"] for key in data if key not in WRITABLE_FIELDS | READONLY_FIELDS}
     if unknown:
@@ -212,7 +190,7 @@ def _validated_data(data: dict, *, instance: BusinessType | None = None, partial
         values["sort_order"] = 0
 
     if "is_active" in data:
-        is_active = _parse_bool(data["is_active"])
+        is_active = parse_bool(data["is_active"])
         if is_active is None:
             errors["is_active"] = ["只能是 true/false"]
         else:
@@ -256,7 +234,7 @@ class BusinessTypeListView(APIView):
                 return Response({"scope": ["非法适用范围"]}, status=400)
             queryset = queryset.filter(scope=scope)
         if "is_active" in request.query_params:
-            is_active = _parse_bool(request.query_params.get("is_active"))
+            is_active = parse_bool(request.query_params.get("is_active"))
             if is_active is None:
                 return Response({"is_active": ["只能是 true/false"]}, status=400)
             queryset = queryset.filter(is_active=is_active)
@@ -282,7 +260,7 @@ class BusinessTypeListView(APIView):
         return paginator.get_paginated_response([_payload(item, counts[item.pk]) for item in page])
 
     def post(self, request):
-        values = _validated_data(_request_data(request))
+        values = _validated_data(json_dict(request, reject_form=False))
         try:
             with transaction.atomic():
                 item = BusinessType.objects.create(**values)
@@ -319,7 +297,9 @@ class BusinessTypeDetailView(APIView):
     def _update(self, request, pk: int, *, partial: bool):
         item = self.get_object(pk)
         before = _snapshot(item)
-        values = _validated_data(_request_data(request), instance=item, partial=partial)
+        values = _validated_data(
+            json_dict(request, reject_form=False), instance=item, partial=partial
+        )
         try:
             with transaction.atomic():
                 for field, value in values.items():

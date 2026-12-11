@@ -1,7 +1,10 @@
 """附件共享底座：合同、项目文件、杂项备查三张表共用，M09 后续复用。
 
 集中实现：文件校验（FL-01/FL-02）、UUID 存储命名（FL-03）、文件名截断（FL-04）、
-上传写盘、替换（FL-08/FL-09）、下载（FL-05~FL-07）、删除清理（FL-11）、上传审计（F-24 后只剩 upload）。
+上传写盘、替换（FL-08/FL-09）、下载（FL-05~FL-07）、删除清理（FL-11）、上传审计（F-24 后只剩 upload），
+以及三张表共用的「新增带附件 / 删除带附件」编排（F-17、CS-15a）。
+
+编排只有这一份：三张表的差别只在数据（合同可能共享 `file_path`），不在逻辑（CS-15、D-08）。
 """
 from __future__ import annotations
 
@@ -11,6 +14,7 @@ import uuid
 from pathlib import Path
 
 from django.conf import settings
+from django.db import transaction
 from django.http import FileResponse
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
@@ -19,6 +23,9 @@ from rest_framework.response import Response
 from csmp.audit import write_log
 
 logger = logging.getLogger(__name__)
+
+# CS-15a：三张表新增必带 `file`，缺文件时字段与文案全系统只有这一处。
+ATTACHMENT_REQUIRED = "附件必填"
 
 MAX_FILE_SIZE = 66 * 1024 * 1024
 ALLOWED_EXTENSIONS = {
@@ -32,10 +39,18 @@ def _extension(filename: str) -> str:
     return os.path.splitext(filename)[1].lower()
 
 
-def validate_upload(file) -> str | None:
-    """返回错误消息；None 表示通过。"""
+def require_file(request):
+    """取出请求里的 `file`；缺失即 400（CS-15a、PF-09、MS-06），字段挂在 file 上。"""
+    file = request.FILES.get("file")
     if file is None:
-        return "请上传文件"
+        raise ValidationError({"file": [ATTACHMENT_REQUIRED]})
+    return file
+
+
+def validate_upload(file) -> str | None:
+    """返回错误消息；None 表示通过。缺文件的文案与 require_file 一致（F-18）。"""
+    if file is None:
+        return ATTACHMENT_REQUIRED
     if file.size > MAX_FILE_SIZE:
         return f"文件大小不能超过 66MB（当前 {file.size} 字节）"
     if _extension(file.name) not in ALLOWED_EXTENSIONS:
@@ -98,6 +113,39 @@ def path_referenced_by_others(model, file_path: str, *, exclude_pk=None) -> bool
     if exclude_pk is not None:
         queryset = queryset.exclude(pk=exclude_pk)
     return queryset.exists()
+
+
+def create_with_attachment(*, file, subdir: str, create):
+    """新增带附件（CS-15a、F-17）：先写盘一次，再在单个事务里建记录。
+
+    `create(attachment)` 负责真正的建记录——单条返回一条，批量返回一批，
+    因此批量新增 N 条共用一个文件也只写盘一次（CT-28）。落库失败必须原样退出：
+    记录没进库，新写的文件就地清理，不留孤儿（FL-08 的顺序反过来用）。
+    """
+    attachment = store_uploaded_file(file, subdir=subdir)
+    try:
+        with transaction.atomic():
+            return create(attachment)
+    except Exception:  # noqa: BLE001
+        remove_disk_file(attachment["file_path"])
+        raise
+
+
+def delete_with_attachment(*, item, model, reference_check) -> bool:
+    """删除带附件的记录（FL-11、F-17）：先查同表引用 → 删记录 → 最后一个引用消失才删盘。
+
+    引用判定必须在删除记录之前（FL-11a）：判定时本条记录仍在库里，
+    否则「自己」会被算成引用者，文件永远删不掉。返回是否删了盘，供调用方断言。
+    """
+    file_path = item.file_path
+    should_delete_file = bool(file_path) and not reference_check(
+        model, file_path, exclude_pk=item.pk
+    )
+    with transaction.atomic():
+        item.delete()
+    if should_delete_file:
+        remove_disk_file(file_path)
+    return should_delete_file
 
 
 def replace_attachment(item, file, request, *, table_name: str, subdir: str) -> Response:

@@ -5,23 +5,33 @@
 """
 from __future__ import annotations
 
-from datetime import date
-
 from django.db import transaction
 from django.db.models import F, Q
-from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from csmp.api.attachments import (
+    create_with_attachment,
+    delete_with_attachment,
     download_response,
     path_referenced_by_others,
-    remove_disk_file,
+    remove_disk_file,  # noqa: F401  三张表共用同一个删盘实现（FL-11b）
     replace_attachment,
-    store_uploaded_file,
+    require_file,
 )
-from csmp.api.gates import project_gate_violation
+from csmp.api.fields import (
+    clean_date,
+    clean_id,
+    clean_optional_text,
+    form_data,
+    format_date,
+    format_datetime,
+    is_reserved_null,
+    json_dict,
+    parse_int_or_none,
+)
+from csmp.api.gates import project_gate_violation, project_withdrawn
 from csmp.api.types import validate_business_type
 from csmp.audit import diff_changes, write_log
 from csmp.errors import BusinessError
@@ -62,7 +72,6 @@ ORDERING_FIELDS = {"file_date", "valid_until", "created_at"}
 # 5.5 的文本长度：file_no 50，甲乙丙方各 100。
 TEXT_LIMITS = {"file_no": 50, "party_a": 100, "party_b": 100, "party_c": 100}
 
-WITHDRAWN_STATUS = "已撤场"
 SUBDIR = "project_files"
 EMPTY_TYPE_HINT = "还没有可用的文件性质，请先在类型字典中新增（适用范围选文件性质）"
 
@@ -80,89 +89,6 @@ LINE_CONFIG = {
         "label": "单车",
     },
 }
-
-
-def _format_date(value) -> str | None:
-    return value.isoformat() if value else None
-
-
-def _format_datetime(value) -> str | None:
-    return timezone.localtime(value).isoformat() if value else None
-
-
-def _is_reserved_null(value) -> bool:
-    return isinstance(value, str) and value.strip().lower() in {"null", "undefined"}
-
-
-def _clean_optional_text(value, *, field, max_length, errors):
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        errors[field] = ["必须是字符串或 null"]
-        return None
-    if _is_reserved_null(value):
-        errors[field] = ["必须是合法字符串"]
-        return None
-    if value.strip() == "":
-        return None
-    if max_length is not None and len(value) > max_length:
-        errors[field] = [f"最长 {max_length} 字"]
-        return None
-    return value
-
-
-def _clean_date(value, *, field, errors):
-    if isinstance(value, str):
-        try:
-            return date.fromisoformat(value)
-        except ValueError:
-            pass
-    errors[field] = ["日期格式不正确"]
-    return None
-
-
-def _clean_id(value, *, field, errors):
-    if isinstance(value, bool):
-        errors[field] = ["必须是类型 id"]
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        s = value.strip()
-        if s.isdigit():
-            return int(s)
-    errors[field] = ["必须是类型 id"]
-    return None
-
-
-def _parse_int_or_none(value):
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, str):
-        s = value.strip()
-        if s.isdigit():
-            return int(s)
-    return None
-
-
-def _json_dict(request) -> dict:
-    data = request.data
-    if hasattr(data, "getlist") or not isinstance(data, dict):
-        raise BusinessError("请求体必须是 JSON 对象")
-    return data
-
-
-def _form_data(request) -> dict:
-    """multipart 的业务字段（AP-02）：每列取第一个值，附件走 request.FILES。"""
-    data = request.data
-    if hasattr(data, "getlist"):
-        result = {key: data.get(key) for key in data.keys() if key != "file"}
-    else:
-        result = dict(data)
-        result.pop("file", None)
-    return result
 
 
 def _snapshot(item) -> dict:
@@ -200,17 +126,17 @@ def _payload(item) -> dict:
         "party_a": item.party_a,
         "party_b": item.party_b,
         "party_c": item.party_c,
-        "file_date": _format_date(item.file_date),
-        "valid_until": _format_date(item.valid_until),
+        "file_date": format_date(item.file_date),
+        "valid_until": format_date(item.valid_until),
         "file_name": item.file_name,
         "file_path": item.file_path,
         "file_size": item.file_size,
-        "file_uploaded_at": _format_datetime(item.file_uploaded_at),
+        "file_uploaded_at": format_datetime(item.file_uploaded_at),
         "remark": item.remark,
         "created_by": item.created_by_id,
         "created_by_name": real_name_of(item.created_by) if item.created_by_id else "",
-        "created_at": _format_datetime(item.created_at),
-        "updated_at": _format_datetime(item.updated_at),
+        "created_at": format_datetime(item.created_at),
+        "updated_at": format_datetime(item.updated_at),
     }
 
 
@@ -242,7 +168,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
     # project_id（PF-01、GL-04）：接口收编号，库里存 id，只在本处转换一次。
     if "project_id" in data:
         pid = data["project_id"]
-        if not isinstance(pid, str) or _is_reserved_null(pid):
+        if not isinstance(pid, str) or is_reserved_null(pid):
             errors["project_id"] = ["该字段必填" if pid in (None, "") else "必须是合法字符串"]
         else:
             cleaned = pid.strip()
@@ -265,7 +191,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if raw in (None, ""):
             errors["file_type"] = ["请选择文件性质"]
         else:
-            type_id = _clean_id(raw, field="file_type", errors=errors)
+            type_id = clean_id(raw, field="file_type", errors=errors)
             if type_id is not None and "file_type" not in errors:
                 current_id = instance.file_type_id if instance is not None else None
                 try:
@@ -301,7 +227,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
     # file_no、甲/乙/丙方（PF-06、PF-07）：全部可空、彼此独立、纯文本。
     for field, max_length in TEXT_LIMITS.items():
         if field in data:
-            cleaned = _clean_optional_text(data[field], field=field, max_length=max_length, errors=errors)
+            cleaned = clean_optional_text(data[field], field=field, max_length=max_length, errors=errors)
             if field not in errors:
                 values[field] = cleaned
         elif creating:
@@ -314,7 +240,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
             if v in (None, ""):
                 values[field] = None
             else:
-                d = _clean_date(v, field=field, errors=errors)
+                d = clean_date(v, field=field, errors=errors)
                 if field not in errors:
                     values[field] = d
         elif creating:
@@ -404,7 +330,7 @@ class ProjectFileListView(ProjectFileBaseView):
         ).all()
 
         if "file_type" in request.query_params:
-            type_id = _parse_int_or_none(request.query_params.get("file_type"))
+            type_id = parse_int_or_none(request.query_params.get("file_type"))
             if type_id is None:
                 return Response({"file_type": ["必须传类型 id"]}, status=400)
             queryset = queryset.filter(file_type_id=type_id)
@@ -451,22 +377,15 @@ class ProjectFileListView(ProjectFileBaseView):
         return paginator.get_paginated_response([_payload(item) for item in page])
 
     def post(self, request):
-        data = _form_data(request)
+        data = form_data(request)
         values = _validated_data(data, config=self.config, actor=request.user)
 
-        # PF-09：新增必须在同一次请求里带文件，缺文件即 400「附件必填」。
-        file = request.FILES.get("file")
-        if file is None:
-            return Response({"file": ["附件必填"]}, status=400)
-
-        attachment = store_uploaded_file(file, subdir=SUBDIR)
-        try:
-            with transaction.atomic():
-                item = self.model.objects.create(**values, **attachment)
-        except Exception:  # noqa: BLE001
-            # 落库失败不得留下孤儿文件（FL-08 的顺序反过来用）。
-            remove_disk_file(attachment["file_path"])
-            raise
+        # PF-09 / CS-15a：新增必须在同一次请求里带文件，缺文件即 400「附件必填」。
+        item = create_with_attachment(
+            file=require_file(request),
+            subdir=SUBDIR,
+            create=lambda attachment: self.model.objects.create(**values, **attachment),
+        )
 
         project = values["project"]
         snapshot = _snapshot(item)
@@ -496,7 +415,7 @@ class ProjectFileDetailView(ProjectFileBaseView):
         item = self.get_object(pk)
         before = _snapshot(item)
         values = _validated_data(
-            _json_dict(request), config=self.config, instance=item, partial=partial
+            json_dict(request), config=self.config, instance=item, partial=partial
         )
 
         for field, value in values.items():
@@ -527,14 +446,9 @@ class ProjectFileDetailView(ProjectFileBaseView):
         before = _snapshot(item)
 
         # PF-13 / FL-11：删除前先查同表引用，最后一个引用消失才删盘（FL-11a）。
-        file_path = item.file_path
-        should_delete_file = bool(file_path) and not path_referenced_by_others(
-            self.model, file_path, exclude_pk=item.pk
+        delete_with_attachment(
+            item=item, model=self.model, reference_check=path_referenced_by_others
         )
-        with transaction.atomic():
-            item.delete()
-        if should_delete_file:
-            remove_disk_file(file_path)
 
         write_log(
             action="delete",
@@ -553,15 +467,16 @@ class ProjectFileUploadFileView(ProjectFileBaseView):
         item = self.get_object(pk)
         project = item.project
         # PF-02：项目已撤场时不得补传或更换附件（文本字段仍可编辑，CS-03 例外）。
-        if project is not None and project.status == WITHDRAWN_STATUS:
+        if project_withdrawn(project):
             return Response(
                 {"error": f"项目「{project.project_name}」已撤场，不能更换文件附件"}, status=400
             )
-        file = request.FILES.get("file")
-        if file is None:
-            return Response({"file": ["附件必填"]}, status=400)
         return replace_attachment(
-            item, file, request, table_name=self.config["table_name"], subdir=SUBDIR
+            item,
+            require_file(request),
+            request,
+            table_name=self.config["table_name"],
+            subdir=SUBDIR,
         )
 
 

@@ -3,12 +3,18 @@ from __future__ import annotations
 
 from django.db import IntegrityError, transaction
 from django.db.models import F, ProtectedError, Q
-from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from csmp.api.fields import (
+    clean_datetime,
+    clean_optional_text,
+    clean_required_text,
+    format_datetime,
+    is_reserved_null,
+    json_dict,
+)
 from csmp.audit import diff_changes, write_log
 from csmp.errors import BusinessError
 from csmp.models import (
@@ -90,62 +96,6 @@ LINE_CONFIG = {
 }
 
 
-def _request_data(request) -> dict:
-    if not isinstance(request.data, dict):
-        raise BusinessError("请求体必须是 JSON 对象")
-    return request.data
-
-
-def _is_reserved_null(value: str) -> bool:
-    return value.strip().lower() in {"null", "undefined"}
-
-
-def _clean_required_text(value, *, field: str, max_length: int, strip: bool, errors: dict):
-    if not isinstance(value, str) or _is_reserved_null(value):
-        errors[field] = ["该字段必填" if value in (None, "") else "必须是合法字符串"]
-        return None
-    cleaned = value.strip() if strip else value
-    if not cleaned.strip():
-        errors[field] = ["该字段必填"]
-        return None
-    if len(cleaned) > max_length:
-        errors[field] = [f"最长 {max_length} 字"]
-        return None
-    return cleaned
-
-
-def _clean_optional_text(value, *, field: str, max_length: int | None, errors: dict):
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str):
-        errors[field] = ["必须是字符串或 null"]
-        return None
-    if _is_reserved_null(value):
-        errors[field] = ["必须是合法字符串"]
-        return None
-    if value.strip() == "" or (field in SPECIAL_EMPTY_FIELDS and value == "未设置"):
-        return None
-    if max_length is not None and len(value) > max_length:
-        errors[field] = [f"最长 {max_length} 字"]
-        return None
-    return value
-
-
-def _clean_datetime(value, *, field: str, errors: dict):
-    if value is None or value == "":
-        return None
-    if not isinstance(value, str) or _is_reserved_null(value):
-        errors[field] = ["时间格式不正确"]
-        return None
-    parsed = parse_datetime(value)
-    if parsed is None:
-        errors[field] = ["时间格式不正确"]
-        return None
-    if timezone.is_naive(parsed):
-        parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
-    return parsed
-
-
 def _clean_owner(value, *, errors: dict):
     if value is None or value == "":
         return None
@@ -154,7 +104,7 @@ def _clean_owner(value, *, errors: dict):
         return None
     if isinstance(value, int):
         user_id = value
-    elif isinstance(value, str) and value.isdigit() and not _is_reserved_null(value):
+    elif isinstance(value, str) and value.isdigit() and not is_reserved_null(value):
         user_id = int(value)
     else:
         errors["owner"] = ["负责人必须是用户 id"]
@@ -164,10 +114,6 @@ def _clean_owner(value, *, errors: dict):
         errors["owner"] = ["负责人不存在"]
         return None
     return user.pk
-
-
-def _format_datetime(value) -> str:
-    return timezone.localtime(value).isoformat()
 
 
 def _snapshot(item) -> dict:
@@ -204,13 +150,13 @@ def _payload(item) -> dict:
         "district": item.district,
         "address": item.address,
         "status": item.status,
-        "built_at": _format_datetime(item.built_at) if item.built_at else None,
-        "end_at": _format_datetime(item.end_at) if item.end_at else None,
+        "built_at": format_datetime(item.built_at) if item.built_at else None,
+        "end_at": format_datetime(item.end_at) if item.end_at else None,
         "owner": item.owner_id,
         "owner_name": real_name_of(item.owner) if item.owner else "",
         "remark": item.remark,
-        "created_at": _format_datetime(item.created_at),
-        "updated_at": _format_datetime(item.updated_at),
+        "created_at": format_datetime(item.created_at),
+        "updated_at": format_datetime(item.updated_at),
     }
 
 
@@ -266,7 +212,7 @@ def _validate_lifecycle(
     if entering:
         if current_end_at is not None and final_end_at <= current_end_at:
             raise BusinessError(
-                f"撤场时间必须晚于上次撤场时间 {_format_datetime(current_end_at)}"
+                f"撤场时间必须晚于上次撤场时间 {format_datetime(current_end_at)}"
             )
         _active_contract_error(config, instance.pk)
         return
@@ -316,7 +262,7 @@ def _validated_data(
     errors: dict[str, list[str]] = {}
 
     if "project_id" in data:
-        project_id = _clean_required_text(
+        project_id = clean_required_text(
             data["project_id"], field="project_id", max_length=50, strip=True, errors=errors
         )
         if project_id is not None:
@@ -325,7 +271,7 @@ def _validated_data(
         errors["project_id"] = ["该字段必填"]
 
     if "project_name" in data:
-        project_name = _clean_required_text(
+        project_name = clean_required_text(
             data["project_name"], field="project_name", max_length=100, strip=False, errors=errors
         )
         if project_name is not None:
@@ -335,8 +281,13 @@ def _validated_data(
 
     for field, max_length in TEXT_LIMITS.items():
         if field in data:
-            cleaned = _clean_optional_text(
-                data[field], field=field, max_length=max_length, errors=errors
+            cleaned = clean_optional_text(
+                data[field],
+                field=field,
+                max_length=max_length,
+                errors=errors,
+                # GL-11：只有「标识」「合作模式」把「未设置」当成空值。
+                unset_values=("未设置",) if field in SPECIAL_EMPTY_FIELDS else (),
             )
             if field not in errors:
                 values[field] = cleaned
@@ -344,7 +295,7 @@ def _validated_data(
             values[field] = None
 
     if "remark" in data:
-        remark = _clean_optional_text(data["remark"], field="remark", max_length=None, errors=errors)
+        remark = clean_optional_text(data["remark"], field="remark", max_length=None, errors=errors)
         if "remark" not in errors:
             values["remark"] = remark
     elif creating:
@@ -361,7 +312,7 @@ def _validated_data(
 
     for field in ("built_at", "end_at"):
         if field in data:
-            cleaned = _clean_datetime(data[field], field=field, errors=errors)
+            cleaned = clean_datetime(data[field], field=field, errors=errors)
             if field not in errors:
                 values[field] = cleaned
         elif creating:
@@ -474,7 +425,7 @@ class ProjectListView(ProjectBaseView):
 
     def post(self, request):
         values = _validated_data(
-            _request_data(request), config=self.config, actor=request.user
+            json_dict(request, reject_form=False), config=self.config, actor=request.user
         )
         try:
             with transaction.atomic():
@@ -514,7 +465,7 @@ class ProjectDetailView(ProjectBaseView):
         item = self.get_object(pk)
         before = _snapshot(item)
         values = _validated_data(
-            _request_data(request), config=self.config, instance=item, partial=partial
+            json_dict(request, reject_form=False), config=self.config, instance=item, partial=partial
         )
         for field, value in values.items():
             setattr(item, field, value)
