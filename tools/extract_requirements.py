@@ -130,6 +130,20 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     csv_path = out_dir / "requirements.csv"
+    # 保留已有 test_name / status：门禁会重复运行，不能把已覆盖状态冲回 todo。
+    existing: dict[str, dict] = {}
+    if csv_path.exists():
+        with csv_path.open(encoding="utf-8-sig", newline="") as f:
+            for old in csv.DictReader(f):
+                existing[old["id"]] = old
+    for r in rows:
+        old = existing.get(r["id"])
+        if old:
+            if old.get("test_name"):
+                r["test_name"] = old["test_name"]
+            if old.get("status"):
+                r["status"] = old["status"]
+
     with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(
             f,
