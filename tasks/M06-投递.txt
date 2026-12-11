@@ -1,0 +1,15 @@
+工作目录：C:\Users\12621\Documents\Trae-CN\temp_20261210_01\.worktrees\M06
+
+请严格按以下任务卡执行，不要修改卡外文件：
+1. 先读 AGENTS.md、tasks/M06-杂项备查.md、spec/packs/M06-杂项备查.md、spec/packs/00-公共规则.md。
+2. 只新建/修改：csmp/api/misc_records.py、csmp/api/misc_record_urls.py、tests/test_ms.py。
+3. 实现 MS-01 ~ MS-10 共 10 条；测试函数名必须是 test_MS_01 ... test_MS_10。
+4. 类型校验复用 csmp.api.types.validate_business_type；附件逻辑只调用 csmp.api.attachments；不要在杂项里内联第二套。
+5. 不要改 csmp/urls.py、csmp/models/、迁移、settings.py、attachments.py、gates.py、已有测试；路由由 csmp/api/router.py 自动发现。
+6. 杂项没有 project_id；不得新增项目维度、项目筛选或统计；新增必须 multipart 带 file。
+7. 卡外发现的问题写入 docs/发现与待办.md，用 F-ID，报告里列出；不要顺手改。
+8. 完成后运行并保证全绿：
+   python manage.py test tests.test_ms --settings=config.test_settings
+   python tools/check_coverage.py --module M06
+   python tools/check_schema.py --strict
+9. 报告改动文件、测试结果、覆盖率、F-ID、未决问题；不要提交 git。

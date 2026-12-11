@@ -1,70 +1,16 @@
-# Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-*.egg-info/
-*.egg
-dist/
-build/
-eggs/
-.eggs/
-
-# 数据库
-*.sqlite3
-*.db
-*.sqlite3-wal
-*.sqlite3-shm
-
-# 环境变量
-.env
-.env.local
-.env.*.local
-
-# 虚拟环境
-venv/
-env/
-ENV/
 .venv/
-
-# Django
-staticfiles/
+venv/
+var/
 media/
+.worktrees/
+.pytest_cache/
 *.log
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# 前端依赖
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
-
-# 操作系统
-.DS_Store
-Thumbs.db
-
-# 备份文件
-*.bak
-*.backup
-*.tar.gz
-*.zip
-backups/
-
-# 服务运行时文件
-.service.pid
-service.log*
-
-# TRAE 上传目录
 .uploads/
-
-# 浏览器/测试截图
-.screenshots/
-.deps_state
-.media_restore_*
-.media_old_*
+.trae/
+backups/
+.csmp.pid
+.deps.sha256
+csmp.env
+staticfiles/

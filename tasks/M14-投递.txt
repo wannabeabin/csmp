@@ -1,0 +1,17 @@
+工作目录：C:\Users\12621\Documents\Trae-CN\temp_20261210_01\.worktrees\M14
+
+请严格按以下任务卡执行，不要修改卡外文件：
+1. 先读 AGENTS.md、tasks/M14-操作日志.md、spec/packs/M14-操作日志.md、spec/packs/00-公共规则.md，以及原文 E-14。
+2. 只新建/修改：csmp/api/operation_logs.py、csmp/api/operation_log_urls.py、tests/test_lg.py、csmp/api/attachments.py、tests/test_fl.py、tests/test_ms.py、csmp/audit.py（按需）。
+3. 实现 LG-01 ~ LG-18 共 18 条；测试函数名必须是 test_LG_01 ... test_LG_18。
+4. 只注册 GET /api/operation-logs/ 与 GET /api/operation-logs/{id}/；不提供写入、删除、清理、导出。
+5. 必须修 F-24：下载附件不写日志；同步把 test_FL_12 的下载断言改为不新增 download 日志（用户已批准）。
+6. 必须修 F-23：把 test_MS_10 改为硬断言预警 200 且 total_count 不含杂项（用户已批准）。
+7. 不要改其他业务视图、csmp/urls.py、models、迁移、settings.py、未批准的测试；需要时停下报告。
+8. 卡外发现的问题写入 docs/发现与待办.md，用 F-ID，报告里列出；不要顺手改。
+9. 干净 worktree 先跑 python manage.py migrate --noinput，再跑：
+   python manage.py test tests.test_lg --settings=config.test_settings
+   python manage.py test tests.test_fl tests.test_ms --settings=config.test_settings
+   python tools/check_coverage.py --module M14
+   python tools/check_schema.py --strict
+10. 报告改动文件、测试结果、覆盖率、F-ID、未决问题；不要提交 git。

@@ -1,0 +1,18 @@
+工作目录：C:\Users\12621\Documents\Trae-CN\temp_20261210_01\.worktrees\M12
+
+请严格按以下任务卡执行，不要修改卡外文件：
+1. 先读 AGENTS.md、tasks/M12-横切规则.md、spec/packs/M12-横切规则.md、spec/packs/00-公共规则.md、docs/历史发现回溯.md。
+2. 先新建 tests/test_cs.py，覆盖 CS-01 ~ CS-21 共 23 条（含 CS-04a / CS-15a），函数名严格 test_CS_xx；先跑一遍记录现状。
+3. 再新建 csmp/api/fields.py，并收口 gates.py / attachments.py / pagination.py / types.py 及各业务模块的重复实现；行为必须等价，现有 227 个测试保持全绿。
+4. 修 H-01（ST-08 空字典提示逐字）、F-18（三表缺文件统一「附件必填」）；只改任务卡列出的既有测试断言，不弱化其他断言。
+5. F-03 / F-11 / F-15 不在本卡，保持 open，不要顺手改。
+6. 不要改 models、迁移、settings.py、csmp/urls.py、其他既有测试；需要时停下报告。
+7. 不要新增端点、字段、状态；批量规则必须复用单条校验。
+8. 卡外新问题写入 docs/发现与待办.md，使用新 F-ID，报告里列出。
+9. 完成后运行并保证全绿：
+   python manage.py test tests.test_cs --settings=config.test_settings
+   python manage.py test tests --settings=config.test_settings
+   python tools/check_coverage.py --module M12
+   python tools/check_schema.py --strict
+   然后用 CSMP_DB_ENGINE=postgresql 跑同一套全量测试（连接本机 127.0.0.1:5432，csmp_test）。
+10. 报告改动文件、SQLite/PG 测试结果、覆盖率、关闭的 F-ID、未决问题；不要提交 git。

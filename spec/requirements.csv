@@ -1,0 +1,292 @@
+﻿id,module,module_name,phase,chapter,source_line,test_name,status
+PR-01,M01,项目管理,4,字段与校验,1074,test_PR_01,covered
+PR-02,M01,项目管理,4,字段与校验,1075,test_PR_02,covered
+PR-03,M01,项目管理,4,字段与校验,1076,test_PR_03,covered
+PR-04,M01,项目管理,4,字段与校验,1077,test_PR_04,covered
+PR-05,M01,项目管理,4,字段与校验,1078,test_PR_05,covered
+PR-06,M01,项目管理,4,字段与校验,1079,test_PR_06,covered
+PR-07,M01,项目管理,4,字段与校验,1080,test_PR_07,covered
+PR-08,M01,项目管理,4,字段与校验,1081,test_PR_08,covered
+PR-09,M01,项目管理,4,字段与校验,1082,test_PR_09,covered
+PR-10,M01,项目管理,4,字段与校验,1083,test_PR_10,covered
+PR-11,M01,项目管理,4,字段与校验,1084,test_PR_11,covered
+PR-12,M01,项目管理,4,状态生命周期,1096,test_PR_12,covered
+PR-13,M01,项目管理,4,状态生命周期,1097,test_PR_13,covered
+PR-14,M01,项目管理,4,状态生命周期,1098,test_PR_14,covered
+PR-15,M01,项目管理,4,状态生命周期,1099,test_PR_15,covered
+PR-16,M01,项目管理,4,状态生命周期,1100,test_PR_16,covered
+PR-17,M01,项目管理,4,状态生命周期,1101,test_PR_17,covered
+PR-17a,M01,项目管理,4,状态生命周期,1102,test_PR_17a,covered
+PR-17b,M01,项目管理,4,状态生命周期,1103,test_PR_17b,covered
+PR-17b-1,M01,项目管理,4,状态生命周期,1104,test_PR_17b_1,covered
+PR-17b-2,M01,项目管理,4,状态生命周期,1105,test_PR_17b_2,covered
+PR-17c,M01,项目管理,4,状态生命周期,1106,test_PR_17c,covered
+PR-17d,M01,项目管理,4,状态生命周期,1107,test_PR_17d,covered
+PR-17e,M01,项目管理,4,状态生命周期,1108,test_PR_17e,covered
+PR-17f,M01,项目管理,4,状态生命周期,1109,test_PR_17f,covered
+PR-21,M01,项目管理,4,删除与停用,1113,test_PR_21,covered
+PR-22,M01,项目管理,4,删除与停用,1114,test_PR_22,covered
+PR-23,M01,项目管理,4,删除与停用,1115,test_PR_23,covered
+PR-24,M01,项目管理,4,删除与停用,1116,test_PR_24,covered
+PR-25,M01,项目管理,4,删除与停用,1117,test_PR_25,covered
+PR-25a,M01,项目管理,4,删除与停用,1118,test_PR_25a,covered
+PR-25b,M01,项目管理,4,删除与停用,1119,test_PR_25b,covered
+PR-26,M01,项目管理,4,删除与停用,1120,test_PR_26,covered
+PR-26a,M01,项目管理,4,删除与停用,1121,test_PR_26a,covered
+PR-26b,M01,项目管理,4,删除与停用,1122,test_PR_26b,covered
+PR-26c,M01,项目管理,4,删除与停用,1123,test_PR_26c,covered
+PR-26d,M01,项目管理,4,删除与停用,1124,test_PR_26d,covered
+PR-26e,M01,项目管理,4,删除与停用,1125,test_PR_26e,covered
+PR-27,M01,项目管理,4,删除与停用,1126,test_PR_27,covered
+CT-01,M02,合同管理,4,基础字段,1136,test_CT_01,covered
+CT-02,M02,合同管理,4,基础字段,1137,test_CT_02,covered
+CT-02a,M02,合同管理,4,基础字段,1138,test_CT_02a,covered
+CT-03,M02,合同管理,4,基础字段,1139,test_CT_03,covered
+CT-04,M02,合同管理,4,基础字段,1140,test_CT_04,covered
+CT-05,M02,合同管理,4,基础字段,1141,test_CT_05,covered
+CT-06,M02,合同管理,4,基础字段,1142,test_CT_06,covered
+CT-07,M02,合同管理,4,基础字段,1143,test_CT_07,covered
+CT-08,M02,合同管理,4,基础字段,1144,test_CT_08,covered
+CT-09,M02,合同管理,4,基础字段,1145,test_CT_09,covered
+CT-10,M02,合同管理,4,押金,1151,test_CT_10,covered
+CT-11,M02,合同管理,4,押金,1152,test_CT_11,covered
+CT-12,M02,合同管理,4,押金,1153,test_CT_12,covered
+CT-13,M02,合同管理,4,押金,1154,test_CT_13,covered
+CT-14,M02,合同管理,4,押金,1155,test_CT_14,covered
+CT-15,M02,合同管理,4,押金,1156,test_CT_15,covered
+CT-16,M02,合同管理,4,押金,1157,test_CT_16,covered
+CT-17,M02,合同管理,4,押金,1158,test_CT_17,covered
+CT-18,M02,合同管理,4,押金,1159,test_CT_18,covered
+CT-19,M02,合同管理,4,撤场禁入,1163,test_CT_19,covered
+CT-19a,M02,合同管理,4,撤场禁入,1164,test_CT_19a,covered
+CT-20,M02,合同管理,4,撤场禁入,1165,test_CT_20,covered
+CT-20a,M02,合同管理,4,撤场禁入,1169,test_CT_20a,covered
+CT-21,M02,合同管理,4,撤场禁入,1173,test_CT_21,covered
+CT-22,M02,合同管理,4,撤场禁入,1174,test_CT_22,covered
+CT-23,M02,合同管理,4,批量新增,1178,test_CT_23,covered
+CT-24,M02,合同管理,4,批量新增,1179,test_CT_24,covered
+CT-25,M02,合同管理,4,批量新增,1180,test_CT_25,covered
+CT-26,M02,合同管理,4,批量新增,1181,test_CT_26,covered
+CT-27,M02,合同管理,4,批量新增,1182,test_CT_27,covered
+CT-28,M02,合同管理,4,批量新增,1183,test_CT_28,covered
+CT-29,M02,合同管理,4,批量更新,1187,test_CT_29,covered
+CT-30,M02,合同管理,4,批量更新,1188,test_CT_30,covered
+CT-31,M02,合同管理,4,批量更新,1191,test_CT_31,covered
+CT-32,M02,合同管理,4,批量更新,1194,test_CT_32,covered
+CT-33,M02,合同管理,4,批量更新,1195,test_CT_33,covered
+CT-34,M02,合同管理,4,批量更新,1196,test_CT_34,covered
+CT-35,M02,合同管理,4,查询与删除,1200,test_CT_35,covered
+CT-36,M02,合同管理,4,查询与删除,1201,test_CT_36,covered
+CT-37,M02,合同管理,4,查询与删除,1202,test_CT_37,covered
+CT-38,M02,合同管理,4,查询与删除,1203,test_CT_38,covered
+CT-39,M02,合同管理,4,查询与删除,1204,test_CT_39,covered
+ST-01,M03,结算管理,4,周期与金额,1214,test_ST_01,covered
+ST-02,M03,结算管理,4,周期与金额,1215,test_ST_02,covered
+ST-03,M03,结算管理,4,周期与金额,1216,test_ST_03,covered
+ST-04,M03,结算管理,4,费用类型（scope 闸门）,1220,test_ST_04,covered
+ST-05,M03,结算管理,4,费用类型（scope 闸门）,1221,test_ST_05,covered
+ST-06,M03,结算管理,4,费用类型（scope 闸门）,1222,test_ST_06,covered
+ST-07,M03,结算管理,4,费用类型（scope 闸门）,1223,test_ST_07,covered
+ST-08,M03,结算管理,4,费用类型（scope 闸门）,1224,test_ST_08,covered
+ST-09,M03,结算管理,4,收款与付款,1228,test_ST_09,covered
+ST-10,M03,结算管理,4,收款与付款,1229,test_ST_10,covered
+ST-11,M03,结算管理,4,收款与付款,1230,test_ST_11,covered
+ST-12,M03,结算管理,4,收款与付款,1231,test_ST_12,covered
+ST-13,M03,结算管理,4,收款与付款,1232,test_ST_13,covered
+ST-14,M03,结算管理,4,关联合同,1238,test_ST_14,covered
+ST-15,M03,结算管理,4,关联合同,1239,test_ST_15,covered
+ST-16,M03,结算管理,4,关联合同,1240,test_ST_16,covered
+ST-17,M03,结算管理,4,关联合同,1241,test_ST_17,covered
+ST-17a,M03,结算管理,4,关联合同,1242,test_ST_17a,covered
+ST-18,M03,结算管理,4,关联合同,1243,test_ST_18,covered
+ST-19,M03,结算管理,4,列表与合计,1247,test_ST_19,covered
+ST-20,M03,结算管理,4,列表与合计,1248,test_ST_20,covered
+ST-21,M03,结算管理,4,列表与合计,1249,test_ST_21,covered
+IV-01,M04,项目投入,4,9.4 项目投入 `IV`,1266,test_IV_01,covered
+IV-02,M04,项目投入,4,9.4 项目投入 `IV`,1267,test_IV_02,covered
+IV-03,M04,项目投入,4,9.4 项目投入 `IV`,1268,test_IV_03,covered
+IV-04,M04,项目投入,4,9.4 项目投入 `IV`,1269,test_IV_04,covered
+IV-05,M04,项目投入,4,9.4 项目投入 `IV`,1270,test_IV_05,covered
+IV-06,M04,项目投入,4,9.4 项目投入 `IV`,1271,test_IV_06,covered
+IV-07,M04,项目投入,4,9.4 项目投入 `IV`,1272,test_IV_07,covered
+IV-08,M04,项目投入,4,9.4 项目投入 `IV`,1273,test_IV_08,covered
+IV-09,M04,项目投入,4,9.4 项目投入 `IV`,1274,test_IV_09,covered
+IV-10,M04,项目投入,4,9.4 项目投入 `IV`,1275,test_IV_10,covered
+IV-11,M04,项目投入,4,9.4 项目投入 `IV`,1276,test_IV_11,covered
+IV-12,M04,项目投入,4,9.4 项目投入 `IV`,1277,test_IV_12,covered
+IV-13,M04,项目投入,4,9.4 项目投入 `IV`,1278,test_IV_13,covered
+IV-14,M04,项目投入,4,9.4 项目投入 `IV`,1279,test_IV_14,covered
+IV-14a,M04,项目投入,4,9.4 项目投入 `IV`,1280,test_IV_14a,covered
+IV-14b,M04,项目投入,4,9.4 项目投入 `IV`,1281,test_IV_14b,covered
+IV-14c,M04,项目投入,4,9.4 项目投入 `IV`,1282,test_IV_14c,covered
+PF-01,M05,项目文件,4,9.5 项目文件 `PF`,1290,test_PF_01,covered
+PF-02,M05,项目文件,4,9.5 项目文件 `PF`,1291,test_PF_02,covered
+PF-03,M05,项目文件,4,9.5 项目文件 `PF`,1292,test_PF_03,covered
+PF-04,M05,项目文件,4,9.5 项目文件 `PF`,1293,test_PF_04,covered
+PF-05,M05,项目文件,4,9.5 项目文件 `PF`,1294,test_PF_05,covered
+PF-06,M05,项目文件,4,9.5 项目文件 `PF`,1295,test_PF_06,covered
+PF-07,M05,项目文件,4,9.5 项目文件 `PF`,1296,test_PF_07,covered
+PF-08,M05,项目文件,4,9.5 项目文件 `PF`,1297,test_PF_08,covered
+PF-09,M05,项目文件,4,9.5 项目文件 `PF`,1298,test_PF_09,covered
+PF-10,M05,项目文件,4,9.5 项目文件 `PF`,1299,test_PF_10,covered
+PF-11,M05,项目文件,4,9.5 项目文件 `PF`,1300,test_PF_11,covered
+PF-12,M05,项目文件,4,9.5 项目文件 `PF`,1301,test_PF_12,covered
+PF-13,M05,项目文件,4,9.5 项目文件 `PF`,1302,test_PF_13,covered
+PF-14,M05,项目文件,4,9.5 项目文件 `PF`,1303,test_PF_14,covered
+MS-01,M06,杂项备查,4,9.6 杂项备查 `MS`,1311,test_MS_01,covered
+MS-02,M06,杂项备查,4,9.6 杂项备查 `MS`,1312,test_MS_02,covered
+MS-03,M06,杂项备查,4,9.6 杂项备查 `MS`,1313,test_MS_03,covered
+MS-04,M06,杂项备查,4,9.6 杂项备查 `MS`,1314,test_MS_04,covered
+MS-05,M06,杂项备查,4,9.6 杂项备查 `MS`,1315,test_MS_05,covered
+MS-06,M06,杂项备查,4,9.6 杂项备查 `MS`,1316,test_MS_06,covered
+MS-07,M06,杂项备查,4,9.6 杂项备查 `MS`,1317,test_MS_07,covered
+MS-08,M06,杂项备查,4,9.6 杂项备查 `MS`,1318,test_MS_08,covered
+MS-09,M06,杂项备查,4,9.6 杂项备查 `MS`,1319,test_MS_09,covered
+MS-10,M06,杂项备查,4,9.6 杂项备查 `MS`,1320,test_MS_10,covered
+BP-01,M07,往来单位,4,9.7 往来单位 `BP`,1328,test_BP_01,covered
+BP-02,M07,往来单位,4,9.7 往来单位 `BP`,1329,test_BP_02,covered
+BP-03,M07,往来单位,4,9.7 往来单位 `BP`,1330,test_BP_03,covered
+BP-04,M07,往来单位,4,9.7 往来单位 `BP`,1331,test_BP_04,covered
+BP-05,M07,往来单位,4,9.7 往来单位 `BP`,1332,test_BP_05,covered
+BP-06,M07,往来单位,4,9.7 往来单位 `BP`,1333,test_BP_06,covered
+BP-07,M07,往来单位,4,9.7 往来单位 `BP`,1334,test_BP_07,covered
+BP-08,M07,往来单位,4,9.7 往来单位 `BP`,1335,test_BP_08,covered
+BP-09,M07,往来单位,4,9.7 往来单位 `BP`,1336,test_BP_09,covered
+BP-10,M07,往来单位,4,9.7 往来单位 `BP`,1337,test_BP_10,covered
+BT-01,M08,类型字典,2,9.8 类型字典 `BT`,1353,test_BT_01,covered
+BT-02,M08,类型字典,2,9.8 类型字典 `BT`,1354,test_BT_02,covered
+BT-02a,M08,类型字典,2,9.8 类型字典 `BT`,1355,test_BT_02a,covered
+BT-03,M08,类型字典,2,9.8 类型字典 `BT`,1356,test_BT_03,covered
+BT-04,M08,类型字典,2,9.8 类型字典 `BT`,1357,test_BT_04,covered
+BT-05,M08,类型字典,2,9.8 类型字典 `BT`,1358,test_BT_05,covered
+BT-06,M08,类型字典,2,9.8 类型字典 `BT`,1359,test_BT_06,covered
+BT-07,M08,类型字典,2,9.8 类型字典 `BT`,1360,test_BT_07,covered
+BT-08,M08,类型字典,2,9.8 类型字典 `BT`,1361,test_BT_08,covered
+BT-09,M08,类型字典,2,9.8 类型字典 `BT`,1362,test_BT_09,covered
+BT-10,M08,类型字典,2,9.8 类型字典 `BT`,1363,test_BT_10,covered
+BT-11,M08,类型字典,2,9.8 类型字典 `BT`,1364,test_BT_11,covered
+BT-12,M08,类型字典,2,9.8 类型字典 `BT`,1365,test_BT_12,covered
+FL-01,M09,附件,4,11.1 附件 `FL`,1540,test_FL_01,covered
+FL-02,M09,附件,4,11.1 附件 `FL`,1541,test_FL_02,covered
+FL-03,M09,附件,4,11.1 附件 `FL`,1544,test_FL_03,covered
+FL-04,M09,附件,4,11.1 附件 `FL`,1545,test_FL_04,covered
+FL-05,M09,附件,4,11.1 附件 `FL`,1546,test_FL_05,covered
+FL-06,M09,附件,4,11.1 附件 `FL`,1547,test_FL_06,covered
+FL-07,M09,附件,4,11.1 附件 `FL`,1548,test_FL_07,covered
+FL-08,M09,附件,4,11.1 附件 `FL`,1549,test_FL_08,covered
+FL-09,M09,附件,4,11.1 附件 `FL`,1550,test_FL_09,covered
+FL-10,M09,附件,4,11.1 附件 `FL`,1551,test_FL_10,covered
+FL-11,M09,附件,4,11.1 附件 `FL`,1552,test_FL_11,covered
+FL-11a,M09,附件,4,11.1 附件 `FL`,1553,test_FL_11a,covered
+FL-11b,M09,附件,4,11.1 附件 `FL`,1554,test_FL_11b,covered
+FL-11c,M09,附件,4,11.1 附件 `FL`,1555,test_FL_11c,covered
+FL-12,M09,附件,4,11.1 附件 `FL`,1556,test_FL_12,covered
+EX-01,M10,数据导出,4,11.2 导出 `EX`,1560,test_EX_01,covered
+EX-02,M10,数据导出,4,11.2 导出 `EX`,1561,test_EX_02,covered
+EX-03,M10,数据导出,4,11.2 导出 `EX`,1562,test_EX_03,covered
+EX-04,M10,数据导出,4,11.2 导出 `EX`,1563,test_EX_04,covered
+EX-05,M10,数据导出,4,11.2 导出 `EX`,1564,test_EX_05,covered
+EX-06,M10,数据导出,4,11.2 导出 `EX`,1565,test_EX_06,covered
+EX-07,M10,数据导出,4,11.2 导出 `EX`,1566,test_EX_07,covered
+EX-08,M10,数据导出,4,11.2 导出 `EX`,1567,test_EX_08,covered
+EX-09,M10,数据导出,4,11.2 导出 `EX`,1568,test_EX_09,covered
+EX-10,M10,数据导出,4,11.2 导出 `EX`,1569,test_EX_10,covered
+EX-11,M10,数据导出,4,11.2 导出 `EX`,1570,test_EX_11,covered
+EX-12,M10,数据导出,4,11.2 导出 `EX`,1571,test_EX_12,covered
+EX-13,M10,数据导出,4,11.2 导出 `EX`,1585,test_EX_13,covered
+EX-14,M10,数据导出,4,11.2 导出 `EX`,1586,test_EX_14,covered
+WN-01,M11,到期预警,4,12.1 合同到期预警 `WN`,1594,test_WN_01,covered
+WN-02,M11,到期预警,4,12.1 合同到期预警 `WN`,1595,test_WN_02,covered
+WN-03,M11,到期预警,4,12.1 合同到期预警 `WN`,1596,test_WN_03,covered
+WN-04,M11,到期预警,4,12.1 合同到期预警 `WN`,1597,test_WN_04,covered
+WN-05,M11,到期预警,4,12.1 合同到期预警 `WN`,1598,test_WN_05,covered
+CS-01,M12,横切规则,4,10.1 撤场闸门：一条规则，四个模块,1423,test_CS_01,covered
+CS-02,M12,横切规则,4,10.1 撤场闸门：一条规则，四个模块,1424,test_CS_02,covered
+CS-03,M12,横切规则,4,10.1 撤场闸门：一条规则，四个模块,1425,test_CS_03,covered
+CS-04,M12,横切规则,4,10.1 撤场闸门：一条规则，四个模块,1426,test_CS_04,covered
+CS-04a,M12,横切规则,4,10.1 撤场闸门：一条规则，四个模块,1427,test_CS_04a,covered
+CS-05,M12,横切规则,4,10.2 类型字典闸门：一条规则，五处校验,1452,test_CS_05,covered
+CS-06,M12,横切规则,4,10.2 类型字典闸门：一条规则，五处校验,1453,test_CS_06,covered
+CS-07,M12,横切规则,4,10.2 类型字典闸门：一条规则，五处校验,1454,test_CS_07,covered
+CS-08,M12,横切规则,4,10.2 类型字典闸门：一条规则，五处校验,1455,test_CS_08,covered
+CS-09,M12,横切规则,4,10.3 收付双方六列：结算与投入的同一套快照,1473,test_CS_09,covered
+CS-10,M12,横切规则,4,10.3 收付双方六列：结算与投入的同一套快照,1474,test_CS_10,covered
+CS-11,M12,横切规则,4,10.3 收付双方六列：结算与投入的同一套快照,1475,test_CS_11,covered
+CS-12,M12,横切规则,4,10.4 附件：三类表共用一套机制,1488,test_CS_12,covered
+CS-13,M12,横切规则,4,10.4 附件：三类表共用一套机制,1489,test_CS_13,covered
+CS-14,M12,横切规则,4,10.4 附件：三类表共用一套机制,1498,test_CS_14,covered
+CS-15,M12,横切规则,4,10.4 附件：三类表共用一套机制,1499,test_CS_15,covered
+CS-15a,M12,横切规则,4,10.4 附件：三类表共用一套机制,1500,test_CS_15a,covered
+CS-16,M12,横切规则,4,10.5 一份合同覆盖多个小区,1513,test_CS_16,covered
+CS-17,M12,横切规则,4,10.5 一份合同覆盖多个小区,1514,test_CS_17,covered
+CS-18,M12,横切规则,4,10.5 一份合同覆盖多个小区,1515,test_CS_18,covered
+CS-19,M12,横切规则,4,10.6 写入路径一致性,1528,test_CS_19,covered
+CS-20,M12,横切规则,4,10.6 写入路径一致性,1529,test_CS_20,covered
+CS-21,M12,横切规则,4,10.6 写入路径一致性,1530,test_CS_21,covered
+AC-01,M13,账号与认证,3,7. 账号与认证 `AC`,848,test_AC_01,covered
+AC-02,M13,账号与认证,3,7. 账号与认证 `AC`,849,test_AC_02,covered
+AC-03,M13,账号与认证,3,7. 账号与认证 `AC`,850,test_AC_03,covered
+AC-04,M13,账号与认证,3,7. 账号与认证 `AC`,851,test_AC_04,covered
+AC-04a,M13,账号与认证,3,7. 账号与认证 `AC`,852,test_AC_04a,covered
+AC-05,M13,账号与认证,3,7. 账号与认证 `AC`,853,test_AC_05,covered
+AC-06,M13,账号与认证,3,7. 账号与认证 `AC`,854,test_AC_06,covered
+AC-07,M13,账号与认证,3,7. 账号与认证 `AC`,855,test_AC_07,covered
+AC-08,M13,账号与认证,3,7. 账号与认证 `AC`,856,test_AC_08,covered
+AC-09,M13,账号与认证,3,7. 账号与认证 `AC`,857,test_AC_09,covered
+AC-10,M13,账号与认证,3,7. 账号与认证 `AC`,858,test_AC_10,covered
+AC-11,M13,账号与认证,3,7. 账号与认证 `AC`,859,test_AC_11,covered
+AC-12,M13,账号与认证,3,7. 账号与认证 `AC`,860,test_AC_12,covered
+AC-13,M13,账号与认证,3,7. 账号与认证 `AC`,861,test_AC_13,covered
+AC-14,M13,账号与认证,3,7. 账号与认证 `AC`,862,test_AC_14,covered
+AC-15,M13,账号与认证,3,7. 账号与认证 `AC`,863,test_AC_15,covered
+AC-15a,M13,账号与认证,3,7. 账号与认证 `AC`,864,test_AC_15a,covered
+AC-15b,M13,账号与认证,3,7. 账号与认证 `AC`,869,test_AC_15b,covered
+AC-16,M13,账号与认证,3,7. 账号与认证 `AC`,870,test_AC_16,covered
+AC-17,M13,账号与认证,3,7. 账号与认证 `AC`,871,test_AC_17,covered
+LG-01,M14,操作日志,4,9.9 操作日志 `LG`,1382,test_LG_01,covered
+LG-01a,M14,操作日志,4,9.9 操作日志 `LG`,1383,test_LG_01a,covered
+LG-02,M14,操作日志,4,9.9 操作日志 `LG`,1384,test_LG_02,covered
+LG-03,M14,操作日志,4,9.9 操作日志 `LG`,1385,test_LG_03,covered
+LG-04,M14,操作日志,4,9.9 操作日志 `LG`,1386,test_LG_04,covered
+LG-05,M14,操作日志,4,9.9 操作日志 `LG`,1387,test_LG_05,covered
+LG-06,M14,操作日志,4,9.9 操作日志 `LG`,1388,test_LG_06,covered
+LG-06a,M14,操作日志,4,9.9 操作日志 `LG`,1389,test_LG_06a,covered
+LG-06b,M14,操作日志,4,9.9 操作日志 `LG`,1390,test_LG_06b,covered
+LG-06c,M14,操作日志,4,9.9 操作日志 `LG`,1391,test_LG_06c,covered
+LG-06d,M14,操作日志,4,9.9 操作日志 `LG`,1392,test_LG_06d,covered
+LG-07,M14,操作日志,4,9.9 操作日志 `LG`,1393,test_LG_07,covered
+LG-08,M14,操作日志,4,9.9 操作日志 `LG`,1394,test_LG_08,covered
+LG-09,M14,操作日志,4,9.9 操作日志 `LG`,1395,test_LG_09,covered
+LG-10,M14,操作日志,4,9.9 操作日志 `LG`,1396,test_LG_10,covered
+LG-11,M14,操作日志,4,9.9 操作日志 `LG`,1397,test_LG_11,covered
+LG-12,M14,操作日志,4,9.9 操作日志 `LG`,1398,test_LG_12,covered
+LG-13,M14,操作日志,4,9.9 操作日志 `LG`,1399,test_LG_13,covered
+GL-01,M15,全局规范,3,6.1 业务线隔离与编号,777,test_GL_01,covered
+GL-02,M15,全局规范,3,6.1 业务线隔离与编号,778,test_GL_02,covered
+GL-03,M15,全局规范,3,6.1 业务线隔离与编号,779,test_GL_03,covered
+GL-04,M15,全局规范,3,6.1 业务线隔离与编号,780,test_GL_04,covered
+GL-05,M15,全局规范,3,6.2 时间,784,test_GL_05,covered
+GL-06,M15,全局规范,3,6.2 时间,785,test_GL_06,covered
+GL-07,M15,全局规范,3,6.2 时间,786,test_GL_07,covered
+GL-08,M15,全局规范,3,6.3 金额,790,test_GL_08,covered
+GL-09,M15,全局规范,3,6.3 金额,791,test_GL_09,covered
+GL-10,M15,全局规范,3,6.3 金额,792,test_GL_10,covered
+GL-11,M15,全局规范,3,6.4 空值与默认值,796,test_GL_11,covered
+GL-12,M15,全局规范,3,6.4 空值与默认值,797,test_GL_12,covered
+GL-13,M15,全局规范,3,6.4 空值与默认值,798,test_GL_13,covered
+GL-14,M15,全局规范,3,6.5 写入与只读,802,test_GL_14,covered
+GL-15,M15,全局规范,3,6.5 写入与只读,803,test_GL_15,covered
+GL-16,M15,全局规范,3,6.5 写入与只读,804,test_GL_16,covered
+GL-17,M15,全局规范,3,6.5 写入与只读,805,test_GL_17,covered
+GL-18,M15,全局规范,3,6.6 错误与权限,809,test_GL_18,covered
+GL-19,M15,全局规范,3,6.6 错误与权限,810,test_GL_19,covered
+GL-20,M15,全局规范,3,6.6 错误与权限,811,test_GL_20,covered
+GL-21,M15,全局规范,3,6.6 错误与权限,812,test_GL_21,covered
+GL-22,M15,全局规范,3,6.6 错误与权限,813,test_GL_22,covered
+GL-23,M15,全局规范,3,6.6 错误与权限,814,test_GL_23,covered
+GL-24,M15,全局规范,3,6.6 错误与权限,827,test_GL_24,covered
+GL-25,M15,全局规范,3,6.6 错误与权限,828,test_GL_25,covered
+GL-25a,M15,全局规范,3,6.6 错误与权限,832,test_GL_25a,covered
+GL-26,M15,全局规范,3,6.6 错误与权限,833,test_GL_26,covered
+GL-27,M15,全局规范,3,6.6 错误与权限,834,test_GL_27,covered
+GL-28,M15,全局规范,3,6.6 错误与权限,835,test_GL_28,covered

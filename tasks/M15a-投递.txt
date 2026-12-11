@@ -1,0 +1,11 @@
+工作目录：C:\Users\12621\Documents\Trae-CN\temp_20261210_01\.worktrees\M15a
+
+这是一张只读审计卡，不是实现卡。请严格按以下要求执行：
+1. 先读 AGENTS.md、tasks/M15a-全局审计.md、spec/packs/M15-全局规范.md，以及原文 GL-01 ~ GL-28（GL-23 的完整子条目也要读）。
+2. 只新建 tests/test_gl.py；只允许追加 docs/发现与待办.md 的 F-ID。禁止改 csmp/ 生产代码、spec/、settings.py、迁移、任何既有测试。
+3. 写 28 条测试：test_GL_01 ~ test_GL_19、test_GL_21 ~ test_GL_25a、test_GL_26、test_GL_27、test_GL_28。GL-20 已由 test_ac 覆盖，不要重复。
+4. 每条至少一个正向断言 + 一个边界/反向断言；禁止空测试、禁止 mock 掉被审计的规则、禁止为了让测试变绿而弱化断言。
+5. 测试失败是允许的，失败项就是审计结果；不要修生产代码，报告里给出 GL 编号、期望 vs 实际、疑似文件。
+6. 既有 264 条测试必须保持全绿；你的新测试可以红。
+7. 先跑 SQLite，再用 CSMP_DB_ENGINE=postgresql 跑同一套；报告两种结果。
+8. 不要提交 git；完成后报告 28 条通过/失败清单、F-ID、SQLite/PG 输出。
