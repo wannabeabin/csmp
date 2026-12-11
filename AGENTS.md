@@ -32,6 +32,7 @@
 ## 测试规范
 
 - 测试函数名必须等于 `test_<ID>`：如 `test_PR_01`、`test_PR_17b_1`。
+- 需求 ID 以 `spec/requirements.csv` 的 `test_name` 为准，不假设连续编号（如 IV-14a/b/c）；写任务卡前先查表。
 - 一个需求 ID 至少一条测试；文件名按模块：`tests/test_pr.py`、`tests/test_ct.py`。
 - 测试由需求生成，实现方只能新增，不能修改已有测试；改测试需人工批准。
 - 顺序：先写失败测试，再实现，最后跑门禁。

@@ -16,7 +16,7 @@ from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -46,7 +46,7 @@ def detail_url(pk: int) -> str:
     return f"{LIST_URL}{pk}/"
 
 
-class OperationLogTestBase(TestCase):
+class OperationLogTestBase(TransactionTestCase):
     def setUp(self):
         # 每个用例独占一个 MEDIA_ROOT：附件动作会写盘，不能污染仓库 media/。
         self.media_root = Path(tempfile.mkdtemp(prefix="csmp-lg-media-"))

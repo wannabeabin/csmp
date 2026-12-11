@@ -36,12 +36,24 @@ APPEND_SLASH = False
 
 TEMPLATES: list[dict] = []
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": os.environ.get("CSMP_DB_PATH", str(BASE_DIR / "var" / "db.sqlite3")),
+if os.environ.get("CSMP_DB_ENGINE") == "postgresql":
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("CSMP_DB_NAME", "csmp_test"),
+            "USER": os.environ.get("CSMP_DB_USER", "postgres"),
+            "PASSWORD": os.environ.get("CSMP_DB_PASSWORD", ""),
+            "HOST": os.environ.get("CSMP_DB_HOST", "127.0.0.1"),
+            "PORT": os.environ.get("CSMP_DB_PORT", "5432"),
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": os.environ.get("CSMP_DB_PATH", str(BASE_DIR / "var" / "db.sqlite3")),
+        }
+    }
 (BASE_DIR / "var").mkdir(exist_ok=True)
 
 AUTH_USER_MODEL = "csmp.User"
