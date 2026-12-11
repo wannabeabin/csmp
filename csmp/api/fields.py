@@ -114,7 +114,11 @@ def clean_datetime(value, *, field: str, errors: dict):
     if not isinstance(value, str) or is_reserved_null(value):
         errors[field] = ["时间格式不正确"]
         return None
-    parsed = parse_datetime(value)
+    parsed = None
+    try:
+        parsed = parse_datetime(value)
+    except (ValueError, OverflowError):
+        parsed = None
     if parsed is None:
         errors[field] = ["时间格式不正确"]
         return None
