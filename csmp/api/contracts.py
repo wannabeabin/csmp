@@ -116,7 +116,8 @@ def _snapshot(item, project) -> dict:
     }
 
 
-def _payload(item, *, project, contract_type, settlement_count) -> dict:
+def serialize_item(item, *, project, contract_type, settlement_count) -> dict:
+    """接口输出形态（EX-03）：列表、详情与导出都只用这一个形状。"""
     return {
         "id": item.pk,
         "project_id": project.project_id if project is not None else None,
@@ -152,27 +153,116 @@ def _payload(item, *, project, contract_type, settlement_count) -> dict:
     }
 
 
-def _settlement_counts(settlement_model, contract_ids) -> dict:
-    if not contract_ids:
-        return {}
-    rows = (
-        settlement_model.objects.filter(contract_id__in=contract_ids)
-        .values("contract_id")
-        .annotate(c=Count("pk"))
+def serialize_items(
+    items, *, project_model, settlement_model, include_settlement_count=True
+) -> list[dict]:
+    """批量序列化：一次解析项目、类型与结算数，列表与导出共用（EX-01、EX-03）。"""
+    items = list(items)
+    project_map = _resolve_projects(project_model, [i.project_id for i in items])
+    type_map = _resolve_types([i.contract_type_id for i in items])
+    counts = (
+        _settlement_counts(settlement_model, [i.pk for i in items])
+        if include_settlement_count
+        else {}
     )
-    return {row["contract_id"]: row["c"] for row in rows}
+    return [
+        serialize_item(
+            i,
+            project=project_map.get(i.project_id),
+            contract_type=type_map.get(i.contract_type_id),
+            settlement_count=counts.get(i.pk, 0),
+        )
+        for i in items
+    ]
+
+
+def filtered_queryset(request, *, model):
+    """EX-01：列表与导出共用同一个查询集（筛选、搜索、排序），忽略分页参数。"""
+    unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
+    if unknown:
+        raise ValidationError(unknown)
+
+    queryset = model.objects.select_related("created_by", "created_by__profile").all()
+
+    status = request.query_params.get("status")
+    if status is not None:
+        if status not in STATUSES:
+            raise ValidationError({"status": ["非法状态"]})
+        queryset = queryset.filter(status=status)
+
+    if "contract_type" in request.query_params:
+        type_id = parse_int_or_none(request.query_params.get("contract_type"))
+        if type_id is None:
+            raise ValidationError({"contract_type": ["必须传类型 id"]})
+        queryset = queryset.filter(contract_type_id=type_id)
+
+    if "project_id" in request.query_params:
+        project_id = request.query_params.get("project_id", "").strip()
+        queryset = queryset.filter(project__project_id=project_id)
+
+    search = request.query_params.get("search")
+    if search:
+        queryset = queryset.filter(
+            Q(contract_code__icontains=search)
+            | Q(contract_name__icontains=search)
+            | Q(project__project_name__icontains=search)
+            | Q(project__project_id__icontains=search)
+            | Q(party_b__icontains=search)
+        )
+
+    ordering = request.query_params.get("ordering")
+    if ordering is not None:
+        expressions = []
+        for raw_field in ordering.split(","):
+            if not raw_field:
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            descending = raw_field.startswith("-")
+            field = raw_field[1:] if descending else raw_field
+            if field not in ORDERING_FIELDS:
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            expressions.append(
+                F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
+            )
+        return queryset.order_by(*expressions, "id")
+    return queryset.order_by(
+        F("sign_date").desc(nulls_last=True), F("created_at").desc(nulls_last=True), "id"
+    )
+
+
+QUERY_CHUNK_SIZE = 500
+
+
+def _chunked(values, size: int = QUERY_CHUNK_SIZE):
+    """F-49：SQLite 的 SQL 变量上限约 32766，5 万行导出必须分批 IN。"""
+    unique = list(dict.fromkeys(values))
+    for start in range(0, len(unique), size):
+        yield unique[start : start + size]
+
+
+def _settlement_counts(settlement_model, contract_ids) -> dict:
+    result = {}
+    for batch in _chunked(contract_ids):
+        rows = (
+            settlement_model.objects.filter(contract_id__in=batch)
+            .values("contract_id")
+            .annotate(c=Count("pk"))
+        )
+        result.update({row["contract_id"]: row["c"] for row in rows})
+    return result
 
 
 def _resolve_projects(project_model, project_ids) -> dict:
-    if not project_ids:
-        return {}
-    return {p.pk: p for p in project_model.objects.filter(pk__in=project_ids)}
+    result = {}
+    for batch in _chunked(project_ids):
+        result.update({p.pk: p for p in project_model.objects.filter(pk__in=batch)})
+    return result
 
 
 def _resolve_types(type_ids) -> dict:
-    if not type_ids:
-        return {}
-    return {t.pk: t for t in BusinessType.objects.filter(pk__in=type_ids)}
+    result = {}
+    for batch in _chunked(type_ids):
+        result.update({t.pk: t for t in BusinessType.objects.filter(pk__in=batch)})
+    return result
 
 
 def _validated_data(data, *, config, instance=None, partial=False, actor=None) -> dict:
@@ -438,71 +528,12 @@ class ContractBaseView(APIView):
 
 class ContractListView(ContractBaseView):
     def get(self, request):
-        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
-        if unknown:
-            return Response(unknown, status=400)
-
-        queryset = self.model.objects.select_related("created_by", "created_by__profile").all()
-
-        status = request.query_params.get("status")
-        if status is not None:
-            if status not in STATUSES:
-                return Response({"status": ["非法状态"]}, status=400)
-            queryset = queryset.filter(status=status)
-
-        if "contract_type" in request.query_params:
-            type_id = parse_int_or_none(request.query_params.get("contract_type"))
-            if type_id is None:
-                return Response({"contract_type": ["必须传类型 id"]}, status=400)
-            queryset = queryset.filter(contract_type_id=type_id)
-
-        if "project_id" in request.query_params:
-            project_id = request.query_params.get("project_id", "").strip()
-            queryset = queryset.filter(project__project_id=project_id)
-
-        search = request.query_params.get("search")
-        if search:
-            queryset = queryset.filter(
-                Q(contract_code__icontains=search)
-                | Q(contract_name__icontains=search)
-                | Q(project__project_name__icontains=search)
-                | Q(project__project_id__icontains=search)
-                | Q(party_b__icontains=search)
-            )
-
-        ordering = request.query_params.get("ordering")
-        if ordering is not None:
-            expressions = []
-            for raw_field in ordering.split(","):
-                if not raw_field:
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                descending = raw_field.startswith("-")
-                field = raw_field[1:] if descending else raw_field
-                if field not in ORDERING_FIELDS:
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                expressions.append(
-                    F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
-                )
-            queryset = queryset.order_by(*expressions, "id")
-        else:
-            queryset = queryset.order_by(
-                F("sign_date").desc(nulls_last=True), F("created_at").desc(nulls_last=True), "id"
-            )
-
+        queryset = filtered_queryset(request, model=self.model)
         paginator = StandardPagination()
-        page = list(paginator.paginate_queryset(queryset, request, self))
-        project_map = _resolve_projects(self.project_model, [i.project_id for i in page])
-        type_map = _resolve_types([i.contract_type_id for i in page])
-        counts = _settlement_counts(self.settlement_model, [i.pk for i in page])
-        payloads = [
-            _payload(
-                i,
-                project=project_map.get(i.project_id),
-                contract_type=type_map.get(i.contract_type_id),
-                settlement_count=counts.get(i.pk, 0),
-            )
-            for i in page
-        ]
+        page = paginator.paginate_queryset(queryset, request, self)
+        payloads = serialize_items(
+            page, project_model=self.project_model, settlement_model=self.settlement_model
+        )
         return paginator.get_paginated_response(payloads)
 
     def post(self, request):
@@ -533,7 +564,7 @@ class ContractListView(ContractBaseView):
         )
         settlement_count = self.settlement_model.objects.filter(contract_id=item.pk).count()
         return Response(
-            _payload(item, project=project, contract_type=contract_type, settlement_count=settlement_count),
+            serialize_item(item, project=project, contract_type=contract_type, settlement_count=settlement_count),
             status=201,
         )
 
@@ -545,7 +576,7 @@ class ContractDetailView(ContractBaseView):
         contract_type = BusinessType.objects.filter(pk=item.contract_type_id).first()
         settlement_count = self.settlement_model.objects.filter(contract_id=item.pk).count()
         return Response(
-            _payload(item, project=project, contract_type=contract_type, settlement_count=settlement_count)
+            serialize_item(item, project=project, contract_type=contract_type, settlement_count=settlement_count)
         )
 
     def put(self, request, pk: int):
@@ -590,7 +621,7 @@ class ContractDetailView(ContractBaseView):
         changes = diff_changes(before, _snapshot(item, after_project))
         if not changes:
             return Response(
-                _payload(
+                serialize_item(
                     item,
                     project=after_project,
                     contract_type=item.contract_type,
@@ -645,7 +676,7 @@ class ContractDetailView(ContractBaseView):
                 )
 
         return Response(
-            _payload(
+            serialize_item(
                 item,
                 project=after_project,
                 contract_type=item.contract_type,
@@ -857,19 +888,10 @@ class ContractBatchUpdateView(ContractBaseView):
             )
 
         result.sort(key=lambda r: r.pk)
-        project_map = _resolve_projects(self.project_model, [r.project_id for r in result])
-        type_map = _resolve_types([r.contract_type_id for r in result])
-        counts = _settlement_counts(self.settlement_model, [r.pk for r in result])
         return Response(
-            [
-                _payload(
-                    r,
-                    project=project_map.get(r.project_id),
-                    contract_type=type_map.get(r.contract_type_id),
-                    settlement_count=counts.get(r.pk, 0),
-                )
-                for r in result
-            ]
+            serialize_items(
+                result, project_model=self.project_model, settlement_model=self.settlement_model
+            )
         )
 
 
@@ -892,19 +914,10 @@ class ContractByCodeView(ContractBaseView):
             F("sign_date").desc(nulls_last=True), F("created_at").desc(nulls_last=True), "id"
         )
         paginator = StandardPagination()
-        page = list(paginator.paginate_queryset(queryset, request, self))
-        project_map = _resolve_projects(self.project_model, [i.project_id for i in page])
-        type_map = _resolve_types([i.contract_type_id for i in page])
-        counts = _settlement_counts(self.settlement_model, [i.pk for i in page])
-        payloads = [
-            _payload(
-                i,
-                project=project_map.get(i.project_id),
-                contract_type=type_map.get(i.contract_type_id),
-                settlement_count=counts.get(i.pk, 0),
-            )
-            for i in page
-        ]
+        page = paginator.paginate_queryset(queryset, request, self)
+        payloads = serialize_items(
+            page, project_model=self.project_model, settlement_model=self.settlement_model
+        )
         return paginator.get_paginated_response(payloads)
 
 

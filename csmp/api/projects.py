@@ -96,6 +96,56 @@ LINE_CONFIG = {
 }
 
 
+def filtered_queryset(request, *, model):
+    """EX-01：列表与导出共用同一个查询集（筛选、搜索、排序），忽略分页参数。
+
+    非法筛选/排序参数在这里统一 400（AP-18）；导出与列表因此不可能分叉。
+    """
+    unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
+    if unknown:
+        raise ValidationError(unknown)
+
+    queryset = model.objects.select_related("owner").all()
+    status = request.query_params.get("status")
+    if status is not None:
+        if status not in STATUSES:
+            raise ValidationError({"status": ["非法状态"]})
+        queryset = queryset.filter(status=status)
+    city = request.query_params.get("city")
+    if city is not None:
+        queryset = queryset.filter(city=city)
+    if "cooperation_mode" in request.query_params:
+        cooperation_mode = request.query_params.get("cooperation_mode")
+        if cooperation_mode in (None, "", "未设置"):
+            queryset = queryset.filter(cooperation_mode__isnull=True)
+        else:
+            queryset = queryset.filter(cooperation_mode=cooperation_mode)
+    search = request.query_params.get("search")
+    if search:
+        queryset = queryset.filter(
+            Q(project_id__icontains=search)
+            | Q(project_name__icontains=search)
+            | Q(address__icontains=search)
+            | Q(platform_tag__icontains=search)
+        )
+
+    ordering = request.query_params.get("ordering")
+    if ordering is not None:
+        expressions = []
+        for raw_field in ordering.split(","):
+            if not raw_field:
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            descending = raw_field.startswith("-")
+            field = raw_field[1:] if descending else raw_field
+            if field not in ORDERING_FIELDS or field.startswith("-") or field.endswith("-"):
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            expressions.append(
+                F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
+            )
+        return queryset.order_by(*expressions, "id")
+    return queryset.order_by(F("created_at").desc(nulls_last=True), "id")
+
+
 def _clean_owner(value, *, errors: dict):
     if value is None or value == "":
         return None
@@ -136,7 +186,8 @@ def _snapshot(item) -> dict:
     }
 
 
-def _payload(item) -> dict:
+def serialize_item(item) -> dict:
+    """接口输出形态（EX-03）：列表、详情与导出都只用这一个形状。"""
     return {
         "id": item.pk,
         "project_id": item.project_id,
@@ -158,6 +209,10 @@ def _payload(item) -> dict:
         "created_at": format_datetime(item.created_at),
         "updated_at": format_datetime(item.updated_at),
     }
+
+
+def serialize_items(items) -> list[dict]:
+    return [serialize_item(item) for item in items]
 
 
 def _reference_breakdown(config: dict, project_pk: int) -> list[tuple[str, int]]:
@@ -374,54 +429,10 @@ class ProjectBaseView(APIView):
 
 class ProjectListView(ProjectBaseView):
     def get(self, request):
-        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
-        if unknown:
-            return Response(unknown, status=400)
-
-        queryset = self.model.objects.select_related("owner").all()
-        status = request.query_params.get("status")
-        if status is not None:
-            if status not in STATUSES:
-                return Response({"status": ["非法状态"]}, status=400)
-            queryset = queryset.filter(status=status)
-        city = request.query_params.get("city")
-        if city is not None:
-            queryset = queryset.filter(city=city)
-        if "cooperation_mode" in request.query_params:
-            cooperation_mode = request.query_params.get("cooperation_mode")
-            if cooperation_mode in (None, "", "未设置"):
-                queryset = queryset.filter(cooperation_mode__isnull=True)
-            else:
-                queryset = queryset.filter(cooperation_mode=cooperation_mode)
-        search = request.query_params.get("search")
-        if search:
-            queryset = queryset.filter(
-                Q(project_id__icontains=search)
-                | Q(project_name__icontains=search)
-                | Q(address__icontains=search)
-                | Q(platform_tag__icontains=search)
-            )
-
-        ordering = request.query_params.get("ordering")
-        if ordering is not None:
-            expressions = []
-            for raw_field in ordering.split(","):
-                if not raw_field:
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                descending = raw_field.startswith("-")
-                field = raw_field[1:] if descending else raw_field
-                if field not in ORDERING_FIELDS or field.startswith("-") or field.endswith("-"):
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                expressions.append(
-                    F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
-                )
-            queryset = queryset.order_by(*expressions, "id")
-        else:
-            queryset = queryset.order_by(F("created_at").desc(nulls_last=True), "id")
-
+        queryset = filtered_queryset(request, model=self.model)
         paginator = StandardPagination()
         page = paginator.paginate_queryset(queryset, request, self)
-        return paginator.get_paginated_response([_payload(item) for item in page])
+        return paginator.get_paginated_response(serialize_items(page))
 
     def post(self, request):
         values = _validated_data(
@@ -442,7 +453,7 @@ class ProjectListView(ProjectBaseView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item), status=201)
+        return Response(serialize_item(item), status=201)
 
 
 class ProjectDetailView(ProjectBaseView):
@@ -453,7 +464,7 @@ class ProjectDetailView(ProjectBaseView):
         return item
 
     def get(self, request, pk: int):
-        return Response(_payload(self.get_object(pk)))
+        return Response(serialize_item(self.get_object(pk)))
 
     def put(self, request, pk: int):
         return self._update(request, pk, partial=False)
@@ -471,7 +482,7 @@ class ProjectDetailView(ProjectBaseView):
             setattr(item, field, value)
         changes = diff_changes(before, _snapshot(item))
         if not changes:
-            return Response(_payload(item))
+            return Response(serialize_item(item))
 
         try:
             with transaction.atomic():
@@ -487,7 +498,7 @@ class ProjectDetailView(ProjectBaseView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item))
+        return Response(serialize_item(item))
 
     def delete(self, request, pk: int):
         item = self.get_object(pk)

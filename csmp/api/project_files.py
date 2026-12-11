@@ -112,7 +112,8 @@ def _snapshot(item) -> dict:
     }
 
 
-def _payload(item) -> dict:
+def serialize_item(item) -> dict:
+    """接口输出形态（EX-03）：列表、详情与导出都只用这一个形状。"""
     project = item.project if item.project_id else None
     file_type = item.file_type if item.file_type_id else None
     return {
@@ -138,6 +139,63 @@ def _payload(item) -> dict:
         "created_at": format_datetime(item.created_at),
         "updated_at": format_datetime(item.updated_at),
     }
+
+
+def serialize_items(items) -> list[dict]:
+    return [serialize_item(item) for item in items]
+
+
+def filtered_queryset(request, *, model):
+    """EX-01：列表与导出共用同一个查询集（筛选、搜索、排序），忽略分页参数。"""
+    unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
+    if unknown:
+        raise ValidationError(unknown)
+
+    queryset = model.objects.select_related(
+        "project", "file_type", "created_by", "created_by__profile"
+    ).all()
+
+    if "file_type" in request.query_params:
+        type_id = parse_int_or_none(request.query_params.get("file_type"))
+        if type_id is None:
+            raise ValidationError({"file_type": ["必须传类型 id"]})
+        queryset = queryset.filter(file_type_id=type_id)
+
+    if "project_id" in request.query_params:
+        project_id = request.query_params.get("project_id", "").strip()
+        queryset = queryset.filter(project__project_id=project_id)
+
+    # PF-12：搜索覆盖文件名称、编号、三方、小区名称/ID。
+    search = request.query_params.get("search")
+    if search:
+        queryset = queryset.filter(
+            Q(title__icontains=search)
+            | Q(file_no__icontains=search)
+            | Q(party_a__icontains=search)
+            | Q(party_b__icontains=search)
+            | Q(party_c__icontains=search)
+            | Q(project__project_name__icontains=search)
+            | Q(project__project_id__icontains=search)
+        )
+
+    ordering = request.query_params.get("ordering")
+    if ordering is not None:
+        expressions = []
+        for raw_field in ordering.split(","):
+            if not raw_field:
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            descending = raw_field.startswith("-")
+            field = raw_field[1:] if descending else raw_field
+            if field not in ORDERING_FIELDS:
+                raise ValidationError({"ordering": ["非法排序字段"]})
+            expressions.append(
+                F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
+            )
+        return queryset.order_by(*expressions, "id")
+    # PF-12 默认排序：file_date 降序、created_at 降序，id 兜底（GL-27）。
+    return queryset.order_by(
+        F("file_date").desc(nulls_last=True), F("created_at").desc(nulls_last=True), "id"
+    )
 
 
 def _validated_data(data, *, config, instance=None, partial=False, actor=None) -> dict:
@@ -321,60 +379,10 @@ class ProjectFileBaseView(APIView):
 
 class ProjectFileListView(ProjectFileBaseView):
     def get(self, request):
-        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
-        if unknown:
-            return Response(unknown, status=400)
-
-        queryset = self.model.objects.select_related(
-            "project", "file_type", "created_by", "created_by__profile"
-        ).all()
-
-        if "file_type" in request.query_params:
-            type_id = parse_int_or_none(request.query_params.get("file_type"))
-            if type_id is None:
-                return Response({"file_type": ["必须传类型 id"]}, status=400)
-            queryset = queryset.filter(file_type_id=type_id)
-
-        if "project_id" in request.query_params:
-            project_id = request.query_params.get("project_id", "").strip()
-            queryset = queryset.filter(project__project_id=project_id)
-
-        # PF-12：搜索覆盖文件名称、编号、三方、小区名称/ID。
-        search = request.query_params.get("search")
-        if search:
-            queryset = queryset.filter(
-                Q(title__icontains=search)
-                | Q(file_no__icontains=search)
-                | Q(party_a__icontains=search)
-                | Q(party_b__icontains=search)
-                | Q(party_c__icontains=search)
-                | Q(project__project_name__icontains=search)
-                | Q(project__project_id__icontains=search)
-            )
-
-        ordering = request.query_params.get("ordering")
-        if ordering is not None:
-            expressions = []
-            for raw_field in ordering.split(","):
-                if not raw_field:
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                descending = raw_field.startswith("-")
-                field = raw_field[1:] if descending else raw_field
-                if field not in ORDERING_FIELDS:
-                    return Response({"ordering": ["非法排序字段"]}, status=400)
-                expressions.append(
-                    F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
-                )
-            queryset = queryset.order_by(*expressions, "id")
-        else:
-            # PF-12 默认排序：file_date 降序、created_at 降序，id 兜底（GL-27）。
-            queryset = queryset.order_by(
-                F("file_date").desc(nulls_last=True), F("created_at").desc(nulls_last=True), "id"
-            )
-
+        queryset = filtered_queryset(request, model=self.model)
         paginator = StandardPagination()
-        page = list(paginator.paginate_queryset(queryset, request, self))
-        return paginator.get_paginated_response([_payload(item) for item in page])
+        page = paginator.paginate_queryset(queryset, request, self)
+        return paginator.get_paginated_response(serialize_items(page))
 
     def post(self, request):
         data = form_data(request)
@@ -398,12 +406,12 @@ class ProjectFileListView(ProjectFileBaseView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item), status=201)
+        return Response(serialize_item(item), status=201)
 
 
 class ProjectFileDetailView(ProjectFileBaseView):
     def get(self, request, pk: int):
-        return Response(_payload(self.get_object(pk)))
+        return Response(serialize_item(self.get_object(pk)))
 
     def put(self, request, pk: int):
         return self._update(request, pk, partial=False)
@@ -424,7 +432,7 @@ class ProjectFileDetailView(ProjectFileBaseView):
         changes = diff_changes(before, _snapshot(item))
         if not changes:
             # 值都没变属合法 200，但不写 update 日志（LG-06a、E-08）。
-            return Response(_payload(item))
+            return Response(serialize_item(item))
 
         with transaction.atomic():
             item.save()
@@ -438,7 +446,7 @@ class ProjectFileDetailView(ProjectFileBaseView):
             user=request.user,
             request=request,
         )
-        return Response(_payload(item))
+        return Response(serialize_item(item))
 
     def delete(self, request, pk: int):
         item = self.get_object(pk)

@@ -725,13 +725,13 @@ class OperationLogTestBase(TransactionTestCase):
             self.assertEqual(response.status_code, 405, method)
             self.assertIn("error", response.json())
 
-        # 本卡不注册 by-table、导出与元数据日志表名端点（分页/导出归 M10）。
+        # by-table 与元数据日志表名端点仍不存在；导出由 M10 提供（EX-14）。
         for url in (
             f"{LIST_URL}by-table/",
-            f"{LIST_URL}export-excel/",
             "/api/meta/log-tables/",
         ):
             self.assertEqual(self.client.get(url).status_code, 404, url)
+        self.assertEqual(self.client.get(f"{LIST_URL}export-excel/").status_code, 200)
 
         # 详情不存在返回 404，不是 500。
         response = self.client.get(detail_url(999999))

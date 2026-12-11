@@ -1,8 +1,9 @@
 """操作日志接口（M14）：只读审计查询，LG-01 ~ LG-13。
 
-只注册两个端点：`GET /api/operation-logs/` 与 `GET /api/operation-logs/{id}/`。
-写入、修改、删除、清理、归档、保留期设置与导出一律不提供（LG-10、LG-11、LG-12）；
-日志只由 `csmp.audit.write_log` 在业务写入路径里落库——那是唯一落点（GL-22、E-03）。
+本模块只注册列表与详情两个端点；写入、修改、删除、清理、归档与保留期设置一律不提供
+（LG-10、LG-11、LG-12）。导出由 M10 的 `export_urls.py` 注册为独立的只读端点（EX-14），
+本模块不为它增加任何写方法；日志只由 `csmp.audit.write_log` 在业务写入路径里落库——
+那是唯一落点（GL-22、E-03）。
 
 `LOG_TABLE_CHOICES` 是 LG-01「日志表名共 15 张」的唯一登记处：元数据下拉
 （`/api/meta/log-tables/`，归 M10）与 LG-13 的新增登记都从这里取值，不另抄一份。
@@ -15,7 +16,7 @@ from datetime import date, datetime, time
 
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -83,12 +84,14 @@ ORDERING_FIELDS = frozenset({"created_at", "action"})
 
 # LG-02 / LG-13：动作词表固定，`remove_file` 这类永远不会被写入的取值不得出现。
 ACTION_CHOICES = tuple(value for value, _label in OperationLog.ACTION_CHOICES)
+# 动作英文值 → 中文标签：导出（EX-14）与前端展示取同一份映射，不另抄一份。
+ACTION_LABELS = dict(OperationLog.ACTION_CHOICES)
 
 BIGINT_MAX = 2**63 - 1
 RECORD_ID_RE = re.compile(r"^[1-9][0-9]*$")
 
 
-def _payload(log: OperationLog) -> dict:
+def serialize_item(log: OperationLog) -> dict:
     """8.5：与详情同构的一条日志。`changes` 输出 JSON 对象（LG-17），时间按北京时间（AP-09）。"""
     return {
         "id": log.pk,
@@ -104,6 +107,106 @@ def _payload(log: OperationLog) -> dict:
     }
 
 
+def serialize_items(logs) -> list[dict]:
+    return [serialize_item(log) for log in logs]
+
+
+def filtered_queryset(request, *, model=OperationLog):
+    """EX-01：列表与导出共用同一个查询集（筛选、搜索、排序），忽略分页参数。"""
+    unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
+    if unknown:
+        raise ValidationError(unknown)
+
+    queryset = model.objects.all()
+
+    raw_action = request.query_params.get("action")
+    if raw_action is not None:
+        actions = _parse_actions(raw_action)
+        if actions is None:
+            raise ValidationError({"action": ["非法操作类型"]})
+        queryset = queryset.filter(action__in=actions)
+
+    table_name = request.query_params.get("table_name")
+    resource_type = request.query_params.get("resource_type")
+    if table_name is not None and resource_type is not None and resource_type not in RESOURCE_TABLES:
+        raise ValidationError({"resource_type": ["非法资源类型"]})
+    if (
+        table_name is not None
+        and resource_type is not None
+        and table_name not in RESOURCE_TABLES[resource_type]
+    ):
+        # 参数冲突直接 400，不猜意图（E-07）。
+        raise ValidationError({"resource_type": ["与 table_name 指向不同的资源，只能传一个"]})
+    if resource_type is not None and table_name is None:
+        if resource_type not in RESOURCE_TABLES:
+            raise ValidationError({"resource_type": ["非法资源类型"]})
+        queryset = queryset.filter(table_name__in=RESOURCE_TABLES[resource_type])
+    if table_name is not None:
+        if table_name not in LOG_TABLES:
+            raise ValidationError({"table_name": ["非法表名"]})
+        queryset = queryset.filter(table_name=table_name)
+
+    raw_user = request.query_params.get("user")
+    if raw_user is not None:
+        user_id = _parse_positive_int(raw_user)
+        if user_id is None:
+            raise ValidationError({"user": ["必须传用户 id"]})
+        queryset = queryset.filter(user_id=user_id)
+
+    operator = request.query_params.get("operator")
+    if operator:
+        queryset = queryset.filter(username__icontains=operator)
+
+    raw_record_id = request.query_params.get("record_id")
+    if raw_record_id is not None:
+        if table_name is None:
+            # LG-12：按表 + 记录查历史必须同时提供 table_name 与 record_id。
+            raise ValidationError({"record_id": ["必须同时提供 table_name"]})
+        record_id = _parse_positive_int(raw_record_id)
+        if record_id is None:
+            raise ValidationError({"record_id": ["必须是 1 到 9223372036854775807 之间的整数"]})
+        queryset = queryset.filter(record_id=record_id)
+
+    target_desc = request.query_params.get("target_desc")
+    if target_desc:
+        queryset = queryset.filter(record_desc__icontains=target_desc)
+
+    search = request.query_params.get("search")
+    if search:
+        # LG-11：搜索覆盖用户名、描述、IP。
+        queryset = queryset.filter(
+            Q(username__icontains=search)
+            | Q(record_desc__icontains=search)
+            | Q(ip_address__icontains=search)
+        )
+
+    raw_from = request.query_params.get("created_at_from")
+    if raw_from is not None:
+        try:
+            start = _parse_bound(raw_from, end_of_day=False)
+        except ValueError:
+            raise ValidationError({"created_at_from": ["时间格式不正确"]}) from None
+        queryset = queryset.filter(created_at__gte=start)
+
+    raw_to = request.query_params.get("created_at_to")
+    if raw_to is not None:
+        try:
+            end = _parse_bound(raw_to, end_of_day=True)
+        except ValueError:
+            raise ValidationError({"created_at_to": ["时间格式不正确"]}) from None
+        queryset = queryset.filter(created_at__lte=end)
+
+    raw_ordering = request.query_params.get("ordering")
+    if raw_ordering is not None:
+        expressions = _ordering_expression(raw_ordering)
+        if expressions is None:
+            raise ValidationError({"ordering": ["非法排序字段"]})
+        return queryset.order_by(*expressions)
+    # LG-09 / 8.4：默认 created_at 降序；同一秒内按 id 降序，翻页不重不漏。
+    return queryset.order_by("-created_at", "-id")
+
+
+
 def _changes_of(raw: str | None):
     """`changes` 存的是 JSON 文本；接口一律给 JSON 对象，解析不出来或不是对象时给 null。"""
     if not raw:
@@ -113,10 +216,6 @@ def _changes_of(raw: str | None):
     except (TypeError, ValueError):
         return None
     return parsed if isinstance(parsed, dict) else None
-
-
-def _bad(field: str, message: str) -> Response:
-    return Response({field: [message]}, status=400)
 
 
 def _parse_actions(raw: str):
@@ -176,8 +275,8 @@ class OperationLogBaseView(APIView):
     model = OperationLog
 
     def http_method_not_allowed(self, request, *args, **kwargs):
-        # LG-10 / LG-12：不提供新增、修改、删除、清理、归档、导出。
-        return Response({"error": "操作日志只读，不提供新增、修改、删除、清理或导出"}, status=405)
+        # LG-10 / LG-12：不提供新增、修改、删除、清理、归档；导出是独立的只读端点（EX-14）。
+        return Response({"error": "操作日志只读，不提供新增、修改、删除或清理"}, status=405)
 
     def get_object(self, pk: int) -> OperationLog:
         item = self.model.objects.filter(pk=pk).first()
@@ -188,104 +287,12 @@ class OperationLogBaseView(APIView):
 
 class OperationLogListView(OperationLogBaseView):
     def get(self, request):
-        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in LIST_PARAMS}
-        if unknown:
-            return Response(unknown, status=400)
-
-        queryset = self.model.objects.all()
-
-        raw_action = request.query_params.get("action")
-        if raw_action is not None:
-            actions = _parse_actions(raw_action)
-            if actions is None:
-                return _bad("action", "非法操作类型")
-            queryset = queryset.filter(action__in=actions)
-
-        table_name = request.query_params.get("table_name")
-        resource_type = request.query_params.get("resource_type")
-        if table_name is not None and resource_type is not None and resource_type not in RESOURCE_TABLES:
-            return _bad("resource_type", "非法资源类型")
-        if (
-            table_name is not None
-            and resource_type is not None
-            and table_name not in RESOURCE_TABLES[resource_type]
-        ):
-            # 参数冲突直接 400，不猜意图（E-07）。
-            return _bad("resource_type", "与 table_name 指向不同的资源，只能传一个")
-        if resource_type is not None and table_name is None:
-            if resource_type not in RESOURCE_TABLES:
-                return _bad("resource_type", "非法资源类型")
-            queryset = queryset.filter(table_name__in=RESOURCE_TABLES[resource_type])
-        if table_name is not None:
-            if table_name not in LOG_TABLES:
-                return _bad("table_name", "非法表名")
-            queryset = queryset.filter(table_name=table_name)
-
-        raw_user = request.query_params.get("user")
-        if raw_user is not None:
-            user_id = _parse_positive_int(raw_user)
-            if user_id is None:
-                return _bad("user", "必须传用户 id")
-            queryset = queryset.filter(user_id=user_id)
-
-        operator = request.query_params.get("operator")
-        if operator:
-            queryset = queryset.filter(username__icontains=operator)
-
-        raw_record_id = request.query_params.get("record_id")
-        if raw_record_id is not None:
-            if table_name is None:
-                # LG-12：按表 + 记录查历史必须同时提供 table_name 与 record_id。
-                return _bad("record_id", "必须同时提供 table_name")
-            record_id = _parse_positive_int(raw_record_id)
-            if record_id is None:
-                return _bad("record_id", "必须是 1 到 9223372036854775807 之间的整数")
-            queryset = queryset.filter(record_id=record_id)
-
-        target_desc = request.query_params.get("target_desc")
-        if target_desc:
-            queryset = queryset.filter(record_desc__icontains=target_desc)
-
-        search = request.query_params.get("search")
-        if search:
-            # LG-11：搜索覆盖用户名、描述、IP。
-            queryset = queryset.filter(
-                Q(username__icontains=search)
-                | Q(record_desc__icontains=search)
-                | Q(ip_address__icontains=search)
-            )
-
-        raw_from = request.query_params.get("created_at_from")
-        if raw_from is not None:
-            try:
-                start = _parse_bound(raw_from, end_of_day=False)
-            except ValueError:
-                return _bad("created_at_from", "时间格式不正确")
-            queryset = queryset.filter(created_at__gte=start)
-
-        raw_to = request.query_params.get("created_at_to")
-        if raw_to is not None:
-            try:
-                end = _parse_bound(raw_to, end_of_day=True)
-            except ValueError:
-                return _bad("created_at_to", "时间格式不正确")
-            queryset = queryset.filter(created_at__lte=end)
-
-        raw_ordering = request.query_params.get("ordering")
-        if raw_ordering is not None:
-            expressions = _ordering_expression(raw_ordering)
-            if expressions is None:
-                return _bad("ordering", "非法排序字段")
-            queryset = queryset.order_by(*expressions)
-        else:
-            # LG-09 / 8.4：默认 created_at 降序；同一秒内按 id 降序，翻页不重不漏。
-            queryset = queryset.order_by("-created_at", "-id")
-
+        queryset = filtered_queryset(request, model=self.model)
         paginator = StandardPagination()
         page = paginator.paginate_queryset(queryset, request, self)
-        return paginator.get_paginated_response([_payload(item) for item in page])
+        return paginator.get_paginated_response(serialize_items(page))
 
 
 class OperationLogDetailView(OperationLogBaseView):
     def get(self, request, pk: int):
-        return Response(_payload(self.get_object(pk)))
+        return Response(serialize_item(self.get_object(pk)))
