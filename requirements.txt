@@ -1,0 +1,8 @@
+# 运行依赖（部署脚本 deps 按本文件内容哈希判断是否需要重装）
+Django==5.2.17
+djangorestframework==3.18.1
+django-cors-headers==4.9.0
+openpyxl==3.1.5
+psycopg[binary]==3.3.10
+PyJWT==2.13.0
+waitress==3.0.2

@@ -19,6 +19,8 @@ ALLOWED_HOSTS = _env_list("CSMP_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.auth",
+    # 部署脚本 start 第 6 步 collectstatic 需要 staticfiles（不引入 admin）
+    "django.contrib.staticfiles",
     "rest_framework",
     "corsheaders",
     "csmp",
@@ -69,6 +71,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 MEDIA_ROOT = Path(os.environ.get("CSMP_MEDIA_ROOT", str(BASE_DIR / "media")))
 MEDIA_URL = "/media/"
 MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+
+# 静态资源：仅供部署脚本 collectstatic 使用（前端不在本期范围）
+STATIC_URL = "/static/"
+STATIC_ROOT = Path(os.environ.get("CSMP_STATIC_ROOT", str(BASE_DIR / "staticfiles")))
 
 # 可信代理层数：0 表示不信任 X-Forwarded-For（AC-16、LG-09、Q-08）
 TRUSTED_PROXY_COUNT = int(os.environ.get("CSMP_TRUSTED_PROXY_COUNT", "0"))

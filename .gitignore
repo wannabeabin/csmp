@@ -9,3 +9,8 @@ media/
 *.log
 .uploads/
 .trae/
+backups/
+.csmp.pid
+.deps.sha256
+csmp.env
+staticfiles/
