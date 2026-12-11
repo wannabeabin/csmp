@@ -64,6 +64,7 @@
 ## 门禁命令
 
 - `python manage.py test tests --settings=config.test_settings`
+- `python manage.py migrate --noinput`（干净 worktree / 新 CI 先建库，再跑 schema）
 - `python tools/extract_requirements.py`
 - `python tools/gen_packs.py`
 - `python tools/check_coverage.py --module <Mxx>`
