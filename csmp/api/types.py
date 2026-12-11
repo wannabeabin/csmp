@@ -10,7 +10,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from csmp.api.fields import json_dict, parse_bool
+from csmp.api.fields import clean_optional_text, is_reserved_null, json_dict, parse_bool
 from csmp.audit import diff_changes, write_log
 from csmp.errors import BusinessError
 from csmp.models import (
@@ -158,6 +158,8 @@ def _validated_data(data: dict, *, instance: BusinessType | None = None, partial
         raw_name = data["name"]
         if not isinstance(raw_name, str):
             errors["name"] = ["必须是字符串"]
+        elif is_reserved_null(raw_name):
+            errors["name"] = ["必须是合法字符串"]
         else:
             name = raw_name.strip()
             if not name:
@@ -199,11 +201,9 @@ def _validated_data(data: dict, *, instance: BusinessType | None = None, partial
         values["is_active"] = True
 
     if "remark" in data:
-        remark = data["remark"]
-        if remark is not None and not isinstance(remark, str):
-            errors["remark"] = ["必须是字符串或 null"]
-        else:
-            values["remark"] = None if remark in (None, "") else remark
+        values["remark"] = clean_optional_text(
+            data["remark"], field="remark", errors=errors
+        )
     elif creating:
         values["remark"] = None
 
