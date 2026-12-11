@@ -822,7 +822,7 @@ class MiscRecordTests(MiscRecordTestMixin, TestCase):
         self.assertIn("attachment", response["Content-Disposition"])
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
         self.assertEqual(response["Content-Length"], str(current.file_size))
-        self.assertTrue(
+        self.assertFalse(
             OperationLog.objects.filter(
                 action="download", table_name="misc_records", record_id=target_pk
             ).exists()
@@ -892,11 +892,14 @@ class MiscRecordTests(MiscRecordTestMixin, TestCase):
             self.assertEqual(response.json()["results"], [], url)
             self.assertEqual(response.json()["count"], 0, url)
 
-        # 到期预警：端点归 M11；未注册时是 404，已注册时也不得出现杂项。
+        # 到期预警（F-23）：端点已由 M11 注册，接口恒为 200；杂项不是合同，
+        # 既不进 total_count，也不出现在 list 里。
         warning = self.client.get("/api/warning/contract-expiry/")
-        self.assertIn(warning.status_code, (200, 404))
-        if warning.status_code == 200:
-            self.assertNotIn("公司级框架合同", json.dumps(warning.json(), ensure_ascii=False))
+        self.assertEqual(warning.status_code, 200)
+        warning_body = warning.json()
+        self.assertEqual(warning_body["total_count"], 0)
+        self.assertEqual(warning_body["list"], [])
+        self.assertNotIn("公司级框架合同", json.dumps(warning_body, ensure_ascii=False))
 
         # 列表不接受任何项目维度参数，也没有项目派生字段。
         for param in ("project_id", "project_name"):
