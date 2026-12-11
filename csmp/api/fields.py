@@ -224,14 +224,13 @@ def format_datetime(value) -> str | None:
     return timezone.localtime(value).isoformat() if value else None
 
 
-def json_dict(request, *, reject_form: bool = True) -> dict:
+def json_dict(request) -> dict:
     """JSON 请求体：表单（multipart/urlencoded）不是 JSON 对象，按 400 处理。
 
-    reject_form=False 只用于历史上未拒绝表单形态的资源（项目、类型字典），
-    保持其原有行为不变。
+    AP-02 只允许三张附件表用 multipart；其余资源一律只收 JSON 对象（F-42）。
     """
     data = request.data
-    if not isinstance(data, dict) or (reject_form and hasattr(data, "getlist")):
+    if not isinstance(data, dict) or hasattr(data, "getlist"):
         raise BusinessError("请求体必须是 JSON 对象")
     return data
 

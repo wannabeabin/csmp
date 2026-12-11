@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 
 from django.http import JsonResponse
-from rest_framework.exceptions import APIException, Throttled, ValidationError
+from rest_framework.exceptions import APIException, MethodNotAllowed, Throttled, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
 
@@ -46,6 +46,15 @@ def csmp_exception_handler(exc, context):
     if isinstance(exc, Throttled):
         response = exception_handler(exc, context)
         response.data = {"error": "请求过于频繁，请稍后再试"}
+        return response
+
+    if isinstance(exc, MethodNotAllowed):
+        # F-15：405 文案只在这一处生成；BP-06 的 DELETE 文案由视图直接返回。
+        response = exception_handler(exc, context)
+        request = context.get("request")
+        method = getattr(request, "method", "")
+        message = f"该资源不支持 {method} 方法" if method else "该资源不支持该请求方法"
+        response.data = {"error": message}
         return response
 
     response = exception_handler(exc, context)

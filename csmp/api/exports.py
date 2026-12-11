@@ -105,7 +105,7 @@ DEFAULT_COLUMN_WIDTH = 18
 ACCOUNT_COLUMN_WIDTH = 30
 ACCOUNT_FIELDS = frozenset({"payee_bank_account", "payer_bank_account", "bank_account"})
 
-# 文本单元格长度上限：xlsx 单个单元格最多 32767 个字符，超出会整表导出失败。
+# 文本单元格长度上限：xlsx 单个单元格最多 32767 个字符；超限报 400，不静默截断（F-47）。
 MAX_CELL_TEXT_LENGTH = 32767
 
 # EX-05：这些前缀会被 Excel 当公式执行，写入前前置单引号按文本处理。
@@ -540,8 +540,7 @@ def _value_of(key: str, payload: dict):
 
 def _text_cell(value) -> str:
     """文本单元格：先清掉 xlsx 不接受的控制字符（EX-05 的转义在写入时做）。"""
-    text = ILLEGAL_CHARACTERS_RE.sub("", str(value))
-    return text[:MAX_CELL_TEXT_LENGTH]
+    return ILLEGAL_CHARACTERS_RE.sub("", str(value))
 
 
 def _escape_formula(text: str) -> str:
@@ -572,7 +571,7 @@ VALUE_TRANSFORMS = {
 }
 
 
-def _write_value(cell, key: str, payload: dict) -> None:
+def _write_value(cell, key: str, payload: dict, label: str) -> None:
     value = _value_of(key, payload)
     if key in VALUE_TRANSFORMS:
         value = VALUE_TRANSFORMS[key](value)
@@ -589,7 +588,13 @@ def _write_value(cell, key: str, payload: dict) -> None:
     if key in BOOLEAN_FIELDS:
         cell.value = "是" if value else "否"
         return
-    cell.value = _escape_formula(_text_cell(value))
+    text = _text_cell(value)
+    if len(text) > MAX_CELL_TEXT_LENGTH:
+        raise BusinessError(
+            f"字段「{label}」内容 {len(text)} 字符，超过 Excel 单元格上限 "
+            f"{MAX_CELL_TEXT_LENGTH} 字符，请缩短后再导出"
+        )
+    cell.value = _escape_formula(text)
 
 
 def _column_width(key: str) -> float:
@@ -614,7 +619,9 @@ def build_workbook(domain: Domain, sheet_name: str, payloads: list[dict]) -> Wor
 
     for row_index, payload in enumerate(payloads, start=2):
         for column_index, key in enumerate(keys, start=1):
-            _write_value(sheet.cell(row=row_index, column=column_index), key, payload)
+            _write_value(
+                sheet.cell(row=row_index, column=column_index), key, payload, domain.labels[key]
+            )
 
     return workbook
 

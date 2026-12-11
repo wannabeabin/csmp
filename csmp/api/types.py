@@ -260,7 +260,7 @@ class BusinessTypeListView(APIView):
         return paginator.get_paginated_response([_payload(item, counts[item.pk]) for item in page])
 
     def post(self, request):
-        values = _validated_data(json_dict(request, reject_form=False))
+        values = _validated_data(json_dict(request))
         try:
             with transaction.atomic():
                 item = BusinessType.objects.create(**values)
@@ -298,7 +298,7 @@ class BusinessTypeDetailView(APIView):
         item = self.get_object(pk)
         before = _snapshot(item)
         values = _validated_data(
-            json_dict(request, reject_form=False), instance=item, partial=partial
+            json_dict(request), instance=item, partial=partial
         )
         try:
             with transaction.atomic():

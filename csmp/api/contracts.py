@@ -15,7 +15,6 @@ from csmp.api.attachments import (
     delete_with_attachment,
     download_response,
     path_referenced_by_others,
-    remove_disk_file,  # noqa: F401  三张表共用同一个删盘实现（FL-11b）
     replace_attachment,
     require_file,
 )
@@ -538,9 +537,9 @@ class ContractListView(ContractBaseView):
 
     def post(self, request):
         data = form_data(request)
-        file = require_file(request)
-
+        # 校验顺序与项目文件、杂项备查一致：先字段，后附件（F-44）。
         values = _validated_data(data, config=self.config, actor=request.user)
+        file = require_file(request)
         try:
             item = create_with_attachment(
                 file=file,

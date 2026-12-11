@@ -122,6 +122,3 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "WARNING"},
 }
-
-handler404 = "csmp.errors.not_found"
-handler500 = "csmp.errors.server_error"

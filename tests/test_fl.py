@@ -472,7 +472,16 @@ class AttachmentTestBase(TransactionTestCase):
                 attachments.path_referenced_by_others,
                 module_name,
             )
-            self.assertIs(module.remove_disk_file, attachments.remove_disk_file, module_name)
+            self.assertIs(
+                module.create_with_attachment,
+                attachments.create_with_attachment,
+                module_name,
+            )
+            self.assertIs(
+                module.delete_with_attachment,
+                attachments.delete_with_attachment,
+                module_name,
+            )
 
         # 行为一致：三张表对「共享路径删一条」的处理结果必须相同
         kept = []

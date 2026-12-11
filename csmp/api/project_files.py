@@ -16,7 +16,6 @@ from csmp.api.attachments import (
     delete_with_attachment,
     download_response,
     path_referenced_by_others,
-    remove_disk_file,  # noqa: F401  三张表共用同一个删盘实现（FL-11b）
     replace_attachment,
     require_file,
 )

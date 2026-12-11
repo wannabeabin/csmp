@@ -436,7 +436,7 @@ class ProjectListView(ProjectBaseView):
 
     def post(self, request):
         values = _validated_data(
-            json_dict(request, reject_form=False), config=self.config, actor=request.user
+            json_dict(request), config=self.config, actor=request.user
         )
         try:
             with transaction.atomic():
@@ -476,7 +476,7 @@ class ProjectDetailView(ProjectBaseView):
         item = self.get_object(pk)
         before = _snapshot(item)
         values = _validated_data(
-            json_dict(request, reject_form=False), config=self.config, instance=item, partial=partial
+            json_dict(request), config=self.config, instance=item, partial=partial
         )
         for field, value in values.items():
             setattr(item, field, value)
