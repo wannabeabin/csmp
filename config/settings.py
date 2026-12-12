@@ -72,7 +72,7 @@ MEDIA_ROOT = Path(os.environ.get("CSMP_MEDIA_ROOT", str(BASE_DIR / "media")))
 MEDIA_URL = "/media/"
 MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 
-# 静态资源：仅供部署脚本 collectstatic 使用（前端不在本期范围）
+# 静态资源：仅供部署脚本 collectstatic 使用（前端独立构建，不由 Django 托管）
 STATIC_URL = "/static/"
 STATIC_ROOT = Path(os.environ.get("CSMP_STATIC_ROOT", str(BASE_DIR / "staticfiles")))
 
