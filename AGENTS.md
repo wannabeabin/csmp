@@ -26,7 +26,7 @@
 
 - Python 3.11+ / Django 5.2 / DRF；开发用 SQLite，CI 并行 PostgreSQL。
 - 单进程 WSGI；无缓存、无消息队列、无定时任务。
-- 前端不在本期范围，只交付接口契约与 CORS。
+- 前端独立开发：Vue 3 + Vite + Element Plus，规则见 `docs/前端开发任务书.md`；后端只提供 JSON API 与 CORS，不托管前端页面。
 
 ## 铁律（违反即为缺陷）
 
@@ -69,6 +69,7 @@
 - 新模块代码放 `csmp/api/<prefix>.py` 与 `csmp/api/<prefix>_urls.py`，测试放 `tests/test_<prefix>.py`。
 - 不得修改 `csmp/urls.py`、`settings.py`、迁移与已有测试；需要时停下报告调度方。
 - 交付必须附：SQLite 与 PostgreSQL 的 Django test runner 输出、`check_coverage` 结果、schema 结果、diff 摘要、未决问题。
+- 前端任务卡在 `tasks/FE*.md`，只改 `frontend/**`；不得修改后端接口、字段、错误文案；发现契约缺口先记 `F-ID`。
 - 调度方合并前跑 strict 门禁并审 diff；红了一律退回，不采信「已完成」的自述。
 
 ## 发现记录（强制）
