@@ -2,7 +2,19 @@
 
 本文件只放每次会话都必须遵守的约束。具体需求读原文与模块包，不要凭记忆实现。
 
-接手项目或新开对话时，先读 `docs/项目接管说明.md`：当前状态、角色边界、开发流程、门禁、部署与已知取舍都在那里。
+接手项目或新开对话时，按根目录 `README.md` 的 `main()` 顺序执行：先读本文件，再读 `docs/项目接管说明.md`；当前状态、角色边界、开发流程、门禁、部署与已知取舍都在那里。
+
+## 文档权威顺序
+
+1. `spec/CSMP-业务逻辑需求.md`：需求唯一真源，只读。
+2. `AGENTS.md`：开发流程与铁律，不能修改业务需求。
+3. `spec/requirements.csv`、`spec/packs/`：由原文生成，冲突时原文赢。
+4. `tests/`：可执行验收，冲突时原文赢；改测试需批准。
+5. `tasks/`：当前任务范围。
+6. `docs/发现与待办.md`、`docs/歧义清单.md`：问题与歧义记录，不覆盖原文。
+7. `docs/项目接管说明.md`：入口与状态快照，不新增规则。
+
+需求决定「做什么」，本文件决定「怎么做」，交接文档只负责「现在怎样、从哪开始」。
 
 ## 唯一真源
 
@@ -42,11 +54,12 @@
 ## 任务卡（一次会话只做一张）
 
 ```text
+必读：AGENTS.md、docs/项目接管说明.md、spec/packs/<模块>
 目标：实现 <需求 ID 列表>
 允许修改：<文件列表>
 验收断言：<可直接写成测试的断言>
 禁止：新增端点/字段；改测试；吞异常；引入 float；跨模块复制规则
-完成：pytest 通过 + check_coverage 该模块无缺失
+完成：SQLite 与 PostgreSQL 测试通过 + check_coverage 该模块无缺失 + strict 门禁
 ```
 
 ## 多 agent 协作（worktree 模式）
@@ -55,7 +68,7 @@
 - 一张卡对应 `tasks/Mxx-*.md`；只改卡内列出的文件。
 - 新模块代码放 `csmp/api/<prefix>.py` 与 `csmp/api/<prefix>_urls.py`，测试放 `tests/test_<prefix>.py`。
 - 不得修改 `csmp/urls.py`、`settings.py`、迁移与已有测试；需要时停下报告调度方。
-- 交付必须附：`pytest` 输出、`check_coverage` 结果、diff 摘要、未决问题。
+- 交付必须附：SQLite 与 PostgreSQL 的 Django test runner 输出、`check_coverage` 结果、schema 结果、diff 摘要、未决问题。
 - 调度方合并前跑 strict 门禁并审 diff；红了一律退回，不采信「已完成」的自述。
 
 ## 发现记录（强制）
