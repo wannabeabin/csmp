@@ -4,9 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowDown,
   Bicycle,
+  Document,
   Expand,
   Fold,
   SwitchButton,
+  Tickets,
   Van,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
@@ -18,6 +20,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const collapsed = ref(window.innerWidth < 960)
 const pageTitle = computed(() => route.meta.title || '项目台账')
+const groupTitle = computed(() => route.meta.group || '项目管理')
 const avatarText = computed(() => auth.displayName.slice(0, 1).toUpperCase())
 
 async function logout() {
@@ -59,12 +62,20 @@ function handleCommand(command) {
           <el-icon><Bicycle /></el-icon>
           <template #title>单车项目</template>
         </el-menu-item>
+        <el-menu-item index="/car-contracts">
+          <el-icon><Document /></el-icon>
+          <template #title>汽车合同</template>
+        </el-menu-item>
+        <el-menu-item index="/bike-contracts">
+          <el-icon><Tickets /></el-icon>
+          <template #title>单车合同</template>
+        </el-menu-item>
       </el-menu>
       <div v-if="!collapsed" class="sidebar-context">
         <span class="context-dot" />
         <div><strong>项目主数据</strong><p>统一维护小区经营档案</p></div>
       </div>
-      <div class="sidebar-version">{{ collapsed ? 'V1' : 'CSMP · FE01' }}</div>
+      <div class="sidebar-version">{{ collapsed ? 'V1' : 'CSMP · FE02a' }}</div>
     </el-aside>
 
     <el-container class="app-workspace">
@@ -78,7 +89,7 @@ function handleCommand(command) {
           >
             <el-icon :size="19"><Expand v-if="collapsed" /><Fold v-else /></el-icon>
           </button>
-          <div class="header-breadcrumb"><span>项目管理</span><b>/</b><strong>{{ pageTitle }}</strong></div>
+          <div class="header-breadcrumb"><span>{{ groupTitle }}</span><b>/</b><strong>{{ pageTitle }}</strong></div>
         </div>
         <el-dropdown trigger="click" @command="handleCommand">
           <button class="user-trigger" type="button">

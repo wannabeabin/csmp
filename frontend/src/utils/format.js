@@ -26,3 +26,19 @@ export function truncateRemark(value, limit = 50) {
 export function hasLongRemark(value, limit = 50) {
   return Boolean(value) && Array.from(value).length > limit
 }
+
+export function formatFileSize(value) {
+  if (value === null || value === undefined || value === '') return ''
+  const size = Number(value)
+  if (!Number.isFinite(size) || size < 0) return ''
+  if (size < 1024) return `${size} B`
+  const units = ['KB', 'MB', 'GB']
+  let current = size
+  let unit = 'B'
+  for (const next of units) {
+    if (current < 1024) break
+    current /= 1024
+    unit = next
+  }
+  return `${current.toFixed(current >= 100 ? 0 : 1)} ${unit}`
+}

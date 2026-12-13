@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { hasLongRemark, truncateRemark } from '@/utils/format'
+import { formatFileSize, hasLongRemark, truncateRemark } from '@/utils/format'
 
 describe('备注展示', () => {
   it('50 字以内保留原文', () => {
@@ -18,5 +18,20 @@ describe('备注展示', () => {
   it('空值不使用占位符', () => {
     expect(truncateRemark(null)).toBe('')
     expect(truncateRemark('')).toBe('')
+  })
+})
+
+describe('文件大小展示', () => {
+  it('字节、KB、MB 分档展示', () => {
+    expect(formatFileSize(0)).toBe('0 B')
+    expect(formatFileSize(512)).toBe('512 B')
+    expect(formatFileSize(2048)).toBe('2.0 KB')
+    expect(formatFileSize(66 * 1024 * 1024)).toBe('66.0 MB')
+  })
+
+  it('非法输入返回空串', () => {
+    expect(formatFileSize(null)).toBe('')
+    expect(formatFileSize('abc')).toBe('')
+    expect(formatFileSize(-1)).toBe('')
   })
 })
