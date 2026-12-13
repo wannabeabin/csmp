@@ -238,3 +238,8 @@ button:disabled { cursor: not-allowed; }
   .form-grid .span-2 { grid-column: span 1; }
   .password-card { padding: 28px 24px; }
 }
+
+/* 登录页辅助链接：忘记密码入口与登录区对齐（AC-11） */
+.auth-links { display: flex; justify-content: flex-end; margin-top: 14px; }
+.auth-link { color: #175cd3; font-size: 12px; text-decoration: none; }
+.auth-link:hover { text-decoration: underline; }
