@@ -105,6 +105,10 @@ async function submit() {
             {{ loading ? '正在登录…' : '登 录' }}
           </el-button>
         </el-form>
+        <div class="auth-links">
+          <!-- AC-11：忘记密码走密码重置申请，不需要登录，也不暴露账号是否存在 -->
+          <router-link class="auth-link" :to="{ name: 'password-reset-request' }">忘记密码？</router-link>
+        </div>
         <p class="auth-security">登录即表示您同意仅在授权范围内使用本系统</p>
       </div>
       <footer class="auth-footer">CSMP · 站点经营关系台账</footer>

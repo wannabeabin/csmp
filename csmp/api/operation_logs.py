@@ -82,6 +82,9 @@ LIST_PARAMS = frozenset(
 # 8.4：操作日志的 ordering 只开放 created_at 与 action。
 ORDERING_FIELDS = frozenset({"created_at", "action"})
 
+# 8.5：日志表名下拉只认 search，多一个参数即 400（AP-18）。
+OPTION_PARAMS = frozenset({"search"})
+
 # LG-02 / LG-13：动作词表固定，`remove_file` 这类永远不会被写入的取值不得出现。
 ACTION_CHOICES = tuple(value for value, _label in OperationLog.ACTION_CHOICES)
 # 动作英文值 → 中文标签：导出（EX-14）与前端展示取同一份映射，不另抄一份。
@@ -296,3 +299,22 @@ class OperationLogListView(OperationLogBaseView):
 class OperationLogDetailView(OperationLogBaseView):
     def get(self, request, pk: int):
         return Response(serialize_item(self.get_object(pk)))
+
+
+class LogTableOptionsView(APIView):
+    """8.5 / LG-13：日志表名下拉，仅超管；按登记顺序返回，`truncated` 恒为 false。"""
+
+    permission_classes = [IsSuperUser]
+
+    def get(self, request):
+        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in OPTION_PARAMS}
+        if unknown:
+            return Response(unknown, status=400)
+        search = (request.query_params.get("search") or "").strip().lower()
+        # search 同时匹配物理表名与中文标签，不改变清单顺序。
+        items = [
+            {"value": value, "label": label}
+            for value, label in LOG_TABLE_CHOICES
+            if not search or search in value.lower() or search in label.lower()
+        ]
+        return Response({"items": items, "truncated": False})

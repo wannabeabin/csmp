@@ -5,6 +5,7 @@ import {
   getUserInfo,
   login as loginRequest,
   logout as logoutRequest,
+  updateUserInfo,
 } from '@/api/auth'
 
 function readStoredUser() {
@@ -77,6 +78,17 @@ export const useAuthStore = defineStore('auth', {
     async changePassword(payload) {
       const data = await changePasswordRequest(payload)
       this.clearSession()
+      return data
+    },
+    // 个人设置：只改 real_name 与 email。
+    // PUT 的响应可能带回改前快照（F-62），保存后再取一次 userinfo，确保展示名与档案一致。
+    async updateProfile(payload) {
+      await updateUserInfo(payload)
+      const data = await getUserInfo()
+      if (data?.user) {
+        this.user = data.user
+        localStorage.setItem('csmp_user', JSON.stringify(data.user))
+      }
       return data
     },
   },

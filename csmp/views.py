@@ -28,6 +28,24 @@ from csmp.throttles import LoginThrottle, PasswordResetThrottle
 TRUE_VALUES = {"true", "1", "yes", "是"}
 FALSE_VALUES = {"false", "0", "no", "否"}
 
+# 8.4 / AP-18：用户列表只认这些参数；ordering 只开放 username。
+USER_LIST_PARAMS = frozenset({"is_active", "search", "ordering", "page", "page_size"})
+USER_ORDERING_FIELDS = frozenset({"username"})
+# 8.4 / AP-18：密码重置申请列表只认这些参数；ordering 只开放 created_at。
+RESET_LIST_PARAMS = frozenset({"status", "search", "ordering", "page", "page_size"})
+RESET_ORDERING_FIELDS = frozenset({"created_at"})
+
+
+def _list_ordering(raw: str | None, allowed: frozenset[str]) -> tuple[str, ...] | None:
+    """8.4：只接受登记过的单字段与 `-` 前缀；未传返回 None，非法也返回 None。"""
+    if raw is None:
+        return None
+    descending = raw.startswith("-")
+    field = raw[1:] if descending else raw
+    if not field or field not in allowed or "-" in field:
+        return None
+    return (f"-{field}" if descending else field,)
+
 
 def _error(message: str, status: int = 400) -> Response:
     return Response({"error": message}, status=status)
@@ -229,6 +247,8 @@ class UserInfoView(APIView):
             request.user.save(update_fields=["email"])
             profile.real_name = data.get("real_name") or None
             profile.save(update_fields=["real_name"])
+            # F-62：档案保存后刷新缓存关系，返回与审计都取保存后的值（AP-07a）。
+            request.user.refresh_from_db()
             new = _snapshot_user(request.user)
             changes = diff_changes(old, new)
             if changes:
@@ -257,6 +277,10 @@ class UsersView(APIView):
     permission_classes = [IsSuperUser]
 
     def get(self, request):
+        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in USER_LIST_PARAMS}
+        if unknown:
+            return Response(unknown, status=400)
+
         queryset = User.objects.select_related("profile").all()
         is_active = request.query_params.get("is_active")
         if is_active is not None:
@@ -273,10 +297,15 @@ class UsersView(APIView):
                 | Q(profile__phone__icontains=search)
             )
 
-        queryset = queryset.order_by("username", "id")
+        raw_ordering = request.query_params.get("ordering")
+        orderings = _list_ordering(raw_ordering, USER_ORDERING_FIELDS)
+        if raw_ordering is not None and orderings is None:
+            return Response({"ordering": ["非法排序字段"]}, status=400)
+        queryset = queryset.order_by(*(orderings or ("username",)), "id")
         paginator = StandardPagination()
         page = paginator.paginate_queryset(queryset, request, self)
-        return paginator.get_paginated_response([user_payload(item) for item in page])
+        # 5.10：列表与详情合并返回，phone / department 一并给出。
+        return paginator.get_paginated_response([user_payload(item, detailed=True) for item in page])
 
     def post(self, request):
         data = _data_dict(request)
@@ -496,6 +525,10 @@ class PasswordResetListView(APIView):
     permission_classes = [IsSuperUser]
 
     def get(self, request):
+        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in RESET_LIST_PARAMS}
+        if unknown:
+            return Response(unknown, status=400)
+
         queryset = PasswordResetRequest.objects.select_related("requester", "requester__profile", "handled_by").all()
         status_value = request.query_params.get("status")
         if status_value is not None:
@@ -510,7 +543,14 @@ class PasswordResetListView(APIView):
                 Q(requester__username__icontains=search) | Q(reason__icontains=search)
             )
 
-        queryset = queryset.order_by("-created_at", "-id")
+        raw_ordering = request.query_params.get("ordering")
+        orderings = _list_ordering(raw_ordering, RESET_ORDERING_FIELDS)
+        if raw_ordering is not None and orderings is None:
+            return Response({"ordering": ["非法排序字段"]}, status=400)
+        if orderings == ("created_at",):
+            queryset = queryset.order_by("created_at", "id")
+        else:
+            queryset = queryset.order_by("-created_at", "-id")
         paginator = StandardPagination()
         page = paginator.paginate_queryset(queryset, request, self)
         return paginator.get_paginated_response([reset_request_payload(item) for item in page])

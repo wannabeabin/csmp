@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowDown,
+  Bell,
   Bicycle,
   Coin,
   Collection,
@@ -10,11 +11,14 @@ import {
   Expand,
   Files,
   Fold,
+  Key,
   Money,
   OfficeBuilding,
   PriceTag,
+  Setting,
   SwitchButton,
   Tickets,
+  User,
   Van,
   Wallet,
 } from '@element-plus/icons-vue'
@@ -43,6 +47,7 @@ async function logout() {
 
 function handleCommand(command) {
   if (command === 'logout') void logout()
+  if (command === 'profile') void router.push({ name: 'profile' })
 }
 </script>
 
@@ -77,6 +82,10 @@ function handleCommand(command) {
           <el-menu-item index="/bike-contracts">
             <el-icon><Tickets /></el-icon>
             <template #title>单车合同</template>
+          </el-menu-item>
+          <el-menu-item index="/warnings">
+            <el-icon><Bell /></el-icon>
+            <template #title>到期预警</template>
           </el-menu-item>
         </el-menu>
 
@@ -145,12 +154,38 @@ function handleCommand(command) {
             <template #title>类型字典</template>
           </el-menu-item>
         </el-menu>
+
+        <!-- AC-10 / GL-20：用户管理、操作日志、密码重置审批只有超管可见；
+             普通用户直接访问由路由守卫拦回首页。 -->
+        <template v-if="auth.isSuperuser">
+          <div v-if="!collapsed" class="sidebar-section-label">系统管理</div>
+          <el-menu
+            class="sidebar-menu"
+            :default-active="route.path"
+            :collapse="collapsed"
+            :collapse-transition="false"
+            router
+          >
+            <el-menu-item index="/users">
+              <el-icon><User /></el-icon>
+              <template #title>用户管理</template>
+            </el-menu-item>
+            <el-menu-item index="/password-reset/manage">
+              <el-icon><Key /></el-icon>
+              <template #title>密码重置申请</template>
+            </el-menu-item>
+            <el-menu-item index="/operation-logs">
+              <el-icon><Collection /></el-icon>
+              <template #title>操作日志</template>
+            </el-menu-item>
+          </el-menu>
+        </template>
       </nav>
       <div v-if="!collapsed" class="sidebar-context">
         <span class="context-dot" />
         <div><strong>项目主数据</strong><p>统一维护小区经营档案</p></div>
       </div>
-      <div class="sidebar-version">{{ collapsed ? 'V1' : 'CSMP · FE03a' }}</div>
+      <div class="sidebar-version">{{ collapsed ? 'V1' : 'CSMP · FE03b' }}</div>
     </el-aside>
 
     <el-container class="app-workspace">
@@ -175,6 +210,9 @@ function handleCommand(command) {
           <template #dropdown>
             <el-dropdown-menu>
               <div class="dropdown-user"><strong>{{ auth.user?.username }}</strong><span>{{ auth.user?.email || '未设置邮箱' }}</span></div>
+              <el-dropdown-item command="profile">
+                <el-icon><Setting /></el-icon>个人设置
+              </el-dropdown-item>
               <el-dropdown-item command="logout" divided>
                 <el-icon><SwitchButton /></el-icon>退出登录
               </el-dropdown-item>
