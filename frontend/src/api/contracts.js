@@ -1,4 +1,5 @@
 import client from './client'
+import { buildContractBatchFormData } from '@/utils/contract-batch'
 import { buildContractFormData, buildContractParams } from '@/utils/contract-params'
 
 const SETTLEMENT_CONFIRM_PATTERN = /该合同下有\s*\d+\s*条结算/
@@ -40,6 +41,22 @@ export async function updateContract(line, id, payload) {
 
 export async function deleteContract(line, id) {
   await client.delete(`${resource(line)}/${id}/`)
+}
+
+// CT-23 / CT-27 / CT-28：一次请求建 N 条（一个小区的 1 条），共享同一个附件；
+// 成功返回 {message, created_ids, count}，失败返回 {error, errors:[{project_id, detail}]}。
+export async function batchCreateContracts(line, projectIds, form, file) {
+  const { data } = await client.post(
+    `${resource(line)}/batch-create/`,
+    buildContractBatchFormData(projectIds, form, file),
+  )
+  return data
+}
+
+// CT-29 ~ CT-32：按编号批量改，data 增量；成功返回更新后的记录数组（按 id 升序）。
+export async function batchUpdateContracts(line, payload) {
+  const { data } = await client.put(`${resource(line)}/batch-update/`, payload)
+  return data
 }
 
 // CT-20：改小区且合同下有结算时，后端返回 400 确认消息；

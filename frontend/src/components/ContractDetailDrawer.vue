@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { Delete, Download, Edit, Upload } from '@element-plus/icons-vue'
+import { Delete, Download, Edit, Files, Upload } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
 import { getContract } from '@/api/contracts'
@@ -12,7 +12,7 @@ const props = defineProps({
   line: { type: String, required: true },
   contractId: { type: Number, default: null },
 })
-const emit = defineEmits(['edit', 'delete', 'replace-file'])
+const emit = defineEmits(['edit', 'delete', 'replace-file', 'batch-update'])
 const visible = defineModel({ type: Boolean, default: false })
 const loading = ref(false)
 const errorMessage = ref('')
@@ -68,6 +68,7 @@ defineExpose({ reload: loadDetail })
     <template v-else-if="detail">
       <div class="detail-actions">
         <el-button type="primary" :icon="Edit" @click="emit('edit', detail)">编辑</el-button>
+        <el-button :icon="Files" @click="emit('batch-update', detail)">批量改同编号</el-button>
         <el-button :icon="Upload" @click="emit('replace-file', detail)">替换附件</el-button>
         <el-button :icon="Download" :loading="downloading" @click="downloadAttachment">下载附件</el-button>
         <el-button type="danger" plain :icon="Delete" class="detail-delete" @click="emit('delete', detail)">删除</el-button>

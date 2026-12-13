@@ -1,10 +1,12 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
+import { Download, EditPen, Files, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { deleteContract, getContracts, getContractsByCode } from '@/api/contracts'
 import BusinessTypeSelect from '@/components/BusinessTypeSelect.vue'
+import ContractBatchCreateDialog from '@/components/ContractBatchCreateDialog.vue'
+import ContractBatchUpdateDialog from '@/components/ContractBatchUpdateDialog.vue'
 import ContractDetailDrawer from '@/components/ContractDetailDrawer.vue'
 import ContractFormDialog from '@/components/ContractFormDialog.vue'
 import ProjectOptionsSelect from '@/components/ProjectOptionsSelect.vue'
@@ -38,6 +40,9 @@ const detailRef = ref()
 const replaceVisible = ref(false)
 const replaceTarget = ref(null)
 const downloadingId = ref(null)
+const batchCreateVisible = ref(false)
+const batchUpdateVisible = ref(false)
+const batchUpdateTarget = ref(null)
 let requestSequence = 0
 
 const replacePath = computed(() =>
@@ -140,6 +145,28 @@ function openReplace(row) {
   replaceVisible.value = true
 }
 
+function openBatchCreate() {
+  batchCreateVisible.value = true
+}
+
+// 列表行的「批量改」直接把定位键与目标记录带进对话框；工具栏入口不带目标
+function openBatchUpdate(row = null) {
+  batchUpdateTarget.value = row ? { ...row } : null
+  batchUpdateVisible.value = true
+}
+
+// 批量新增成功后回到第 1 页重新拉取；创建数量由对话框在成功时提示
+function handleBatchCreated() {
+  page.value = 1
+  activeByCode.value = ''
+  void loadContracts()
+}
+
+function handleBatchUpdated() {
+  void loadContracts()
+  detailRef.value?.reload()
+}
+
 function isCancel(error) {
   return error === 'cancel' || error === 'close'
 }
@@ -228,6 +255,8 @@ watch(() => props.line, () => {
         <el-button :icon="Download" :loading="exporting" :disabled="Boolean(activeByCode)" @click="exportContracts">
           {{ exporting ? '正在导出…' : '导出 Excel' }}
         </el-button>
+        <el-button :icon="Files" @click="openBatchCreate">批量新增</el-button>
+        <el-button :icon="EditPen" @click="openBatchUpdate()">批量更新</el-button>
         <el-button type="primary" :icon="Plus" @click="openCreate">新建合同</el-button>
       </div>
     </div>
@@ -347,9 +376,10 @@ watch(() => props.line, () => {
             <span v-else class="remark-cell">{{ row.remark }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right" align="center">
+        <el-table-column label="操作" width="320" fixed="right" align="center">
           <template #default="{ row }">
             <el-button text type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button text type="primary" @click="openBatchUpdate(row)">批量改</el-button>
             <el-button text type="primary" @click="openReplace(row)">替换附件</el-button>
             <el-button text type="danger" @click="removeContract(row)">删除</el-button>
           </template>
@@ -370,6 +400,13 @@ watch(() => props.line, () => {
     </div>
 
     <ContractFormDialog v-model="formVisible" :line="line" :contract="editingContract" @saved="handleSaved" />
+    <ContractBatchCreateDialog v-model="batchCreateVisible" :line="line" @created="handleBatchCreated" />
+    <ContractBatchUpdateDialog
+      v-model="batchUpdateVisible"
+      :line="line"
+      :contract="batchUpdateTarget"
+      @updated="handleBatchUpdated"
+    />
     <ContractDetailDrawer
       ref="detailRef"
       v-model="detailVisible"
@@ -378,6 +415,7 @@ watch(() => props.line, () => {
       @edit="openEdit"
       @delete="removeContract"
       @replace-file="openReplace"
+      @batch-update="openBatchUpdate"
     />
     <UploadFileDialog
       v-model="replaceVisible"
