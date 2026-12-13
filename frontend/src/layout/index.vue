@@ -4,12 +4,15 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowDown,
   Bicycle,
+  Coin,
   Document,
   Expand,
   Fold,
+  Money,
   SwitchButton,
   Tickets,
   Van,
+  Wallet,
 } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 
@@ -46,36 +49,64 @@ function handleCommand(command) {
         <span class="brand-mark small">C</span>
         <div v-if="!collapsed"><strong>CSMP</strong><span>站点经营台账</span></div>
       </div>
-      <div v-if="!collapsed" class="sidebar-section-label">项目管理</div>
-      <el-menu
-        class="sidebar-menu"
-        :default-active="route.path"
-        :collapse="collapsed"
-        :collapse-transition="false"
-        router
-      >
-        <el-menu-item index="/car-projects">
-          <el-icon><Van /></el-icon>
-          <template #title>汽车项目</template>
-        </el-menu-item>
-        <el-menu-item index="/bike-projects">
-          <el-icon><Bicycle /></el-icon>
-          <template #title>单车项目</template>
-        </el-menu-item>
-        <el-menu-item index="/car-contracts">
-          <el-icon><Document /></el-icon>
-          <template #title>汽车合同</template>
-        </el-menu-item>
-        <el-menu-item index="/bike-contracts">
-          <el-icon><Tickets /></el-icon>
-          <template #title>单车合同</template>
-        </el-menu-item>
-      </el-menu>
+      <nav class="sidebar-nav">
+        <div v-if="!collapsed" class="sidebar-section-label">项目管理</div>
+        <el-menu
+          class="sidebar-menu"
+          :default-active="route.path"
+          :collapse="collapsed"
+          :collapse-transition="false"
+          router
+        >
+          <el-menu-item index="/car-projects">
+            <el-icon><Van /></el-icon>
+            <template #title>汽车项目</template>
+          </el-menu-item>
+          <el-menu-item index="/bike-projects">
+            <el-icon><Bicycle /></el-icon>
+            <template #title>单车项目</template>
+          </el-menu-item>
+          <el-menu-item index="/car-contracts">
+            <el-icon><Document /></el-icon>
+            <template #title>汽车合同</template>
+          </el-menu-item>
+          <el-menu-item index="/bike-contracts">
+            <el-icon><Tickets /></el-icon>
+            <template #title>单车合同</template>
+          </el-menu-item>
+        </el-menu>
+
+        <div v-if="!collapsed" class="sidebar-section-label">结算与投入</div>
+        <el-menu
+          class="sidebar-menu"
+          :default-active="route.path"
+          :collapse="collapsed"
+          :collapse-transition="false"
+          router
+        >
+          <el-menu-item index="/car-settlements">
+            <el-icon><Money /></el-icon>
+            <template #title>汽车结算</template>
+          </el-menu-item>
+          <el-menu-item index="/bike-settlements">
+            <el-icon><Coin /></el-icon>
+            <template #title>单车结算</template>
+          </el-menu-item>
+          <el-menu-item index="/car-investments">
+            <el-icon><Wallet /></el-icon>
+            <template #title>汽车投入</template>
+          </el-menu-item>
+          <el-menu-item index="/bike-investments">
+            <el-icon><Coin /></el-icon>
+            <template #title>单车投入</template>
+          </el-menu-item>
+        </el-menu>
+      </nav>
       <div v-if="!collapsed" class="sidebar-context">
         <span class="context-dot" />
         <div><strong>项目主数据</strong><p>统一维护小区经营档案</p></div>
       </div>
-      <div class="sidebar-version">{{ collapsed ? 'V1' : 'CSMP · FE02a' }}</div>
+      <div class="sidebar-version">{{ collapsed ? 'V1' : 'CSMP · FE02c' }}</div>
     </el-aside>
 
     <el-container class="app-workspace">
@@ -115,3 +146,20 @@ function handleCommand(command) {
     </el-container>
   </el-container>
 </template>
+
+<style scoped>
+/* 两组菜单共用同一个可滚动容器：项目（4 项）+ 结算与投入（4 项），矮屏不挤压脚注 */
+.sidebar-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+.sidebar-nav .sidebar-menu {
+  flex: 0 0 auto;
+}
+.sidebar-nav .sidebar-menu.el-menu--collapse {
+  padding: 8px 10px;
+}
+</style>
