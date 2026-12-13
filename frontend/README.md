@@ -1,6 +1,6 @@
-# CSMP 前端（FE01）
+# CSMP 前端
 
-基于 Vue 3 + Vite + Vue Router + Pinia + Axios + Element Plus 的独立前端，当前包含认证、强制改密、业务布局、汽车项目与单车项目。
+基于 Vue 3 + Vite + Vue Router + Pinia + Axios + Element Plus 的独立前端。当前包含认证、强制改密、业务布局，以及汽车/单车的项目、合同、结算与投入。
 
 ## 环境
 
@@ -45,11 +45,15 @@ location / {
 
 `/api` 由反向代理转发到 CSMP 后端；前后端分域时配置后端 `CSMP_CORS_ORIGINS`，并设置 `VITE_API_BASE_URL`。
 
-## 本批路由
+## 当前路由
 
 - `/login`：登录，独立页面。
 - `/change-password`：修改密码，独立页面；待改密账号只能访问本页和登出。
-- `/car-projects`：汽车项目。
-- `/bike-projects`：单车项目。
+- `/car-projects`、`/bike-projects`：项目列表（筛选、CRUD、撤场、导出）。
+- `/car-contracts`、`/bike-contracts`：合同（CRUD、批量新增、批量更新、附件替换与下载、按编号查副本、导出）。
+- `/car-settlements`、`/bike-settlements`：结算（CRUD、筛选、汇总、导出；含押金收退）。
+- `/car-investments`、`/bike-investments`：项目投入（CRUD、筛选、汇总、导出）。
 
-项目列表与导出仅使用需求规定的筛选、搜索、排序和分页参数。项目下拉使用 `/api/{car|bike}-projects/options/`，负责人下拉使用 `/api/users/options/`。
+列表与导出只使用需求第 8 章声明的筛选、搜索、排序与分页参数：结算为 `fee_type` / `is_paid` / `project_id` / `period_start` / `period_end`（后两个是重叠语义），投入为 `investment_type` / `project_id` / `paid_date_from` / `paid_date_to`。金额一律按字符串提交与展示，不做 JS 浮点运算。
+
+下拉复用：项目用 `/api/{car|bike}-projects/options/`（含已撤场，界面置灰），类型用 `/api/meta/business-types/?scope=`（`scope` 必填），负责人用 `/api/users/options/`。

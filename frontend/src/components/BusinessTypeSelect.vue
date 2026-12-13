@@ -13,6 +13,8 @@ const props = defineProps({
   current: { type: Object, default: null },
 })
 const model = defineModel({ type: [Number, String], default: null })
+// 把选中的整条类型带出去：结算需要按名称识别「押金」（CT-11），不能只看 id。
+const emit = defineEmits(['select'])
 const options = ref([])
 const loading = ref(false)
 let searchTimer
@@ -48,6 +50,10 @@ function remoteSearch(keyword) {
   searchTimer = window.setTimeout(() => loadOptions(keyword), 300)
 }
 
+function handleChange(value) {
+  emit('select', options.value.find((item) => item.id === value) || null)
+}
+
 watch(
   () => props.current,
   () => appendCurrent(),
@@ -69,6 +75,7 @@ onBeforeUnmount(() => window.clearTimeout(searchTimer))
     :placeholder="placeholder"
     no-data-text="没有匹配的类型"
     @visible-change="(visible) => visible && loadOptions('')"
+    @change="handleChange"
   >
     <el-option v-for="item in options" :key="item.id" :label="item.name" :value="item.id" />
   </el-select>
