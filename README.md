@@ -75,7 +75,7 @@ PostgreSQL 全量与部署命令见 `docs/项目接管说明.md` 第 8、9 章�
 - SQLite 与 PostgreSQL 各 333 条测试全绿；
 - 覆盖率 291/291，Schema 17 表 / 34 外键 / 8 唯一约束；
 - 前端 FE01、FE02a、FE02b、FE02c、FE03a、FE03b 全部完成；
-- Open 发现：F-57、F-58、F-64（见 `docs/发现与待办.md`）；
+- Open 发现 0 条；
 - 权威分支 `main`。
 
 以上数字会变化，以 `git log -1` 和门禁结果为准；快照过期时以门禁为准。
