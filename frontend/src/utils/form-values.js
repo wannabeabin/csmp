@@ -12,6 +12,13 @@ export function blankToNull(value, { trim = true } = {}) {
   return text === '' ? null : text
 }
 
+// 备注类自由文本：保留换行与连续空格，但纯空白视为空（GL-11 空串与纯空白都落 NULL）。
+export function remarkToNull(value) {
+  if (value === undefined || value === null) return null
+  const text = String(value)
+  return text.trim() === '' ? null : text
+}
+
 // AP-10：整数位不超过 10 位、小数位不超过 2 位，非负。
 export const MONEY_PATTERN = /^\d{1,10}(\.\d{1,2})?$/
 

@@ -37,6 +37,16 @@ export function partyFormDefaults() {
   return Object.fromEntries(Object.keys(PARTY_BANK_LIMITS).map((field) => [field, '']))
 }
 
+// BP-07：从往来单位下拉选一条，把名称/开户行/账号带入对应收付方三列。
+// 只是录入辅助——三列仍是可编辑纯文本，停用单位手填名称照常保存（BP-08）。
+export function applyPartnerToParty(form, prefix, item) {
+  if (!item) return form
+  form[`${prefix}_name`] = item.name || ''
+  form[`${prefix}_bank_name`] = item.bank_name || ''
+  form[`${prefix}_bank_account`] = item.bank_account || ''
+  return form
+}
+
 // 表单 → 请求体：收付方八列统一「空串落 null」。
 export function buildPartyPayload(form) {
   return Object.fromEntries(

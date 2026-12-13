@@ -1,8 +1,12 @@
 <script setup>
-import { PARTY_BANK_LIMITS } from '@/utils/party-fields'
+import { ref } from 'vue'
+
+import BusinessPartnerSelect from '@/components/BusinessPartnerSelect.vue'
+import { applyPartnerToParty, PARTY_BANK_LIMITS } from '@/utils/party-fields'
 
 // 收付方六列 + 付款方式/流水号：结算与投入规则完全同构（CS-09、ST-09 ~ ST-12、IV-08），
 // 因此共用同一份字段区块，避免两张表单各写一遍长度与布局。
+// BP-07：每个收付方前面加一个「从往来单位带入」下拉，选中后填三列文本，仍可手改。
 const props = defineProps({
   form: { type: Object, required: true },
   fieldErrors: { type: Object, default: () => ({}) },
@@ -11,13 +15,29 @@ const props = defineProps({
 })
 const form = props.form
 const limits = PARTY_BANK_LIMITS
+
+// 下拉只是录入辅助：选中后把三列文本填好，仍可继续手改（BP-08）。
+// 保留选中值便于看出「这三列是从哪个单位带过来的」。
+const payeePartnerId = ref(null)
+const payerPartnerId = ref(null)
+
+function handlePick(prefix, item) {
+  applyPartnerToParty(form, prefix, item)
+}
 </script>
 
 <template>
   <div class="form-section">收款方</div>
   <div class="form-grid">
+    <el-form-item class="span-2" label="从往来单位带入">
+      <BusinessPartnerSelect
+        v-model="payeePartnerId"
+        placeholder="搜索启用的往来单位，选中后带入收款方名称、开户行与账号"
+        @select="(item) => handlePick('payee', item)"
+      />
+    </el-form-item>
     <el-form-item label="收款方名称" prop="payee_name" :error="fieldErrors.payee_name">
-      <el-input v-model="form.payee_name" :maxlength="limits.payee_name" placeholder="选填" />
+      <el-input v-model="form.payee_name" :maxlength="limits.payee_name" placeholder="选填，可直接手填" />
     </el-form-item>
     <el-form-item label="收款方开户行" prop="payee_bank_name" :error="fieldErrors.payee_bank_name">
       <el-input v-model="form.payee_bank_name" :maxlength="limits.payee_bank_name" placeholder="选填" />
@@ -29,8 +49,15 @@ const limits = PARTY_BANK_LIMITS
 
   <div class="form-section">付款方</div>
   <div class="form-grid">
+    <el-form-item class="span-2" label="从往来单位带入">
+      <BusinessPartnerSelect
+        v-model="payerPartnerId"
+        placeholder="搜索启用的往来单位，选中后带入付款方名称、开户行与账号"
+        @select="(item) => handlePick('payer', item)"
+      />
+    </el-form-item>
     <el-form-item label="付款方名称" prop="payer_name" :error="fieldErrors.payer_name">
-      <el-input v-model="form.payer_name" :maxlength="limits.payer_name" placeholder="选填" />
+      <el-input v-model="form.payer_name" :maxlength="limits.payer_name" placeholder="选填，可直接手填" />
     </el-form-item>
     <el-form-item label="付款方开户行" prop="payer_bank_name" :error="fieldErrors.payer_bank_name">
       <el-input v-model="form.payer_bank_name" :maxlength="limits.payer_bank_name" placeholder="选填" />

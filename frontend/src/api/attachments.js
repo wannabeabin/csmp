@@ -52,3 +52,18 @@ export async function uploadAttachment(path, file) {
   const { data: body } = await client.post(path, data)
   return body
 }
+
+// PF-09 / MS-06 / CS-15a：三张带附件的表新增必须 multipart 且必带 file，缺文件即 400「附件必填」
+export const ATTACHMENT_REQUIRED_MESSAGE = '附件必填'
+
+// AP-02：新增把业务字段与文件放在同一次 multipart 请求里；
+// 可空字段为空时省略，由后端按缺省值或 NULL 落库（默认值只对新增生效，AP-07b）。
+export function buildAttachmentFormData(payload, file) {
+  const data = new FormData()
+  for (const [key, value] of Object.entries(payload)) {
+    if (value === null || value === undefined || value === '') continue
+    data.append(key, String(value))
+  }
+  data.append('file', file)
+  return data
+}
