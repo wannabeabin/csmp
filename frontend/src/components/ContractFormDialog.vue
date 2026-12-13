@@ -284,7 +284,9 @@ async function submit(confirmed = false) {
       </div>
 
       <div v-if="!editing" class="form-section">合同附件（新增必带，上传后只能替换）</div>
-      <el-form-item v-if="!editing" prop="file" :error="fieldErrors.file" required>
+      <!-- 附件必填由 submit 中的 selectedFile 校验；form 没有 file 字段，
+           不能给 el-form-item 加 required，否则会误报 file is required。 -->
+      <el-form-item v-if="!editing" prop="file" :error="fieldErrors.file">
         <el-upload
           v-model:file-list="fileList"
           :auto-upload="false"
