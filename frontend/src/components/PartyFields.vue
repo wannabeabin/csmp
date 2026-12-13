@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, ref } from 'vue'
+import { ref } from 'vue'
 
 import BusinessPartnerSelect from '@/components/BusinessPartnerSelect.vue'
 import { applyPartnerToParty, PARTY_BANK_LIMITS } from '@/utils/party-fields'
@@ -16,16 +16,13 @@ const props = defineProps({
 const form = props.form
 const limits = PARTY_BANK_LIMITS
 
-// 下拉是「带入动作」而不是绑定字段：选完立即清空选中值，三列文本才是唯一真源。
-// 这样手改名称、编辑回显都不会与下拉选中值互相打架。
+// 下拉只是录入辅助：选中后把三列文本填好，仍可继续手改（BP-08）。
+// 保留选中值便于看出「这三列是从哪个单位带过来的」。
 const payeePartnerId = ref(null)
 const payerPartnerId = ref(null)
 
-function handlePick(prefix, item, modelRef) {
+function handlePick(prefix, item) {
   applyPartnerToParty(form, prefix, item)
-  void nextTick(() => {
-    modelRef.value = null
-  })
 }
 </script>
 
@@ -36,7 +33,7 @@ function handlePick(prefix, item, modelRef) {
       <BusinessPartnerSelect
         v-model="payeePartnerId"
         placeholder="搜索启用的往来单位，选中后带入收款方名称、开户行与账号"
-        @select="(item) => handlePick('payee', item, payeePartnerId)"
+        @select="(item) => handlePick('payee', item)"
       />
     </el-form-item>
     <el-form-item label="收款方名称" prop="payee_name" :error="fieldErrors.payee_name">
@@ -56,7 +53,7 @@ function handlePick(prefix, item, modelRef) {
       <BusinessPartnerSelect
         v-model="payerPartnerId"
         placeholder="搜索启用的往来单位，选中后带入付款方名称、开户行与账号"
-        @select="(item) => handlePick('payer', item, payerPartnerId)"
+        @select="(item) => handlePick('payer', item)"
       />
     </el-form-item>
     <el-form-item label="付款方名称" prop="payer_name" :error="fieldErrors.payer_name">
