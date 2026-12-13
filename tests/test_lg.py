@@ -2,7 +2,7 @@
 
 覆盖口径：
 - 日志的**写入**在业务模块里完成（`csmp.audit.write_log`），本文件通过真实接口调用取证；
-- 日志的**读取**只走 M14 注册的两个只读端点（`/api/operation-logs/` 与 `/{id}/`）；
+- 日志的**读取**只走 M14 注册的三个只读端点（`/api/operation-logs/`、`/{id}/` 与 `/api/meta/log-tables/`）；
 - F-24（下载不写日志）、F-19（multipart 新增只写 `create`）两处已批准的口径在这里固定。
 """
 from __future__ import annotations
@@ -725,17 +725,33 @@ class OperationLogTestBase(TransactionTestCase):
             self.assertEqual(response.status_code, 405, method)
             self.assertIn("error", response.json())
 
-        # by-table 与元数据日志表名端点仍不存在；导出由 M10 提供（EX-14）。
-        for url in (
-            f"{LIST_URL}by-table/",
-            "/api/meta/log-tables/",
-        ):
-            self.assertEqual(self.client.get(url).status_code, 404, url)
+        # by-table 仍未注册（F-64，原文 8.5 声明了该端点，另案处理）；导出由 M10 提供（EX-14）。
+        self.assertEqual(self.client.get(f"{LIST_URL}by-table/").status_code, 404)
         self.assertEqual(self.client.get(f"{LIST_URL}export-excel/").status_code, 200)
+
+        # 8.5 / LG-13：日志表名下拉仅超管、只读，只认 search（AP-18）。
+        meta_url = "/api/meta/log-tables/"
+        response = self.client.get(meta_url)
+        self.assertEqual(response.status_code, 200, response.content.decode())
+        body = response.json()
+        self.assertEqual(
+            [item["value"] for item in body["items"]], [value for value, _label in LOG_TABLE_CHOICES]
+        )
+        self.assertFalse(body["truncated"])
+        self.assertEqual(self.client.get(f"{meta_url}?foo=1").status_code, 400)
+        for method in ("post", "put", "patch", "delete"):
+            response = getattr(self.client, method)(meta_url, {}, format="json")
+            self.assertEqual(response.status_code, 405, method)
+            self.assertIn("error", response.json())
 
         # 详情不存在返回 404，不是 500。
         response = self.client.get(detail_url(999999))
         self.assertEqual(response.status_code, 404)
+
+        self.login(self.member)
+        self.assertEqual(self.client.get(meta_url).status_code, 403)
+        self.logout()
+        self.assertEqual(self.client.get(meta_url).status_code, 401)
 
     # ---------- LG-11 ----------
 
@@ -884,3 +900,14 @@ class OperationLogTestBase(TransactionTestCase):
         self.assertEqual(
             set().union(*[set(tables) for tables in RESOURCE_TABLES.values()]), set(LOG_TABLES)
         )
+
+        # 8.5 / LG-13：元数据接口按登记顺序下发，search 同时匹配物理表名与中文标签。
+        body = self.client.get("/api/meta/log-tables/").json()
+        self.assertEqual(
+            [(item["value"], item["label"]) for item in body["items"]], list(LOG_TABLE_CHOICES)
+        )
+        self.assertFalse(body["truncated"])
+        by_table = self.client.get("/api/meta/log-tables/?search=misc_records").json()["items"]
+        self.assertEqual([item["value"] for item in by_table], ["misc_records"])
+        by_label = self.client.get("/api/meta/log-tables/?search=杂项备查").json()["items"]
+        self.assertEqual([item["value"] for item in by_label], ["misc_records"])

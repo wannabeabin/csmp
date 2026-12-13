@@ -82,6 +82,26 @@ class AccountTests(AccountTestBase):
         )
         self.assertNotIn("is_staff", body["user"])
 
+        # 8.5 / AP-07a / F-62：PUT 本人资料返回保存后的同一 user 结构，并写 update 审计。
+        self.use_token(body["token"])
+        updated = self.client.put(
+            "/api/auth/userinfo/",
+            {"real_name": "改名后", "email": "normal@example.com"},
+            format="json",
+        )
+        self.assertEqual(updated.status_code, 200, updated.content.decode())
+        self.assertEqual(updated.json()["user"]["real_name"], "改名后")
+        self.assertEqual(updated.json()["user"]["email"], "normal@example.com")
+        self.assertEqual(
+            set(updated.json()["user"]), {"id", "username", "real_name", "email", "is_superuser"}
+        )
+        user = User.objects.get(username="normal")
+        log = OperationLog.objects.filter(
+            table_name="auth_user", record_id=user.pk, action="update"
+        ).last()
+        self.assertIsNotNone(log)
+        self.assertIn("real_name", log.changes)
+
     def test_AC_04(self):
         """令牌 6 小时过期，过期后 401。"""
         user = self.make_user("expired", "Pass#2026")
@@ -215,6 +235,13 @@ class AccountTests(AccountTestBase):
             f"/api/users/{target.pk}/", {**base, "password": INITIAL_PASSWORD}, format="json"
         )
         self.assertEqual(response.status_code, 200)
+        # 5.10 / F-60：列表与详情合并返回，phone / department 两处都要有。
+        detail = self.client.get(f"/api/users/{target.pk}/").json()
+        self.assertEqual(detail["phone"], "13800000000")
+        self.assertEqual(detail["department"], "运营")
+        listed = self.client.get("/api/users/?search=target").json()["results"][0]
+        self.assertEqual(listed["phone"], "13800000000")
+        self.assertEqual(listed["department"], "运营")
         self.use_token(token)
         self.assertEqual(self.client.get("/api/auth/userinfo/").status_code, 401)
         login_response = self.login("target", INITIAL_PASSWORD)
@@ -260,6 +287,31 @@ class AccountTests(AccountTestBase):
         response = self.client.get("/api/users/options/")
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["error"], "请先修改初始密码")
+
+        # 8.4 / AP-18 / F-61：列表只认声明过的参数，排序只开放登记字段。
+        self.use_token(issue_token(self.admin))
+        for query, field in (
+            ("?foo=1", "foo"),
+            ("?ordering=email", "ordering"),
+            ("?ordering=", "ordering"),
+        ):
+            response = self.client.get(f"/api/users/{query}")
+            self.assertEqual(response.status_code, 400, query)
+            self.assertIn(field, response.json(), query)
+        for query in ("?ordering=username", "?ordering=-username", "?is_active=true"):
+            self.assertEqual(self.client.get(f"/api/users/{query}").status_code, 200, query)
+
+        PasswordResetRequest.objects.create(requester=normal)
+        for query, field in (
+            ("?foo=1", "foo"),
+            ("?ordering=username", "ordering"),
+        ):
+            response = self.client.get(f"/api/password-reset/list/{query}")
+            self.assertEqual(response.status_code, 400, query)
+            self.assertIn(field, response.json(), query)
+        self.assertEqual(
+            self.client.get("/api/password-reset/list/?ordering=created_at").status_code, 200
+        )
 
     def test_AC_11(self):
         """重置申请：不存在静默成功、超管 400、停用 400、正常创建。"""
