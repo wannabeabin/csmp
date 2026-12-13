@@ -725,8 +725,12 @@ class OperationLogTestBase(TransactionTestCase):
             self.assertEqual(response.status_code, 405, method)
             self.assertIn("error", response.json())
 
-        # by-table 仍未注册（F-64，原文 8.5 声明了该端点，另案处理）；导出由 M10 提供（EX-14）。
-        self.assertEqual(self.client.get(f"{LIST_URL}by-table/").status_code, 404)
+        # 8.5 / LG-12：by-table 与列表同构、只读，缺参数 400；导出由 M10 提供（EX-14）。
+        self.assertEqual(self.client.get(f"{LIST_URL}by-table/").status_code, 400)
+        for method in ("post", "put", "patch", "delete"):
+            response = getattr(self.client, method)(f"{LIST_URL}by-table/", {}, format="json")
+            self.assertEqual(response.status_code, 405, method)
+            self.assertIn("error", response.json())
         self.assertEqual(self.client.get(f"{LIST_URL}export-excel/").status_code, 200)
 
         # 8.5 / LG-13：日志表名下拉仅超管、只读，只认 search（AP-18）。
@@ -750,8 +754,10 @@ class OperationLogTestBase(TransactionTestCase):
 
         self.login(self.member)
         self.assertEqual(self.client.get(meta_url).status_code, 403)
+        self.assertEqual(self.client.get(f"{LIST_URL}by-table/").status_code, 403)
         self.logout()
         self.assertEqual(self.client.get(meta_url).status_code, 401)
+        self.assertEqual(self.client.get(f"{LIST_URL}by-table/").status_code, 401)
 
     # ---------- LG-11 ----------
 
@@ -824,7 +830,7 @@ class OperationLogTestBase(TransactionTestCase):
     # ---------- LG-12 ----------
 
     def test_LG_12(self):
-        """按表 + 记录查历史必须同时给 table_name 与 record_id；
+        """按表 + 记录查历史必须同时给 table_name 与 record_id（列表参数与 by-table 两条路径）；
         record_id 必须是 64 位有符号正整数，非法值 400 而不是 500；结果分页。"""
         misc = self.create_misc("按记录查")
         self.client.patch(f"/api/misc-records/{misc['id']}/", {"remark": "第一次"}, format="json")
@@ -861,6 +867,37 @@ class OperationLogTestBase(TransactionTestCase):
         response = self.client.get(f"{LIST_URL}?table_name=not_a_table&record_id=1")
         self.assertEqual(response.status_code, 400)
         self.assertIn("table_name", response.json())
+
+        # 8.5：by-table 与列表同一结构，只认 table_name / record_id / 分页。
+        response = self.client.get(f"{LIST_URL}by-table/?table_name=misc_records&record_id={misc['id']}")
+        self.assertEqual(response.status_code, 200, response.content.decode())
+        by_table = response.json()
+        self.assertEqual(by_table["count"], 3)
+        listed = self.client.get(f"{LIST_URL}?table_name=misc_records&record_id={misc['id']}").json()
+        self.assertEqual(
+            [item["id"] for item in by_table["results"]],
+            [item["id"] for item in listed["results"]],
+        )
+        response = self.client.get(
+            f"{LIST_URL}by-table/?table_name=misc_records&record_id={misc['id']}&page_size=2"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["results"]), 2)
+        self.assertIsNotNone(response.json()["next"])
+
+        # 必填、非法表名、非法记录 id、未声明的额外参数：一律 400 并指出参数名。
+        for query, field in (
+            ("", "table_name"),
+            ("?table_name=misc_records", "record_id"),
+            (f"?record_id={misc['id']}", "table_name"),
+            (f"?table_name=not_a_table&record_id={misc['id']}", "table_name"),
+            (f"?table_name=misc_records&record_id=abc", "record_id"),
+            (f"?table_name=misc_records&record_id={misc['id']}&action=create", "action"),
+            (f"?table_name=misc_records&record_id={misc['id']}&ordering=-created_at", "ordering"),
+        ):
+            response = self.client.get(f"{LIST_URL}by-table/{query}")
+            self.assertEqual(response.status_code, 400, query)
+            self.assertIn(field, response.json(), query)
 
     # ---------- LG-13 ----------
 

@@ -1,12 +1,12 @@
 """操作日志接口（M14）：只读审计查询，LG-01 ~ LG-13。
 
-本模块只注册列表与详情两个端点；写入、修改、删除、清理、归档与保留期设置一律不提供
-（LG-10、LG-11、LG-12）。导出由 M10 的 `export_urls.py` 注册为独立的只读端点（EX-14），
-本模块不为它增加任何写方法；日志只由 `csmp.audit.write_log` 在业务写入路径里落库——
-那是唯一落点（GL-22、E-03）。
+本模块只注册列表、详情、by-table 与日志表名下拉四个只读端点；写入、修改、删除、清理、
+归档与保留期设置一律不提供（LG-10、LG-11、LG-12）。导出由 M10 的 `export_urls.py` 注册为
+独立的只读端点（EX-14），本模块不为它增加任何写方法；日志只由 `csmp.audit.write_log`
+在业务写入路径里落库——那是唯一落点（GL-22、E-03）。
 
 `LOG_TABLE_CHOICES` 是 LG-01「日志表名共 15 张」的唯一登记处：元数据下拉
-（`/api/meta/log-tables/`，归 M10）与 LG-13 的新增登记都从这里取值，不另抄一份。
+（`/api/meta/log-tables/`）与 LG-13 的新增登记都从这里取值，不另抄一份。
 """
 from __future__ import annotations
 
@@ -84,6 +84,9 @@ ORDERING_FIELDS = frozenset({"created_at", "action"})
 
 # 8.5：日志表名下拉只认 search，多一个参数即 400（AP-18）。
 OPTION_PARAMS = frozenset({"search"})
+
+# 8.5：by-table 只认表名、记录 id 与分页；结构与列表一致。
+BY_TABLE_PARAMS = frozenset({"table_name", "record_id", "page", "page_size"})
 
 # LG-02 / LG-13：动作词表固定，`remove_file` 这类永远不会被写入的取值不得出现。
 ACTION_CHOICES = tuple(value for value, _label in OperationLog.ACTION_CHOICES)
@@ -299,6 +302,27 @@ class OperationLogListView(OperationLogBaseView):
 class OperationLogDetailView(OperationLogBaseView):
     def get(self, request, pk: int):
         return Response(serialize_item(self.get_object(pk)))
+
+
+class OperationLogByTableView(OperationLogBaseView):
+    """8.5 / LG-12：按表 + 记录查单条历史，与列表同一结构；表名与记录 id 必填。"""
+
+    def get(self, request):
+        unknown = {key: ["未声明的查询参数"] for key in request.query_params if key not in BY_TABLE_PARAMS}
+        if unknown:
+            raise ValidationError(unknown)
+        missing = {
+            field: ["该字段必填"]
+            for field in ("table_name", "record_id")
+            if not request.query_params.get(field)
+        }
+        if missing:
+            raise ValidationError(missing)
+        # 表名清单与 record_id 的取值规则只在 filtered_queryset 里实现一次。
+        queryset = filtered_queryset(request, model=self.model)
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(queryset, request, self)
+        return paginator.get_paginated_response(serialize_items(page))
 
 
 class LogTableOptionsView(APIView):
