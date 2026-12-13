@@ -6,7 +6,7 @@ export const DEFAULT_END_DATE = '2099-12-31'
 export const DEFAULT_DEPOSIT = '0.00'
 
 // AP-10：金额用十进制字符串，整数位不超过 10 位、小数位不超过 2 位
-export const MONEY_PATTERN = /^\d{1,10}(\.\d{1,2})?$/
+export { MONEY_PATTERN } from './form-values'
 
 function hasValue(value) {
   return value !== '' && value !== undefined && value !== null
