@@ -4,16 +4,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { ATTACHMENT_EXTENSIONS, validateAttachment } from '@/api/attachments'
 import { createContract, settlementConfirmMessage, updateContract } from '@/api/contracts'
-import BusinessTypeSelect from '@/components/BusinessTypeSelect.vue'
+import ContractFieldSet from '@/components/ContractFieldSet.vue'
 import ProjectOptionsSelect from '@/components/ProjectOptionsSelect.vue'
 import { getErrorMessage, getFieldErrors } from '@/utils/errors'
+import { contractFieldRules, contractFormDefaults } from '@/utils/contract-rules'
 import {
   buildContractPayload,
-  CONTRACT_STATUSES,
   DEFAULT_CONTRACT_STATUS,
   DEFAULT_END_DATE,
   DEFAULT_DEPOSIT,
-  MONEY_PATTERN,
 } from '@/utils/contract-params'
 
 const props = defineProps({
@@ -51,69 +50,12 @@ const currentType = computed(() =>
 
 const form = reactive({
   project_id: '',
-  contract_code: '',
-  contract_name: '',
-  contract_type: null,
-  status: DEFAULT_CONTRACT_STATUS,
-  device_count: 0,
-  party_a: '',
-  party_b: '',
-  party_c: '',
-  sign_date: null,
-  start_date: null,
-  end_date: DEFAULT_END_DATE,
-  deposit_amount: DEFAULT_DEPOSIT,
-  remark: '',
+  ...contractFormDefaults(),
 })
 
 const rules = {
   project_id: [{ required: true, message: '请选择所属小区', trigger: 'change' }],
-  contract_code: [
-    { required: true, whitespace: true, message: '请输入合同编号', trigger: 'blur' },
-    { max: 50, message: '合同编号最长 50 字', trigger: 'blur' },
-  ],
-  contract_name: [{ max: 200, message: '合同名称最长 200 字', trigger: 'blur' }],
-  contract_type: [{ required: true, message: '请选择合同类型', trigger: 'change' }],
-  status: [{ required: true, message: '请选择状态', trigger: 'change' }],
-  device_count: [
-    { required: true, message: '请输入设备数量', trigger: 'blur' },
-    {
-      validator: (_rule, value, callback) => {
-        if (!Number.isInteger(value) || value < 0) {
-          return callback(new Error('设备数量须为不小于 0 的整数'))
-        }
-        callback()
-      },
-      trigger: 'blur',
-    },
-  ],
-  party_a: [{ max: 100, message: '甲方最长 100 字', trigger: 'blur' }],
-  party_b: [{ max: 100, message: '乙方最长 100 字', trigger: 'blur' }],
-  party_c: [{ max: 100, message: '丙方最长 100 字', trigger: 'blur' }],
-  end_date: [
-    { required: true, message: '请选择结束日期', trigger: 'change' },
-    {
-      validator: (_rule, value, callback) => {
-        if (value && form.start_date && value < form.start_date) {
-          return callback(new Error('结束日期不得早于开始日期'))
-        }
-        callback()
-      },
-      trigger: 'change',
-    },
-  ],
-  deposit_amount: [
-    { required: true, message: '请输入押金金额，无押金填 0.00', trigger: 'blur' },
-    {
-      validator: (_rule, value, callback) => {
-        if (!MONEY_PATTERN.test(String(value ?? '').trim())) {
-          return callback(new Error('押金须为非负金额，整数位不超过 10 位、小数位不超过 2 位'))
-        }
-        callback()
-      },
-      trigger: 'blur',
-    },
-  ],
+  ...contractFieldRules(form),
 }
 
 function resetForm() {
@@ -229,59 +171,18 @@ async function submit(confirmed = false) {
   >
     <el-alert v-if="errorMessage" class="form-error" :title="errorMessage" type="error" show-icon :closable="false" />
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" scroll-to-error>
-      <div class="form-section">基本信息</div>
-      <div class="form-grid">
-        <el-form-item label="所属小区" prop="project_id" :error="fieldErrors.project_id" required>
-          <ProjectOptionsSelect
-            v-model="form.project_id"
-            :line="line"
-            :current-project="currentProject"
-            placeholder="搜索全部项目，已撤场项目不可选"
-          />
-        </el-form-item>
-        <el-form-item label="合同编号" prop="contract_code" :error="fieldErrors.contract_code" required>
-          <el-input v-model="form.contract_code" maxlength="50" placeholder="同一小区内唯一，不同小区可重复" />
-        </el-form-item>
-        <el-form-item label="合同名称" prop="contract_name" :error="fieldErrors.contract_name">
-          <el-input v-model="form.contract_name" maxlength="200" placeholder="选填" />
-        </el-form-item>
-        <el-form-item label="合同类型" prop="contract_type" :error="fieldErrors.contract_type" required>
-          <BusinessTypeSelect v-model="form.contract_type" scope="contract" :current="currentType" placeholder="请选择合同类型" />
-        </el-form-item>
-        <el-form-item label="状态" prop="status" :error="fieldErrors.status">
-          <el-select v-model="form.status" placeholder="请选择状态">
-            <el-option v-for="item in CONTRACT_STATUSES" :key="item" :label="item" :value="item" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="设备数量（本小区）" prop="device_count" :error="fieldErrors.device_count">
-          <el-input-number v-model="form.device_count" :min="0" :max="999999999" :precision="0" controls-position="right" />
-        </el-form-item>
-      </div>
-
-      <div class="form-section">三方与日期</div>
-      <div class="form-grid">
-        <el-form-item label="甲方" prop="party_a" :error="fieldErrors.party_a">
-          <el-input v-model="form.party_a" maxlength="100" placeholder="选填" />
-        </el-form-item>
-        <el-form-item label="乙方" prop="party_b" :error="fieldErrors.party_b">
-          <el-input v-model="form.party_b" maxlength="100" placeholder="选填" />
-        </el-form-item>
-        <el-form-item label="丙方" prop="party_c" :error="fieldErrors.party_c">
-          <el-input v-model="form.party_c" maxlength="100" placeholder="选填" />
-        </el-form-item>
-        <el-form-item label="押金金额（本小区）" prop="deposit_amount" :error="fieldErrors.deposit_amount">
-          <el-input v-model="form.deposit_amount" placeholder="无押金填 0.00" />
-        </el-form-item>
-        <el-form-item label="签订日期" prop="sign_date" :error="fieldErrors.sign_date">
-          <el-date-picker v-model="form.sign_date" type="date" value-format="YYYY-MM-DD" placeholder="选填" />
-        </el-form-item>
-        <el-form-item label="开始日期" prop="start_date" :error="fieldErrors.start_date">
-          <el-date-picker v-model="form.start_date" type="date" value-format="YYYY-MM-DD" placeholder="选填" />
-        </el-form-item>
-        <el-form-item label="结束日期" prop="end_date" :error="fieldErrors.end_date" required>
-          <el-date-picker v-model="form.end_date" type="date" value-format="YYYY-MM-DD" placeholder="默认 2099-12-31（长期有效）" />
-        </el-form-item>
-      </div>
+      <ContractFieldSet :form="form" :field-errors="fieldErrors" :current-type="currentType">
+        <template #project>
+          <el-form-item label="所属小区" prop="project_id" :error="fieldErrors.project_id" required>
+            <ProjectOptionsSelect
+              v-model="form.project_id"
+              :line="line"
+              :current-project="currentProject"
+              placeholder="搜索全部项目，已撤场项目不可选"
+            />
+          </el-form-item>
+        </template>
+      </ContractFieldSet>
 
       <div v-if="!editing" class="form-section">合同附件（新增必带，上传后只能替换）</div>
       <!-- 附件必填由 submit 中的 selectedFile 校验；form 没有 file 字段，
@@ -304,17 +205,6 @@ async function submit(confirmed = false) {
       <p v-else class="form-tip">
         编辑只修改文本字段；更换附件请在详情或列表中使用「替换附件」。改小区时若合同下有结算，系统会要求确认后一并迁移。
       </p>
-
-      <div class="form-section">备注</div>
-      <el-form-item prop="remark" :error="fieldErrors.remark">
-        <el-input
-          v-model="form.remark"
-          type="textarea"
-          :rows="4"
-          resize="vertical"
-          placeholder="选填，可输入换行与连续空格；列表仅展示前 50 字"
-        />
-      </el-form-item>
     </el-form>
     <template #footer>
       <el-button :disabled="saving" @click="visible = false">取消</el-button>
