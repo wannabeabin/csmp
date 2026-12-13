@@ -5,10 +5,14 @@ import {
   ArrowDown,
   Bicycle,
   Coin,
+  Collection,
   Document,
   Expand,
+  Files,
   Fold,
   Money,
+  OfficeBuilding,
+  PriceTag,
   SwitchButton,
   Tickets,
   Van,
@@ -101,12 +105,52 @@ function handleCommand(command) {
             <template #title>单车投入</template>
           </el-menu-item>
         </el-menu>
+
+        <div v-if="!collapsed" class="sidebar-section-label">档案与资料</div>
+        <el-menu
+          class="sidebar-menu"
+          :default-active="route.path"
+          :collapse="collapsed"
+          :collapse-transition="false"
+          router
+        >
+          <el-menu-item index="/car-project-files">
+            <el-icon><Files /></el-icon>
+            <template #title>汽车项目文件</template>
+          </el-menu-item>
+          <el-menu-item index="/bike-project-files">
+            <el-icon><Files /></el-icon>
+            <template #title>单车项目文件</template>
+          </el-menu-item>
+          <el-menu-item index="/misc-records">
+            <el-icon><Collection /></el-icon>
+            <template #title>杂项备查</template>
+          </el-menu-item>
+        </el-menu>
+
+        <div v-if="!collapsed" class="sidebar-section-label">基础设置</div>
+        <el-menu
+          class="sidebar-menu"
+          :default-active="route.path"
+          :collapse="collapsed"
+          :collapse-transition="false"
+          router
+        >
+          <el-menu-item index="/business-partners">
+            <el-icon><OfficeBuilding /></el-icon>
+            <template #title>往来单位</template>
+          </el-menu-item>
+          <el-menu-item index="/business-types">
+            <el-icon><PriceTag /></el-icon>
+            <template #title>类型字典</template>
+          </el-menu-item>
+        </el-menu>
       </nav>
       <div v-if="!collapsed" class="sidebar-context">
         <span class="context-dot" />
         <div><strong>项目主数据</strong><p>统一维护小区经营档案</p></div>
       </div>
-      <div class="sidebar-version">{{ collapsed ? 'V1' : 'CSMP · FE02c' }}</div>
+      <div class="sidebar-version">{{ collapsed ? 'V1' : 'CSMP · FE03a' }}</div>
     </el-aside>
 
     <el-container class="app-workspace">
@@ -161,5 +205,20 @@ function handleCommand(command) {
 }
 .sidebar-nav .sidebar-menu.el-menu--collapse {
   padding: 8px 10px;
+}
+/* 菜单变多后会出现滚动条，深色侧栏里用细的浅色滑块，不让默认白条切开侧栏 */
+.sidebar-nav {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 18%) transparent;
+}
+.sidebar-nav::-webkit-scrollbar {
+  width: 6px;
+}
+.sidebar-nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sidebar-nav::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgb(255 255 255 / 18%);
 }
 </style>
