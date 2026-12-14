@@ -181,11 +181,6 @@ function handleCommand(command) {
           </el-menu>
         </template>
       </nav>
-      <div class="sidebar-context">
-        <span class="context-dot" />
-        <div><strong>项目主数据</strong><p>统一维护小区经营档案</p></div>
-      </div>
-      <div class="sidebar-version">CSMP · FE03b</div>
     </el-aside>
 
     <el-container class="app-workspace">
