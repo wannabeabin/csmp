@@ -96,11 +96,7 @@ button:disabled { cursor: not-allowed; }
 .sidebar-menu .el-menu-item:hover { color: #fff; background: rgb(255 255 255 / 6%); }
 .sidebar-menu .el-menu-item.is-active { color: #fff; background: linear-gradient(90deg, #2f6fce, #2762b7); box-shadow: 0 4px 12px rgb(0 0 0 / 13%); }
 .sidebar-menu .el-menu-item .el-icon { font-size: 17px; }
-.sidebar-context { display: flex; gap: 8px; margin: 0 14px 14px; padding: 12px; border: 1px solid rgb(255 255 255 / 7%); border-radius: 9px; background: rgb(255 255 255 / 3%); }
-.context-dot { flex: 0 0 auto; width: 7px; height: 7px; margin-top: 5px; border-radius: 50%; background: #6ea8fe; box-shadow: 0 0 0 4px rgb(110 168 254 / 10%); }
-.sidebar-context strong { color: #cbd8e9; font-size: 11px; font-weight: 600; }
-.sidebar-context p { margin: 4px 0 0; color: #7188a9; font-size: 10px; }
-.sidebar-version { padding: 12px 20px; border-top: 1px solid rgb(255 255 255 / 6%); color: #5f7697; font-size: 9px; letter-spacing: 1px; text-align: center; }
+.app-workspace { min-width: 0; }
 .app-workspace { min-width: 0; }
 .app-header { display: flex; align-items: center; justify-content: space-between; padding: 0 28px; border-bottom: 1px solid #e7ebf0; background: rgb(255 255 255 / 96%); }
 .header-left { display: flex; align-items: center; gap: 20px; }
