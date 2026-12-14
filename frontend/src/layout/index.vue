@@ -14,6 +14,7 @@ import {
   Key,
   Money,
   OfficeBuilding,
+  Operation,
   PriceTag,
   Setting,
   SwitchButton,
@@ -29,7 +30,8 @@ import { useAuthStore } from '@/stores/auth'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const collapsed = ref(window.innerWidth < 960)
+const sidebarVisible = ref(window.innerWidth >= 960)
+const labelsVisible = ref(true)
 const pageTitle = computed(() => route.meta.title || '项目台账')
 const groupTitle = computed(() => route.meta.group || '项目管理')
 const avatarText = computed(() => auth.displayName.slice(0, 1).toUpperCase())
@@ -53,18 +55,24 @@ function handleCommand(command) {
 
 <template>
   <el-container class="app-shell">
-    <el-aside class="app-sidebar" :width="collapsed ? '72px' : '232px'">
-      <div class="sidebar-brand" :class="{ collapsed }">
+    <el-aside v-show="sidebarVisible" class="app-sidebar" width="200px">
+      <div class="sidebar-brand">
         <span class="brand-mark small">C</span>
-        <div v-if="!collapsed"><strong>CSMP</strong><span>站点经营台账</span></div>
+        <div class="brand-text"><strong>CSMP</strong><span>站点经营台账</span></div>
+        <button
+          class="labels-toggle"
+          type="button"
+          :title="labelsVisible ? '隐藏分组标题' : '显示分组标题'"
+          @click="labelsVisible = !labelsVisible"
+        >
+          <el-icon :size="14"><Operation /></el-icon>
+        </button>
       </div>
       <nav class="sidebar-nav">
-        <div v-if="!collapsed" class="sidebar-section-label">项目管理</div>
+        <div v-if="labelsVisible" class="sidebar-section-label">项目管理</div>
         <el-menu
           class="sidebar-menu"
           :default-active="route.path"
-          :collapse="collapsed"
-          :collapse-transition="false"
           router
         >
           <el-menu-item index="/car-projects">
@@ -89,12 +97,10 @@ function handleCommand(command) {
           </el-menu-item>
         </el-menu>
 
-        <div v-if="!collapsed" class="sidebar-section-label">结算与投入</div>
+        <div v-if="labelsVisible" class="sidebar-section-label">结算与投入</div>
         <el-menu
           class="sidebar-menu"
           :default-active="route.path"
-          :collapse="collapsed"
-          :collapse-transition="false"
           router
         >
           <el-menu-item index="/car-settlements">
@@ -115,12 +121,10 @@ function handleCommand(command) {
           </el-menu-item>
         </el-menu>
 
-        <div v-if="!collapsed" class="sidebar-section-label">档案与资料</div>
+        <div v-if="labelsVisible" class="sidebar-section-label">档案与资料</div>
         <el-menu
           class="sidebar-menu"
           :default-active="route.path"
-          :collapse="collapsed"
-          :collapse-transition="false"
           router
         >
           <el-menu-item index="/car-project-files">
@@ -137,12 +141,10 @@ function handleCommand(command) {
           </el-menu-item>
         </el-menu>
 
-        <div v-if="!collapsed" class="sidebar-section-label">基础设置</div>
+        <div v-if="labelsVisible" class="sidebar-section-label">基础设置</div>
         <el-menu
           class="sidebar-menu"
           :default-active="route.path"
-          :collapse="collapsed"
-          :collapse-transition="false"
           router
         >
           <el-menu-item index="/business-partners">
@@ -158,12 +160,10 @@ function handleCommand(command) {
         <!-- AC-10 / GL-20：用户管理、操作日志、密码重置审批只有超管可见；
              普通用户直接访问由路由守卫拦回首页。 -->
         <template v-if="auth.isSuperuser">
-          <div v-if="!collapsed" class="sidebar-section-label">系统管理</div>
+          <div v-if="labelsVisible" class="sidebar-section-label">系统管理</div>
           <el-menu
             class="sidebar-menu"
             :default-active="route.path"
-            :collapse="collapsed"
-            :collapse-transition="false"
             router
           >
             <el-menu-item index="/users">
@@ -181,11 +181,11 @@ function handleCommand(command) {
           </el-menu>
         </template>
       </nav>
-      <div v-if="!collapsed" class="sidebar-context">
+      <div class="sidebar-context">
         <span class="context-dot" />
         <div><strong>项目主数据</strong><p>统一维护小区经营档案</p></div>
       </div>
-      <div class="sidebar-version">{{ collapsed ? 'V1' : 'CSMP · FE03b' }}</div>
+      <div class="sidebar-version">CSMP · FE03b</div>
     </el-aside>
 
     <el-container class="app-workspace">
@@ -194,10 +194,10 @@ function handleCommand(command) {
           <button
             class="collapse-button"
             type="button"
-            :aria-label="collapsed ? '展开菜单' : '收起菜单'"
-            @click="collapsed = !collapsed"
+            :aria-label="sidebarVisible ? '隐藏菜单' : '显示菜单'"
+            @click="sidebarVisible = !sidebarVisible"
           >
-            <el-icon :size="19"><Expand v-if="collapsed" /><Fold v-else /></el-icon>
+            <el-icon :size="19"><Expand v-if="!sidebarVisible" /><Fold v-else /></el-icon>
           </button>
           <div class="header-breadcrumb"><span>{{ groupTitle }}</span><b>/</b><strong>{{ pageTitle }}</strong></div>
         </div>
@@ -240,9 +240,6 @@ function handleCommand(command) {
 }
 .sidebar-nav .sidebar-menu {
   flex: 0 0 auto;
-}
-.sidebar-nav .sidebar-menu.el-menu--collapse {
-  padding: 8px 10px;
 }
 /* 菜单变多后会出现滚动条，深色侧栏里用细的浅色滑块，不让默认白条切开侧栏 */
 .sidebar-nav {
