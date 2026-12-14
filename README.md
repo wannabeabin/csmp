@@ -66,7 +66,7 @@ PostgreSQL 全量与部署命令见 `docs/项目接管说明.md` 第 8、9 章�
 | `docs/前端开发任务书.md` | 前端范围、接口映射、UI 规则、验收与门禁 |
 | `docs/前端联调记录.md` | FE03b 全量联调事实、Nginx/CORS 清单、已知问题 |
 | `docs/历史发现回溯.md` | M01~M05 历史发现归档 |
-| `tasks/` | 模块任务卡（M01~M17、FE01~FE05、BF01~BF03）；历史投递说明在 `tasks/deliveries/` |
+| `tasks/` | 模块任务卡（M01~M17、FE01~FE06、BF01~BF04）；历史投递说明在 `tasks/deliveries/` |
 | `cli.py` | 启动、停止、备份、恢复、自检 |
 
 ---
