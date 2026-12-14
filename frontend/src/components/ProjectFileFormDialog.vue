@@ -71,7 +71,7 @@ const currentType = computed(() =>
 const form = reactive(projectFileFormDefaults())
 
 const rules = {
-  project_id: [{ required: true, message: '请选择所属小区', trigger: 'change' }],
+  project_id: [{ required: true, message: '请选择所属站点', trigger: 'change' }],
   file_type: [{ required: true, message: '请选择文件性质', trigger: 'change' }],
   title: [{ required: true, message: '请输入文件名称', trigger: 'blur' }],
 }
@@ -175,7 +175,7 @@ async function submit() {
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" scroll-to-error>
       <div class="form-section">基本资料</div>
       <div class="form-grid">
-        <el-form-item label="所属小区" prop="project_id" :error="fieldErrors.project_id" required>
+        <el-form-item label="所属站点" prop="project_id" :error="fieldErrors.project_id" required>
           <ProjectOptionsSelect
             v-model="form.project_id"
             :line="line"

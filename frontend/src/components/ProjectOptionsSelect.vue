@@ -7,7 +7,7 @@ import { getErrorMessage } from '@/utils/errors'
 
 const props = defineProps({
   line: { type: String, required: true },
-  placeholder: { type: String, default: '输入小区ID或名称搜索' },
+  placeholder: { type: String, default: '输入站点ID或名称搜索' },
   // 编辑回显：当前项目可能已撤场、不在可选结果里，需要补入保证正常显示与提交
   currentProject: { type: Object, default: null },
 })

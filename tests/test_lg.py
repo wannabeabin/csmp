@@ -63,7 +63,7 @@ class OperationLogTestBase(TransactionTestCase):
         self.login(self.admin)
 
         # 夹具用 ORM 造，不产生日志：setUp 里的日志会让每个用例的计数失真。
-        self.project = CarProject.objects.create(project_id="LG-001", project_name="日志小区")
+        self.project = CarProject.objects.create(project_id="LG-001", project_name="日志站点")
         self.settlement_type = BusinessType.objects.create(name="电费", scope="settlement")
         self.investment_type = BusinessType.objects.create(name="施工费", scope="investment")
         self.file_type = BusinessType.objects.create(name="产权证", scope="project_file")
@@ -185,7 +185,7 @@ class OperationLogTestBase(TransactionTestCase):
     def test_LG_01(self):
         """九类业务对象的增删改都写一条日志；日志表名清单固定为 15 张；
         密码重置申请的「提交」属部署/申请动作，不写日志。"""
-        project = self.create_project("LG-101", "日志小区二")
+        project = self.create_project("LG-101", "日志站点二")
         contract = self.create_contract("LG-HT-101")
         settlement = self.create_settlement()
         investment = self.create_investment()
@@ -228,8 +228,8 @@ class OperationLogTestBase(TransactionTestCase):
             tables = set(connection.introspection.table_names(cursor))
         self.assertEqual(set(LOG_TABLES) - tables, set())
 
-        # 资源类型固定：小区 / 合同 / 结算 / 投入 / 项目文件 / 杂项 / 用户（另有往来单位、类型字典）。
-        for label in ("小区", "合同", "结算", "投入", "项目文件", "杂项", "用户"):
+        # 资源类型固定：站点 / 合同 / 结算 / 投入 / 项目文件 / 杂项 / 用户（另有往来单位、类型字典）。
+        for label in ("站点", "合同", "结算", "投入", "项目文件", "杂项", "用户"):
             self.assertIn(label, RESOURCE_TABLES)
         for tables_of in RESOURCE_TABLES.values():
             self.assertEqual(set(tables_of) - LOG_TABLES, set())
@@ -324,7 +324,7 @@ class OperationLogTestBase(TransactionTestCase):
 
     def test_LG_03(self):
         """record_desc 按对象业务标识拼接，跳过空值；超长按模型上限截断（5.9 Char(200)）。"""
-        project = self.create_project("LG-103", "描述小区")
+        project = self.create_project("LG-103", "描述站点")
         contract = self.create_contract("LG-HT-103")
         settlement = self.create_settlement()
         investment = self.create_investment()
@@ -337,11 +337,11 @@ class OperationLogTestBase(TransactionTestCase):
         def desc(table: str, record_id: int) -> str:
             return self.logs(action="create", table_name=table, record_id=record_id).get().record_desc
 
-        self.assertEqual(desc("car_projects", project["id"]), "LG-103 - 描述小区")
-        self.assertEqual(desc("car_contracts", contract["id"]), "LG-HT-103 - 日志小区")
-        self.assertEqual(desc("car_settlements", settlement["id"]), "日志小区 - 电费")
-        self.assertEqual(desc("car_project_investments", investment["id"]), "日志小区 - 施工费")
-        self.assertEqual(desc("car_project_files", project_file["id"]), "日志小区 - 产权证")
+        self.assertEqual(desc("car_projects", project["id"]), "LG-103 - 描述站点")
+        self.assertEqual(desc("car_contracts", contract["id"]), "LG-HT-103 - 日志站点")
+        self.assertEqual(desc("car_settlements", settlement["id"]), "日志站点 - 电费")
+        self.assertEqual(desc("car_project_investments", investment["id"]), "日志站点 - 施工费")
+        self.assertEqual(desc("car_project_files", project_file["id"]), "日志站点 - 产权证")
         self.assertEqual(desc("misc_records", misc["id"]), "公司级框架合同 - 框架协议")
         self.assertEqual(desc("business_partners", partner["id"]), "甲供应方")
         self.assertEqual(desc("business_types", business_type["id"]), "描述类型")
@@ -472,7 +472,7 @@ class OperationLogTestBase(TransactionTestCase):
     # ---------- LG-05 ----------
 
     def test_LG_05(self):
-        """changes 记业务值：项目记小区ID、类型记名称；record_id 记主键 id 而不是业务编号。"""
+        """changes 记业务值：项目记站点ID、类型记名称；record_id 记主键 id 而不是业务编号。"""
         settlement = self.create_settlement()
         log = self.logs(action="create", table_name="car_settlements", record_id=settlement["id"]).get()
         changes = self.changes_of(log)
@@ -480,12 +480,12 @@ class OperationLogTestBase(TransactionTestCase):
         self.assertEqual(changes["fee_type"]["new"], "电费")
         self.assertNotIn("fee_type_id", changes)
         self.assertNotIn("project_ref", changes)
-        # record_id 是被操作记录主键（5.9），不是小区ID、也不是类型 id。
+        # record_id 是被操作记录主键（5.9），不是站点ID、也不是类型 id。
         self.assertEqual(log.record_id, settlement["id"])
         self.assertNotIn("id", changes)
         self.assertIn("fee_type", changes)
 
-        project = self.create_project("LG-105", "业务值小区")
+        project = self.create_project("LG-105", "业务值站点")
         project_log = self.logs(action="create", table_name="car_projects", record_id=project["id"]).get()
         self.assertEqual(self.changes_of(project_log)["project_id"]["new"], "LG-105")
 
@@ -578,7 +578,7 @@ class OperationLogTestBase(TransactionTestCase):
         """批量更新逐条判定：改了 5 条、3 条本来就等于新值，只写 2 条日志。"""
         for index in range(5):
             project = CarProject.objects.create(
-                project_id=f"LG-B{index}", project_name=f"批量小区{index}"
+                project_id=f"LG-B{index}", project_name=f"批量站点{index}"
             )
             CarContract.objects.create(
                 project=project,
@@ -670,7 +670,7 @@ class OperationLogTestBase(TransactionTestCase):
     def test_LG_09(self):
         """操作人取当前请求用户，IP 取 REMOTE_ADDR（未配置可信代理时不认 XFF）；
         不经 HTTP 的写入 username 记「匿名」、ip 记 NULL。"""
-        project = self.create_project("LG-109", "操作人小区")
+        project = self.create_project("LG-109", "操作人站点")
         log = self.logs(action="create", table_name="car_projects", record_id=project["id"]).get()
         self.assertEqual(log.user_id, self.admin.pk)
         self.assertEqual(log.username, "lg-admin")
@@ -679,7 +679,7 @@ class OperationLogTestBase(TransactionTestCase):
         # 客户端伪造 XFF 不起作用：默认 TRUSTED_PROXY_COUNT=0，只信 REMOTE_ADDR。
         self.client.post(
             "/api/car-projects/",
-            {"project_id": "LG-109B", "project_name": "伪造IP小区"},
+            {"project_id": "LG-109B", "project_name": "伪造IP站点"},
             format="json",
             HTTP_X_FORWARDED_FOR="1.2.3.4, 5.6.7.8",
         )
@@ -698,7 +698,7 @@ class OperationLogTestBase(TransactionTestCase):
     def test_LG_10(self):
         """日志接口只读、仅超管：普通账号 403、匿名 401；写方法一律 405；
         未提供 by-table / export-excel / 元数据日志表名下端点。"""
-        self.create_project("LG-110", "只读小区")
+        self.create_project("LG-110", "只读站点")
 
         self.login(self.member)
         response = self.client.get(LIST_URL)
@@ -763,7 +763,7 @@ class OperationLogTestBase(TransactionTestCase):
 
     def test_LG_11(self):
         """列表筛选、搜索、默认排序与分页；未声明的参数一律 400。"""
-        project = self.create_project("LG-111", "筛选小区")
+        project = self.create_project("LG-111", "筛选站点")
         misc = self.create_misc("筛选杂项")
         self.client.patch(f"/api/misc-records/{misc['id']}/", {"remark": "改一次"}, format="json")
         self.client.delete(f"/api/misc-records/{misc['id']}/")
@@ -785,7 +785,7 @@ class OperationLogTestBase(TransactionTestCase):
         )
         self.assertEqual(len(ids("operator=lg-ad")), OperationLog.objects.count())
         self.assertEqual(ids("operator=nobody"), [])
-        self.assertEqual(len(ids("target_desc=筛选小区")), 1)
+        self.assertEqual(len(ids("target_desc=筛选站点")), 1)
         self.assertEqual(ids("target_desc=不存在的描述"), [])
 
         # created_at 区间：今天含全部；明天起为空。
@@ -918,7 +918,7 @@ class OperationLogTestBase(TransactionTestCase):
         self.assertEqual(set(values) - tables, set())
 
         # 每一类资源的写入都落在登记过的表名上，日志里不会出现野表名。
-        self.create_project("LG-113", "登记小区")
+        self.create_project("LG-113", "登记站点")
         self.create_contract("LG-HT-113")
         self.create_settlement()
         self.create_investment()

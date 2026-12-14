@@ -48,7 +48,7 @@ export function isExpired(days) {
   return Number.isFinite(value) && value < 0
 }
 
-// WN-01：总数按「合同-小区副本行」计，一份合同覆盖三个小区就是三行。
+// WN-01：总数按「合同-站点副本行」计，一份合同覆盖三个站点就是三行。
 export function warningSummary(data) {
   return {
     warning_days: data?.warning_days ?? DEFAULT_WARNING_DAYS,

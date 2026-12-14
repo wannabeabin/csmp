@@ -115,7 +115,7 @@ describe('项目文件表单（5.5 / PF-06 ~ PF-09）', () => {
 
   it('必填项缺失给出字段级错误', () => {
     expect(validateProjectFileForm(projectFileFormDefaults())).toEqual({
-      project_id: '请选择所属小区',
+      project_id: '请选择所属站点',
       file_type: '请选择文件性质',
       title: '请输入文件名称',
     })

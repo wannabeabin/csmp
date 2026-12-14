@@ -149,7 +149,7 @@ describe('投入表单与筛选校验（IV-05 / IV-10）', () => {
 
   it('整体校验给出必填项与金额错误', () => {
     const errors = validateInvestmentForm({ ...investmentFormDefaults(), amount: 'abc' })
-    expect(errors.project_id).toBe('请选择所属小区')
+    expect(errors.project_id).toBe('请选择所属站点')
     expect(errors.investment_type).toBe('请选择投入类型')
     expect(errors.amount).toContain('非负')
   })

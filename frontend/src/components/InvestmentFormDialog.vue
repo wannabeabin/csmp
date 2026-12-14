@@ -47,7 +47,7 @@ const currentType = computed(() =>
 const form = reactive(investmentFormDefaults())
 
 const rules = {
-  project_id: [{ required: true, message: '请选择所属小区', trigger: 'change' }],
+  project_id: [{ required: true, message: '请选择所属站点', trigger: 'change' }],
   investment_type: [{ required: true, message: '请选择投入类型', trigger: 'change' }],
   amount: [
     { required: true, message: '请输入金额，无金额填 0.00', trigger: 'blur' },
@@ -138,7 +138,7 @@ async function submit() {
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" scroll-to-error>
       <div class="form-section">基本信息</div>
       <div class="form-grid">
-        <el-form-item label="所属小区" prop="project_id" :error="fieldErrors.project_id" required>
+        <el-form-item label="所属站点" prop="project_id" :error="fieldErrors.project_id" required>
           <ProjectOptionsSelect
             v-model="form.project_id"
             :line="line"

@@ -7,7 +7,7 @@ import {
 
 // 合同业务字段的表单校验：单条新建/编辑与批量新增共用这一份，
 // 避免两处字段清单各写一遍（字段口径见原文 5.2、CT-05 / CT-06 / CT-07 / CT-10）。
-// 所属小区不在其中：单条用 project_id、批量用 project_ids，由各自页面声明。
+// 所属站点不在其中：单条用 project_id、批量用 project_ids，由各自页面声明。
 export function contractFieldRules(form) {
   return {
     contract_code: [

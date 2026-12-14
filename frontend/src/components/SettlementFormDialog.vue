@@ -55,7 +55,7 @@ const currentType = computed(() =>
 const form = reactive(settlementFormDefaults())
 
 const rules = {
-  project_id: [{ required: true, message: '请选择所属小区', trigger: 'change' }],
+  project_id: [{ required: true, message: '请选择所属站点', trigger: 'change' }],
   period_start: [{ required: true, message: '请选择结算开始日期', trigger: 'change' }],
   period_end: [
     { required: true, message: '请选择结算结束日期', trigger: 'change' },
@@ -193,7 +193,7 @@ async function submit() {
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" scroll-to-error>
       <div class="form-section">基本信息</div>
       <div class="form-grid">
-        <el-form-item label="所属小区" prop="project_id" :error="fieldErrors.project_id" required>
+        <el-form-item label="所属站点" prop="project_id" :error="fieldErrors.project_id" required>
           <ProjectOptionsSelect
             v-model="form.project_id"
             :line="line"
@@ -215,7 +215,7 @@ async function submit() {
         </el-form-item>
       </div>
       <p class="form-tip">
-        合同按「小区 + 合同编号」定位：编号必须属于所选小区，否则保存时会被拒绝；同一编号在不同小区可重复。
+        合同按「站点 + 合同编号」定位：编号必须属于所选站点，否则保存时会被拒绝；同一编号在不同站点可重复。
       </p>
 
       <div class="form-section">结算周期与金额</div>

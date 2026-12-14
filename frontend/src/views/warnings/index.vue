@@ -136,7 +136,7 @@ onMounted(loadWarning)
         <strong class="summary-value">{{ summary.warning_days }}<small>天</small></strong>
       </div>
       <div class="summary-item">
-        <span class="summary-label">合计（合同-小区行）</span>
+        <span class="summary-label">合计（合同-站点行）</span>
         <strong class="summary-value">{{ summary.total_count }}<small>条</small></strong>
       </div>
       <div class="summary-item">
@@ -147,13 +147,13 @@ onMounted(loadWarning)
         <span class="summary-label">单车</span>
         <strong class="summary-value">{{ summary.bike_count }}<small>条</small></strong>
       </div>
-      <p class="summary-note">本页已过期 {{ expiredCount }} 条 · 计数按合同-小区副本行，不是按合同编号去重</p>
+      <p class="summary-note">本页已过期 {{ expiredCount }} 条 · 计数按合同-站点副本行，不是按合同编号去重</p>
     </div>
 
     <div class="content-card table-card">
       <div class="table-toolbar">
         <strong>预警列表</strong>
-        <span>共 {{ summary.total_count }} 条 · 按剩余天数升序（负数最前），同日按车辆类型、合同编号、小区ID</span>
+        <span>共 {{ summary.total_count }} 条 · 按剩余天数升序（负数最前），同日按车辆类型、合同编号、站点ID</span>
       </div>
       <el-alert v-if="listError" class="table-error" :title="listError" type="error" show-icon :closable="false">
         <el-button size="small" @click="loadWarning">重新加载</el-button>
@@ -172,7 +172,7 @@ onMounted(loadWarning)
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="project_id" label="小区ID" width="140" fixed="left">
+        <el-table-column prop="project_id" label="站点ID" width="140" fixed="left">
           <template #default="{ row }">
             <span class="project-name">{{ row.project_id }}</span>
             <small class="cell-sub">{{ row.project_name }}</small>

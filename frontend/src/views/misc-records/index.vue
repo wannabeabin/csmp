@@ -181,7 +181,7 @@ onMounted(loadRecords)
     <div class="page-heading">
       <div>
         <h1>杂项备查</h1>
-        <p>公司级合同与资料台账，不关联小区；新增必须带附件，上传后只能替换</p>
+        <p>公司级合同与资料台账，不关联站点；新增必须带附件，上传后只能替换</p>
       </div>
       <div class="page-actions">
         <el-button :icon="Download" :loading="exporting" @click="exportRecords">

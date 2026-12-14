@@ -54,7 +54,7 @@ const form = reactive({
 })
 
 const rules = {
-  project_id: [{ required: true, message: '请选择所属小区', trigger: 'change' }],
+  project_id: [{ required: true, message: '请选择所属站点', trigger: 'change' }],
   ...contractFieldRules(form),
 }
 
@@ -132,12 +132,12 @@ async function submit(confirmed = false) {
     visible.value = false
     emit('saved', result)
   } catch (error) {
-    // CT-20：改小区且合同下有结算时，后端返回确认消息；确认后带 confirm=true 重提
+    // CT-20：改站点且合同下有结算时，后端返回确认消息；确认后带 confirm=true 重提
     const confirmMessage = editing.value && !confirmed ? settlementConfirmMessage(error) : ''
     if (confirmMessage) {
       saving.value = false
       try {
-        await ElMessageBox.confirm(confirmMessage, '确认变更小区', {
+        await ElMessageBox.confirm(confirmMessage, '确认变更站点', {
           type: 'warning',
           confirmButtonText: '确认迁移',
           cancelButtonText: '取消',
@@ -173,7 +173,7 @@ async function submit(confirmed = false) {
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" scroll-to-error>
       <ContractFieldSet :form="form" :field-errors="fieldErrors" :current-type="currentType">
         <template #project>
-          <el-form-item label="所属小区" prop="project_id" :error="fieldErrors.project_id" required>
+          <el-form-item label="所属站点" prop="project_id" :error="fieldErrors.project_id" required>
             <ProjectOptionsSelect
               v-model="form.project_id"
               :line="line"
@@ -203,7 +203,7 @@ async function submit(confirmed = false) {
         </el-upload>
       </el-form-item>
       <p v-else class="form-tip">
-        编辑只修改文本字段；更换附件请在详情或列表中使用「替换附件」。改小区时若合同下有结算，系统会要求确认后一并迁移。
+        编辑只修改文本字段；更换附件请在详情或列表中使用「替换附件」。改站点时若合同下有结算，系统会要求确认后一并迁移。
       </p>
     </el-form>
     <template #footer>

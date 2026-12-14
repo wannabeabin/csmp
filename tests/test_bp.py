@@ -61,7 +61,7 @@ class BusinessPartnerTests(TestCase):
     def make_project(self):
         self.seq += 1
         return CarProject.objects.create(
-            project_id=f"BP-{self.seq:03d}", project_name=f"小区{self.seq}"
+            project_id=f"BP-{self.seq:03d}", project_name=f"站点{self.seq}"
         )
 
     def make_settlement(self, project, fee_type, **overrides):

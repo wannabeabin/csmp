@@ -268,7 +268,7 @@ watch(() => props.line, () => {
           <el-input
             v-model="filters.search"
             clearable
-            placeholder="合同编号、名称、小区或乙方"
+            placeholder="合同编号、名称、站点或乙方"
             @keyup.enter="applyFilters"
             @clear="applyFilters"
           />
@@ -289,11 +289,11 @@ watch(() => props.line, () => {
           />
         </div>
         <div class="filter-item">
-          <label>所属小区</label>
+          <label>所属站点</label>
           <ProjectOptionsSelect
             v-model="filters.project_id"
             :line="line"
-            placeholder="按小区ID或名称筛选"
+            placeholder="按站点ID或名称筛选"
             @change="applyFilters"
           />
         </div>
@@ -304,7 +304,7 @@ watch(() => props.line, () => {
           <el-input
             v-model="byCodeInput"
             clearable
-            placeholder="输入合同编号，查全部小区副本"
+            placeholder="输入合同编号，查全部站点副本"
             @keyup.enter="runByCode"
           />
           <el-button :icon="Search" @click="runByCode">查询副本</el-button>
@@ -335,7 +335,7 @@ watch(() => props.line, () => {
         empty-text="暂无符合条件的合同"
         @sort-change="handleSortChange"
       >
-        <el-table-column prop="project_id" label="小区ID" width="130" fixed="left" />
+        <el-table-column prop="project_id" label="站点ID" width="130" fixed="left" />
         <el-table-column prop="contract_code" label="合同编号" width="150" fixed="left">
           <template #default="{ row }">
             <button class="project-id-link" type="button" @click="openDetail(row)">{{ row.contract_code }}</button>

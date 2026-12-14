@@ -64,7 +64,7 @@ READONLY_FIELDS = {
     "file_size",
     "file_uploaded_at",
 }
-# AP-17：项目文件的筛选只有文件性质、小区；多一个参数即 400（AP-18）。
+# AP-17：项目文件的筛选只有文件性质、站点；多一个参数即 400（AP-18）。
 LIST_PARAMS = {"file_type", "project_id", "search", "ordering", "page", "page_size"}
 ORDERING_FIELDS = {"file_date", "valid_until", "created_at"}
 
@@ -91,7 +91,7 @@ LINE_CONFIG = {
 
 
 def _snapshot(item) -> dict:
-    """审计用业务值：小区ID 与类型名称，不用外键 id（任务卡「审计业务值」）。"""
+    """审计用业务值：站点ID 与类型名称，不用外键 id（任务卡「审计业务值」）。"""
     project = item.project if item.project_id else None
     return {
         "project_id": project.project_id if project is not None else None,
@@ -164,7 +164,7 @@ def filtered_queryset(request, *, model):
         project_id = request.query_params.get("project_id", "").strip()
         queryset = queryset.filter(project__project_id=project_id)
 
-    # PF-12：搜索覆盖文件名称、编号、三方、小区名称/ID。
+    # PF-12：搜索覆盖文件名称、编号、三方、站点名称/ID。
     search = request.query_params.get("search")
     if search:
         queryset = queryset.filter(

@@ -15,7 +15,7 @@ const hasId = computed(() => props.rows.some((row) => row.id !== null && row.id 
     <div class="batch-error-title">{{ title }}（{{ rows.length }} 条）</div>
     <el-table :data="rows" size="small" border class="batch-error-table">
       <el-table-column v-if="hasId" prop="id" label="记录ID" width="90" />
-      <el-table-column prop="project_id" label="小区ID" min-width="130" />
+      <el-table-column prop="project_id" label="站点ID" min-width="130" />
       <el-table-column label="明细" min-width="280">
         <template #default="{ row }">
           <ul v-if="row.details.length" class="batch-error-details">

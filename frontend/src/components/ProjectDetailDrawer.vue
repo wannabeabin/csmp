@@ -40,8 +40,8 @@ watch([visible, () => props.projectId], loadDetail)
     </el-alert>
     <template v-else-if="detail">
       <el-descriptions class="detail-descriptions" :column="1" border>
-        <el-descriptions-item label="小区ID">{{ detail.project_id }}</el-descriptions-item>
-        <el-descriptions-item label="小区名称">{{ detail.project_name }}</el-descriptions-item>
+        <el-descriptions-item label="站点ID">{{ detail.project_id }}</el-descriptions-item>
+        <el-descriptions-item label="站点名称">{{ detail.project_name }}</el-descriptions-item>
         <el-descriptions-item label="状态">
           <el-tag :type="detail.status === '已撤场' ? 'info' : 'success'" effect="light">
             {{ detail.status }}

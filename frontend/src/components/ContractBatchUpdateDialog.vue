@@ -161,10 +161,10 @@ function confirmText() {
     .join('；')
   const range = changeAll.value
     ? copies.value.length
-      ? `编号「${contractCode.value.trim()}」下的全部 ${copies.value.length} 条副本（涉及 ${copies.value.length} 个小区）`
+      ? `编号「${contractCode.value.trim()}」下的全部 ${copies.value.length} 条副本（涉及 ${copies.value.length} 个站点）`
       : `编号「${contractCode.value.trim()}」下的全部副本（数量以后端为准）`
     : `编号「${contractCode.value.trim()}」的一条记录${
-        targetId.value ? `（记录ID ${targetId.value}，小区 ${targetCopy.value?.project_id || '—'}）` : '（未指定记录）'
+        targetId.value ? `（记录ID ${targetId.value}，站点 ${targetCopy.value?.project_id || '—'}）` : '（未指定记录）'
       }`
   return `将修改${range}。\n本次提交字段：${fields}。\n影响多条副本无法撤销，请确认范围无误。`
 }
@@ -278,8 +278,8 @@ watch(visible, (value) => {
         @current-change="handleCopySelect"
       >
         <el-table-column prop="id" label="记录ID" width="90" />
-        <el-table-column prop="project_id" label="小区ID" width="130" />
-        <el-table-column prop="project_name" label="小区名称" min-width="150" />
+        <el-table-column prop="project_id" label="站点ID" width="130" />
+        <el-table-column prop="project_name" label="站点名称" min-width="150" />
         <el-table-column prop="status" label="状态" width="90" />
         <el-table-column label="更新时间" width="160">
           <template #default="{ row }">{{ formatDateTime(row.updated_at) }}</template>
@@ -383,7 +383,7 @@ watch(visible, (value) => {
       </el-table-column>
     </el-table>
     <p class="form-tip">
-      小区（project_id）不在可改字段内：批量层没有逐条确认改小区的对象，改小区请用单条编辑。
+      站点（project_id）不在可改字段内：批量层没有逐条确认改站点的对象，改站点请用单条编辑。
     </p>
 
     <template #footer>

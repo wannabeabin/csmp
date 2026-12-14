@@ -451,7 +451,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
     elif creating:
         values["remark"] = None
 
-    # 同小区唯一（CT-02 / CT-02a / CT-20 目标冲突）
+    # 同站点唯一（CT-02 / CT-02a / CT-20 目标冲突）
     candidate_project = values.get("project")
     if candidate_project is None and instance is not None:
         candidate_project = instance.project
@@ -466,7 +466,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         if instance is not None:
             queryset = queryset.exclude(pk=instance.pk)
         if queryset.exists():
-            errors["contract_code"] = [f"小区 {candidate_project.project_id} 下已存在合同编号 {candidate_code}"]
+            errors["contract_code"] = [f"站点 {candidate_project.project_id} 下已存在合同编号 {candidate_code}"]
 
     # 日期顺序（CT-06）
     candidate_start = values.get("start_date", instance.start_date if instance is not None else None)
@@ -607,7 +607,7 @@ class ContractDetailView(ContractBaseView):
             )
             if settlement_count and not confirm_true(confirm_raw):
                 raise BusinessError(
-                    f"该合同下有 {settlement_count} 条结算，改小区会将其一并迁到目标小区"
+                    f"该合同下有 {settlement_count} 条结算，改站点会将其一并迁到目标站点"
                 )
             settlements = list(
                 self.settlement_model.objects.filter(contract_id=item.pk).select_related("project")
@@ -833,7 +833,7 @@ class ContractBatchUpdateView(ContractBaseView):
             return Response({"error": "没有需要更新的字段"}, status=400)
 
         if "project_id" in payload:
-            return Response({"error": "改小区请用单条编辑"}, status=400)
+            return Response({"error": "改站点请用单条编辑"}, status=400)
 
         validated = []
         errors_list = []

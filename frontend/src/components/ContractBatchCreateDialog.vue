@@ -11,7 +11,7 @@ import { parseBatchError } from '@/utils/contract-batch'
 import { contractFieldRules, contractFormDefaults } from '@/utils/contract-rules'
 import { getFieldErrors } from '@/utils/errors'
 
-// CT-23 ~ CT-28：一份合同信息 + N 个小区 → 一次请求建 N 条，共享一个附件。
+// CT-23 ~ CT-28：一份合同信息 + N 个站点 → 一次请求建 N 条，共享一个附件。
 // 前端不拆成 N 次单条请求；整批原子由后端保证。
 const props = defineProps({
   line: { type: String, required: true },
@@ -35,7 +35,7 @@ const accept = ATTACHMENT_EXTENSIONS.join(',')
 const projectCount = computed(() => form.project_ids.length)
 const rules = {
   project_ids: [
-    { required: true, type: 'array', min: 1, message: '请至少选择一个小区', trigger: 'change' },
+    { required: true, type: 'array', min: 1, message: '请至少选择一个站点', trigger: 'change' },
   ],
   ...contractFieldRules(form),
 }
@@ -91,10 +91,10 @@ async function submit() {
     return
   }
 
-  // 批量确认：先展示本次将创建的小区数量（CT-24）
+  // 批量确认：先展示本次将创建的站点数量（CT-24）
   try {
     await ElMessageBox.confirm(
-      `将向 ${projectCount.value} 个小区各创建 1 条合同，共 ${projectCount.value} 条：编号「${form.contract_code}」在每条记录中相同，N 条共享本次上传的同一个附件。任一小区校验失败则整批回滚、零条落库。`,
+      `将向 ${projectCount.value} 个站点各创建 1 条合同，共 ${projectCount.value} 条：编号「${form.contract_code}」在每条记录中相同，N 条共享本次上传的同一个附件。任一站点校验失败则整批回滚、零条落库。`,
       '确认批量新增',
       {
         type: 'warning',
@@ -146,15 +146,15 @@ async function submit() {
       type="info"
       :closable="false"
       show-icon
-      title="本次提交的设备数量与押金金额会原样写入每一条合同（按小区各存一份）；各小区数值不同时，请先批量建、再逐条改。"
+      title="本次提交的设备数量与押金金额会原样写入每一条合同（按站点各存一份）；各站点数值不同时，请先批量建、再逐条改。"
     />
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" scroll-to-error>
       <ContractFieldSet :form="form" :field-errors="fieldErrors">
         <template #project>
-          <el-form-item label="小区（可多选）" prop="project_ids" :error="fieldErrors.project_ids" required>
+          <el-form-item label="站点（可多选）" prop="project_ids" :error="fieldErrors.project_ids" required>
             <ProjectMultiSelect v-model="form.project_ids" :line="line" />
             <div class="form-tip form-tip-inline">
-              已选 {{ projectCount }} 个小区，将创建 {{ projectCount }} 条合同；已撤场项目显示但不可选。
+              已选 {{ projectCount }} 个站点，将创建 {{ projectCount }} 条合同；已撤场项目显示但不可选。
             </div>
           </el-form-item>
         </template>

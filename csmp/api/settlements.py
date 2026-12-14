@@ -204,7 +204,7 @@ def filtered_queryset(request, *, model):
 
 
 def _resolve_contract(value, *, contract_model, project, errors):
-    """ST-15/ST-16：用「小区 + 合同编号」定位合同，合同必须属于同一项目。"""
+    """ST-15/ST-16：用「站点 + 合同编号」定位合同，合同必须属于同一项目。"""
     if value is None or value == "":
         return None
     if not isinstance(value, str):
@@ -227,7 +227,7 @@ def _resolve_contract(value, *, contract_model, project, errors):
         return None
     match = candidates.filter(project_id=project.pk).first()
     if match is None:
-        errors["contract_code"] = [f"合同 {code} 不属于所选项目，请检查小区与合同编号"]
+        errors["contract_code"] = [f"合同 {code} 不属于所选项目，请检查站点与合同编号"]
         return None
     return match
 
@@ -410,7 +410,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
     if "amount" not in errors and is_deposit_type(final_type) and final_is_paid is False and final_amount > 0:
         errors["amount"] = ["押金未付时金额必须为 0"]
 
-    # 合同必须与最终项目一致（ST-16）：改小区但未重新指定合同时不能留下跨项目合同。
+    # 合同必须与最终项目一致（ST-16）：改站点但未重新指定合同时不能留下跨项目合同。
     final_project = values.get("project", instance.project if instance is not None else None)
     final_contract = values.get("contract", instance.contract if instance is not None else None)
     if (
@@ -420,7 +420,7 @@ def _validated_data(data, *, config, instance=None, partial=False, actor=None) -
         and "contract_code" not in errors
     ):
         errors["contract_code"] = [
-            f"合同 {final_contract.contract_code} 不属于所选项目，请检查小区与合同编号"
+            f"合同 {final_contract.contract_code} 不属于所选项目，请检查站点与合同编号"
         ]
 
     # 撤场闸门（ST-17a，复用 gates）

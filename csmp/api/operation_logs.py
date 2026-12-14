@@ -26,8 +26,8 @@ from csmp.permissions import IsSuperUser
 
 # LG-01 / LG-13：日志表名清单固定为 15 张，顺序即前端下拉顺序（不按名称重排）。
 LOG_TABLE_CHOICES = (
-    ("car_projects", "汽车-小区"),
-    ("bike_projects", "单车-小区"),
+    ("car_projects", "汽车-站点"),
+    ("bike_projects", "单车-站点"),
     ("car_contracts", "汽车-合同"),
     ("bike_contracts", "单车-合同"),
     ("car_settlements", "汽车-结算"),
@@ -45,11 +45,11 @@ LOG_TABLE_CHOICES = (
 
 LOG_TABLES = frozenset(value for value, _label in LOG_TABLE_CHOICES)
 
-# 资源类型固定为「小区 / 合同 / 结算 / 投入 / 项目文件 / 杂项 / 往来单位 / 类型字典 / 用户」。
+# 资源类型固定为「站点 / 合同 / 结算 / 投入 / 项目文件 / 杂项 / 往来单位 / 类型字典 / 用户」。
 # 一条资源类型对应一条或两条物理表（汽、单两线物理隔离，GL-01），
 # `?resource_type=` 就是按这张映射展开成 `table_name__in`，前端不必知道汽/单拆表。
 RESOURCE_TABLES: dict[str, tuple[str, ...]] = {
-    "小区": ("car_projects", "bike_projects"),
+    "站点": ("car_projects", "bike_projects"),
     "合同": ("car_contracts", "bike_contracts"),
     "结算": ("car_settlements", "bike_settlements"),
     "投入": ("car_project_investments", "bike_project_investments"),

@@ -74,8 +74,8 @@ defineExpose({ reload: loadDetail })
         <el-button type="danger" plain :icon="Delete" class="detail-delete" @click="emit('delete', detail)">删除</el-button>
       </div>
       <el-descriptions class="detail-descriptions" :column="1" border>
-        <el-descriptions-item label="小区ID">{{ detail.project_id }}</el-descriptions-item>
-        <el-descriptions-item label="小区名称">{{ detail.project_name }}</el-descriptions-item>
+        <el-descriptions-item label="站点ID">{{ detail.project_id }}</el-descriptions-item>
+        <el-descriptions-item label="站点名称">{{ detail.project_name }}</el-descriptions-item>
         <el-descriptions-item label="省 / 市 / 区县">{{ location }}</el-descriptions-item>
         <el-descriptions-item label="详细地址">{{ detail.address }}</el-descriptions-item>
         <el-descriptions-item label="公众号">{{ detail.wechat_public }}</el-descriptions-item>
@@ -87,14 +87,14 @@ defineExpose({ reload: loadDetail })
             {{ detail.status }}
           </el-tag>
         </el-descriptions-item>
-        <el-descriptions-item label="设备数量（本小区）">{{ detail.device_count }}</el-descriptions-item>
+        <el-descriptions-item label="设备数量（本站点）">{{ detail.device_count }}</el-descriptions-item>
         <el-descriptions-item label="甲方">{{ detail.party_a }}</el-descriptions-item>
         <el-descriptions-item label="乙方">{{ detail.party_b }}</el-descriptions-item>
         <el-descriptions-item label="丙方">{{ detail.party_c }}</el-descriptions-item>
         <el-descriptions-item label="签订日期">{{ detail.sign_date }}</el-descriptions-item>
         <el-descriptions-item label="开始日期">{{ detail.start_date }}</el-descriptions-item>
         <el-descriptions-item label="结束日期">{{ detail.end_date }}</el-descriptions-item>
-        <el-descriptions-item label="押金金额（本小区）">{{ detail.deposit_amount }}</el-descriptions-item>
+        <el-descriptions-item label="押金金额（本站点）">{{ detail.deposit_amount }}</el-descriptions-item>
         <el-descriptions-item label="结算条数">{{ detail.settlement_count }}</el-descriptions-item>
         <el-descriptions-item label="文件名">{{ detail.file_name }}</el-descriptions-item>
         <el-descriptions-item label="文件大小">{{ formatFileSize(detail.file_size) }}</el-descriptions-item>

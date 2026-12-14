@@ -212,7 +212,7 @@ describe('结算表单校验（ST-01 / ST-13 / CT-11）', () => {
       { ...settlementFormDefaults(), period_start: '2026-02-01', period_end: '2026-01-01', amount: '8000' },
       '押金',
     )
-    expect(errors.project_id).toBe('请选择所属小区')
+    expect(errors.project_id).toBe('请选择所属站点')
     expect(errors.fee_type).toBe('请选择费用类型')
     expect(errors.period_end).toBe('结束日期不得早于开始日期')
     expect(errors.amount).toBe('押金未付时金额必须为 0')

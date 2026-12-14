@@ -55,7 +55,7 @@ async function submit() {
       <p class="auth-eyebrow">CHARGING STATION MANAGEMENT</p>
       <h1>让每一处站点，<br />都有清晰的经营档案。</h1>
       <p class="auth-brand-copy">
-        汽车与两轮车充电桩站点经营关系台账，<br />以小区为主线，统一管理项目全生命周期。
+        汽车与两轮车充电桩站点经营关系台账，<br />以站点为主线，统一管理项目全生命周期。
       </p>
       <div class="auth-feature-row">
         <span>项目台账</span><i />

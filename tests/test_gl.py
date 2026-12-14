@@ -118,7 +118,7 @@ class GlobalAuditBase(TestCase):
         self.seq += 1
         values = {
             "project_id": f"GL-{self.seq:03d}",
-            "project_name": f"小区{self.seq}",
+            "project_name": f"站点{self.seq}",
             "owner": self.user,
         }
         values.update(overrides)
@@ -218,8 +218,8 @@ class GlobalAuditTests(GlobalAuditBase):
 
     def test_GL_01(self):
         """两条线物理隔离：同一 project_id 可并存，列表/筛选/删除保护都不跨线。"""
-        car_project = self.make_project(CarProject, project_id="GL01-SAME", project_name="汽车小区")
-        bike_project = self.make_project(BikeProject, project_id="GL01-SAME", project_name="单车小区")
+        car_project = self.make_project(CarProject, project_id="GL01-SAME", project_name="汽车站点")
+        bike_project = self.make_project(BikeProject, project_id="GL01-SAME", project_name="单车站点")
         car_contract = self.make_contract(car_project, "HT-GL01-CAR")
         bike_contract = self.make_contract(bike_project, "HT-GL01-BIKE", model=BikeContract)
 
@@ -228,14 +228,14 @@ class GlobalAuditTests(GlobalAuditBase):
         bike_list = self.client.get(BIKE_CONTRACTS, {"project_id": "GL01-SAME"}).json()
         self.assertEqual([row["id"] for row in car_list["results"]], [car_contract.pk])
         self.assertEqual([row["id"] for row in bike_list["results"]], [bike_contract.pk])
-        self.assertEqual(car_list["results"][0]["project_name"], "汽车小区")
-        self.assertEqual(bike_list["results"][0]["project_name"], "单车小区")
+        self.assertEqual(car_list["results"][0]["project_name"], "汽车站点")
+        self.assertEqual(bike_list["results"][0]["project_name"], "单车站点")
 
         # 正向外键各指向本线的项目记录（同一编号，两条表各存各的 id）
         self.assertEqual(CarContract.objects.get(pk=car_contract.pk).project_id, car_project.pk)
         self.assertEqual(BikeContract.objects.get(pk=bike_contract.pk).project_id, bike_project.pk)
-        self.assertEqual(CarProject.objects.get(project_id="GL01-SAME").project_name, "汽车小区")
-        self.assertEqual(BikeProject.objects.get(project_id="GL01-SAME").project_name, "单车小区")
+        self.assertEqual(CarProject.objects.get(project_id="GL01-SAME").project_name, "汽车站点")
+        self.assertEqual(BikeProject.objects.get(project_id="GL01-SAME").project_name, "单车站点")
 
         # 反向：汽车项目的合同不得拦住同编号的单车项目删除（删除保护只看本线引用）
         free_car = self.make_project(CarProject, project_id="GL01-FREE", project_name="同名汽车")
@@ -257,7 +257,7 @@ class GlobalAuditTests(GlobalAuditBase):
 
     def test_GL_02(self):
         """编号是唯一纽带：接口收发 project_id，库里存 id。"""
-        project = self.make_project(project_id="GL02-001", project_name="编号小区")
+        project = self.make_project(project_id="GL02-001", project_name="编号站点")
         response = self.client.post(
             CAR_CONTRACTS,
             self.contract_multipart("GL02-001", "HT-GL02"),
@@ -268,7 +268,7 @@ class GlobalAuditTests(GlobalAuditBase):
 
         # 正向：出参用编号，并回显项目名称
         self.assertEqual(body["project_id"], "GL02-001")
-        self.assertEqual(body["project_name"], "编号小区")
+        self.assertEqual(body["project_name"], "编号站点")
 
         # 正向：库里外键列存的是项目 id，不是业务编号
         with connection.cursor() as cursor:
@@ -277,10 +277,10 @@ class GlobalAuditTests(GlobalAuditBase):
         self.assertEqual(raw_ref, project.pk)
         self.assertNotEqual(str(raw_ref), "GL02-001")
 
-        # 正向：导出列取编号值，表头写「小区ID」
+        # 正向：导出列取编号值，表头写「站点ID」
         headers, rows = self.export_sheet("/api/car-contracts/export-excel/")
-        self.assertIn("小区ID", headers)
-        self.assertIn("GL02-001", [row[headers.index("小区ID")] for row in rows])
+        self.assertIn("站点ID", headers)
+        self.assertIn("GL02-001", [row[headers.index("站点ID")] for row in rows])
 
         # 反向：筛选参数只认编号，传项目 id 不会命中
         by_id = self.client.get(CAR_CONTRACTS, {"project_id": str(project.pk)}).json()
@@ -354,7 +354,7 @@ class GlobalAuditTests(GlobalAuditBase):
 
         # 反向：数据库只管「记录存在」，撤场这类业务规则仍由写入路径自己校验
         withdrawn = self.make_project(
-            project_id="GL04-WITHDRAWN", project_name="已撤场小区", status="已撤场", end_at=timezone.now()
+            project_id="GL04-WITHDRAWN", project_name="已撤场站点", status="已撤场", end_at=timezone.now()
         )
         CarSettlement.objects.create(
             project=withdrawn,
@@ -610,7 +610,7 @@ class GlobalAuditTests(GlobalAuditBase):
             CAR_PROJECTS,
             {
                 "project_id": "GL11-001",
-                "project_name": "空值小区",
+                "project_name": "空值站点",
                 "platform_tag": "   ",
                 "cooperation_mode": "未设置",
                 "address": "",
@@ -1195,7 +1195,7 @@ class GlobalAuditTests(GlobalAuditBase):
             format="json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("改小区请用单条编辑", json.dumps(response.json(), ensure_ascii=False))
+        self.assertIn("改站点请用单条编辑", json.dumps(response.json(), ensure_ascii=False))
 
         self.assertTrue(CarContract.objects.filter(project=first).exists())
         self.assertFalse(CarContract.objects.filter(project=second, contract_code="HT-GL21").exists())
@@ -1224,7 +1224,7 @@ class GlobalAuditTests(GlobalAuditBase):
 
         # 正向：不同入口得到同一判定与同一文案骨架（只有业务名词不同）
         withdrawn = self.make_project(
-            project_id="GL22-W", project_name="撤场小区", status="已撤场", end_at=timezone.now()
+            project_id="GL22-W", project_name="撤场站点", status="已撤场", end_at=timezone.now()
         )
         contract_resp = self.client.post(
             CAR_CONTRACTS,
@@ -1245,8 +1245,8 @@ class GlobalAuditTests(GlobalAuditBase):
         self.assertEqual(settlement_resp.status_code, 400)
         contract_message = contract_resp.json()["project_id"][0]
         settlement_message = settlement_resp.json()["project_id"][0]
-        self.assertIn("项目「撤场小区」已撤场，不能新增", contract_message)
-        self.assertIn("项目「撤场小区」已撤场，不能新增", settlement_message)
+        self.assertIn("项目「撤场站点」已撤场，不能新增", contract_message)
+        self.assertIn("项目「撤场站点」已撤场，不能新增", settlement_message)
         self.assertIn("合同", contract_message)
         self.assertIn("结算", settlement_message)
         self.assertEqual(withdrawn.pk, CarProject.objects.get(project_id="GL22-W").pk)
@@ -1432,7 +1432,7 @@ class GlobalAuditTests(GlobalAuditBase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("project_id", response.json())
 
-        # 正向：合同编号按 (小区, 编号) 组合唯一——同编号跨小区合法
+        # 正向：合同编号按 (站点, 编号) 组合唯一——同编号跨站点合法
         first = self.make_project(project_id="GL26-A")
         second = self.make_project(project_id="GL26-B")
         for project, code in ((first, "HT-01"), (second, "HT-01")):
@@ -1442,7 +1442,7 @@ class GlobalAuditTests(GlobalAuditBase):
                 format="multipart",
             )
             self.assertEqual(response.status_code, 201, response.content)
-        # 反向：同一小区同编号（区分大小写）——完全相同拒绝、大小写不同放行
+        # 反向：同一站点同编号（区分大小写）——完全相同拒绝、大小写不同放行
         response = self.client.post(
             CAR_CONTRACTS,
             self.contract_multipart("GL26-B", "HT-01"),
@@ -1507,8 +1507,8 @@ class GlobalAuditTests(GlobalAuditBase):
             self.assertEqual(order_by[-1], "id", (function.__module__, order_by))
 
         # 正向：同 created_at 的记录靠 id 兜底——顺序可推导，不靠数据库默认 collation
-        first = self.make_project(project_id="GL27-A", project_name="同名小区")
-        second = self.make_project(project_id="GL27-B", project_name="同名小区")
+        first = self.make_project(project_id="GL27-A", project_name="同名站点")
+        second = self.make_project(project_id="GL27-B", project_name="同名站点")
         CarProject.objects.filter(pk__in=[first.pk, second.pk]).update(
             created_at=datetime(2026, 1, 1, tzinfo=dt_timezone.utc)
         )

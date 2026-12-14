@@ -47,12 +47,12 @@ const form = reactive({
 
 const rules = {
   project_id: [
-    { required: true, whitespace: true, message: '请输入小区ID', trigger: 'blur' },
-    { max: 50, message: '小区ID最长 50 字', trigger: 'blur' },
+    { required: true, whitespace: true, message: '请输入站点ID', trigger: 'blur' },
+    { max: 50, message: '站点ID最长 50 字', trigger: 'blur' },
   ],
   project_name: [
-    { required: true, whitespace: true, message: '请输入小区名称', trigger: 'blur' },
-    { max: 100, message: '小区名称最长 100 字', trigger: 'blur' },
+    { required: true, whitespace: true, message: '请输入站点名称', trigger: 'blur' },
+    { max: 100, message: '站点名称最长 100 字', trigger: 'blur' },
   ],
   status: [{ required: true, message: '请选择状态', trigger: 'change' }],
   platform_tag: [{ max: 50, message: '标识最长 50 字', trigger: 'blur' }],
@@ -177,10 +177,10 @@ async function submit() {
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" scroll-to-error>
       <div class="form-section">基本信息</div>
       <div class="form-grid">
-        <el-form-item label="小区ID" prop="project_id" :error="fieldErrors.project_id" required>
+        <el-form-item label="站点ID" prop="project_id" :error="fieldErrors.project_id" required>
           <el-input v-model="form.project_id" maxlength="50" placeholder="同一业务线内唯一" />
         </el-form-item>
-        <el-form-item label="小区名称" prop="project_name" :error="fieldErrors.project_name" required>
+        <el-form-item label="站点名称" prop="project_name" :error="fieldErrors.project_name" required>
           <el-input v-model="form.project_name" maxlength="100" placeholder="允许重名" />
         </el-form-item>
         <el-form-item label="状态" prop="status" :error="fieldErrors.status">
@@ -217,7 +217,7 @@ async function submit() {
         </el-form-item>
       </div>
       <p v-if="editing" class="form-tip">
-        状态与撤场时间不能通过普通编辑修改；请使用列表中的撤场、改回或中止撤场操作。小区ID允许修改。
+        状态与撤场时间不能通过普通编辑修改；请使用列表中的撤场、改回或中止撤场操作。站点ID允许修改。
       </p>
 
       <div class="form-section">站点与运营信息</div>

@@ -1,4 +1,4 @@
-"""项目（小区）：汽、单两条线对称建表。"""
+"""项目（站点）：汽、单两条线对称建表。"""
 from __future__ import annotations
 
 from django.conf import settings

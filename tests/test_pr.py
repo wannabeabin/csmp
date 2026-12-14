@@ -125,7 +125,7 @@ class ProjectTests(TestCase):
     def test_PR_01(self):
         response = self.client.post(
             "/api/car-projects/",
-            {"project_id": "  CAR-001  ", "project_name": "一号小区"},
+            {"project_id": "  CAR-001  ", "project_name": "一号站点"},
             format="json",
         )
         self.assertEqual(response.status_code, 201)
@@ -148,7 +148,7 @@ class ProjectTests(TestCase):
             "/api/car-projects/", {"project_id": " SAME-ID ", "project_name": "重复"}, format="json"
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["project_id"], ["该小区ID已存在"])
+        self.assertEqual(response.json()["project_id"], ["该站点ID已存在"])
 
         response = self.client.post(
             "/api/bike-projects/", {"project_id": "SAME-ID", "project_name": "另一线"}, format="json"
@@ -162,7 +162,7 @@ class ProjectTests(TestCase):
             f"/api/car-projects/{other.pk}/", {"project_id": "SAME-ID"}, format="json"
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["project_id"], ["该小区ID已存在"])
+        self.assertEqual(response.json()["project_id"], ["该站点ID已存在"])
 
     def test_PR_03(self):
         project = self.make_project(project_id="OLD-ID")
@@ -826,11 +826,11 @@ class ProjectTests(TestCase):
 
     def test_PR_26(self):
         operating = self.make_project(
-            project_id="OPT-1", project_name="运营小区", province="广东省", city="深圳市",
+            project_id="OPT-1", project_name="运营站点", province="广东省", city="深圳市",
             district="南山区", address="地址一",
         )
         withdrawn = self.make_project(
-            project_id="OPT-2", project_name="撤场小区", status="已撤场",
+            project_id="OPT-2", project_name="撤场站点", status="已撤场",
             end_at="2026-01-01T10:00:00+08:00", province="浙江省", city="杭州市",
             district="西湖区", address="地址二",
         )
@@ -848,10 +848,10 @@ class ProjectTests(TestCase):
 
     def test_PR_26a(self):
         self.make_project(
-            project_id="OLD-SEARCH", project_name="已结束小区", status="已撤场",
+            project_id="OLD-SEARCH", project_name="已结束站点", status="已撤场",
             end_at="2026-01-01T10:00:00+08:00",
         )
-        for keyword in ("OLD-SEARCH", "已结束小区"):
+        for keyword in ("OLD-SEARCH", "已结束站点"):
             response = self.client.get(f"/api/car-projects/options/?search={keyword}")
             self.assertEqual(response.status_code, 200)
             self.assertEqual([item["project_id"] for item in response.json()["items"]], ["OLD-SEARCH"])

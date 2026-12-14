@@ -64,7 +64,7 @@ READONLY_FIELDS = {
     "project_name",
     "investment_type_name",
 }
-# AP-17：投入的筛选只有类型、小区、付款日期区间；多一个参数即 400（AP-18）。
+# AP-17：投入的筛选只有类型、站点、付款日期区间；多一个参数即 400（AP-18）。
 LIST_PARAMS = {
     "investment_type",
     "project_id",
@@ -99,7 +99,7 @@ LINE_CONFIG = {
 
 
 def _snapshot(item) -> dict:
-    """审计用业务值：小区ID 与类型名称，不用外键 id（任务卡「审计业务值」）。"""
+    """审计用业务值：站点ID 与类型名称，不用外键 id（任务卡「审计业务值」）。"""
     return {
         "project_id": item.project.project_id if item.project_id else None,
         "investment_type": item.investment_type.name if item.investment_type_id else None,
@@ -183,7 +183,7 @@ def filtered_queryset(request, *, model):
             raise ValidationError({"paid_date_to": ["日期格式不正确"]})
         queryset = queryset.filter(paid_date__lte=d)
 
-    # 搜索覆盖小区名称/ID、备注、付款流水号（AP-17）。
+    # 搜索覆盖站点名称/ID、备注、付款流水号（AP-17）。
     search = request.query_params.get("search")
     if search:
         queryset = queryset.filter(
