@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+import re
+from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
 from unittest import mock
@@ -525,9 +526,7 @@ class ExportTests(ExportTestBase):
     # ---------- EX-09 文件名 ----------
 
     def test_EX_09(self):
-        """文件名 `{资源}导出_{YYYYMMDD}.xlsx`，日期取本地日期，中文不乱码。"""
-        today = timezone.localdate()
-        expected_date = f"{today:%Y%m%d}"
+        """文件名 `{资源}导出_{YYYYMMDDHHMMSS}.xlsx`，时间戳取本地时间、精确到秒，中文不乱码。"""
         self.login_admin()
         for key, url in EXPORT_URLS.items():
             response = self.client.get(url)
@@ -537,12 +536,24 @@ class ExportTests(ExportTestBase):
                 response["Content-Disposition"].startswith("attachment;"), key
             )
             name = self.response_filename(response)
-            self.assertEqual(name, f"{exports.RESOURCES[key].name}导出_{expected_date}.xlsx", key)
-            self.assertTrue(name.endswith(".xlsx"), key)
+            match = re.fullmatch(
+                rf"{re.escape(exports.RESOURCES[key].name)}导出_(\d{{14}})\.xlsx", name
+            )
+            self.assertIsNotNone(match, f"{key}: {name}")
+            stamp = datetime.strptime(match.group(1), "%Y%m%d%H%M%S")
+            self.assertLessEqual(
+                abs((stamp - timezone.localtime().replace(tzinfo=None)).total_seconds()),
+                120,
+                key,
+            )
 
-        # 内容与日期都来自本地日期（GL-07），不是 UTC 日期。
-        self.assertEqual(
-            exports.export_filename("汽车项目"), f"汽车项目导出_{timezone.localdate():%Y%m%d}.xlsx"
+        # 时间戳来自本地时间（GL-07），不是 UTC；精确到秒，不再只到日。
+        name = exports.export_filename("汽车项目")
+        match = re.fullmatch(r"汽车项目导出_(\d{14})\.xlsx", name)
+        self.assertIsNotNone(match)
+        stamp = datetime.strptime(match.group(1), "%Y%m%d%H%M%S")
+        self.assertLessEqual(
+            abs((stamp - timezone.localtime().replace(tzinfo=None)).total_seconds()), 5
         )
 
     # ---------- EX-10 表头样式 ----------

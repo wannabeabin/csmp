@@ -632,8 +632,8 @@ def _row_count(queryset) -> int:
 
 
 def export_filename(resource_name: str) -> str:
-    """EX-09：`{资源}导出_{YYYYMMDD}.xlsx`，日期取本地日期。"""
-    return f"{resource_name}导出_{timezone.localdate():%Y%m%d}.xlsx"
+    """EX-09：`{资源}导出_{YYYYMMDDHHMMSS}.xlsx`，时间戳取本地时间、精确到秒。"""
+    return f"{resource_name}导出_{timezone.localtime():%Y%m%d%H%M%S}.xlsx"
 
 
 def excel_response(workbook: Workbook, filename: str) -> HttpResponse:
