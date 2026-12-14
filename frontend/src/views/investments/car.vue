@@ -1,5 +1,5 @@
 <script setup>
-import InvestmentPage from '@/components/InvestmentPage.vue'
+import InvestmentPage from './InvestmentPage.vue'
 </script>
 
 <template>

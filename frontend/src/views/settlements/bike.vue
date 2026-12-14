@@ -1,5 +1,5 @@
 <script setup>
-import SettlementPage from '@/components/SettlementPage.vue'
+import SettlementPage from './SettlementPage.vue'
 </script>
 
 <template>
