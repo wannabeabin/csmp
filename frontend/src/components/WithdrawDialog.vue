@@ -74,7 +74,7 @@ async function submit() {
 <template>
   <el-dialog v-model="visible" :title="title" width="500px" :close-on-click-modal="false">
     <p class="withdraw-copy">
-      小区ID：<strong>{{ project?.project_id }}</strong><br />
+      站点ID：<strong>{{ project?.project_id }}</strong><br />
       撤场前请确认名下没有进行中合同。撤场后项目仍会保留在项目下拉中，但不可选择。
     </p>
     <el-alert v-if="errorMessage" class="form-error" :title="errorMessage" type="error" show-icon :closable="false" />

@@ -43,7 +43,7 @@ export async function deleteContract(line, id) {
   await client.delete(`${resource(line)}/${id}/`)
 }
 
-// CT-23 / CT-27 / CT-28：一次请求建 N 条（一个小区的 1 条），共享同一个附件；
+// CT-23 / CT-27 / CT-28：一次请求建 N 条（一个站点的 1 条），共享同一个附件；
 // 成功返回 {message, created_ids, count}，失败返回 {error, errors:[{project_id, detail}]}。
 export async function batchCreateContracts(line, projectIds, form, file) {
   const { data } = await client.post(
@@ -59,7 +59,7 @@ export async function batchUpdateContracts(line, payload) {
   return data
 }
 
-// CT-20：改小区且合同下有结算时，后端返回 400 确认消息；
+// CT-20：改站点且合同下有结算时，后端返回 400 确认消息；
 // 命中时返回该消息供前端弹确认，否则返回空串。
 export function settlementConfirmMessage(error) {
   const axiosBody = error && error.response ? error.response.data : null

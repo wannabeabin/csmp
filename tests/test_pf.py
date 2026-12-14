@@ -83,7 +83,7 @@ class ProjectFileTestMixin:
 
     def make_project(self, model=CarProject, **overrides):
         self.seq += 1
-        values = {"project_id": f"PF-{self.seq:03d}", "project_name": f"小区{self.seq}"}
+        values = {"project_id": f"PF-{self.seq:03d}", "project_name": f"站点{self.seq}"}
         values.update(overrides)
         return model.objects.create(**values)
 
@@ -183,14 +183,14 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
 
     def test_PF_02(self):
         """撤场禁入：不能新建、不能补传/更换附件；文本字段仍可编辑；迁入迁出看两端。"""
-        withdrawn = self.make_withdrawn_project(project_id="PF-WD", project_name="已撤小区")
-        operating = self.make_project(project_id="PF-OP", project_name="在营小区")
+        withdrawn = self.make_withdrawn_project(project_id="PF-WD", project_name="已撤站点")
+        operating = self.make_project(project_id="PF-OP", project_name="在营站点")
 
         # 新建一律拒绝，文案含项目名称与业务名词。
         response = self.create_file(withdrawn)
         self.assertEqual(response.status_code, 400)
         message = response.json()["project_id"][0]
-        self.assertEqual(message, "项目「已撤小区」已撤场，不能新增文件")
+        self.assertEqual(message, "项目「已撤站点」已撤场，不能新增文件")
 
         # 保留在原撤场项目下的历史文件仍可编辑文本字段。
         historical = self.make_file(withdrawn)
@@ -218,7 +218,7 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
             f"{CAR_LIST}{historical.pk}/upload-file/", {"file": self.make_pdf("new.pdf")}, format="multipart"
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], "项目「已撤小区」已撤场，不能更换文件附件")
+        self.assertEqual(response.json()["error"], "项目「已撤站点」已撤场，不能更换文件附件")
 
         response = self.client.post(
             f"{CAR_LIST}{historical.pk}/upload-file/", {}, format="multipart"
@@ -242,17 +242,17 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
         self.assertIn("不能迁入文件", response.json()["project_id"][0])
 
         # 源与目标均已撤场时先报源（迁出，CS-02）。
-        withdrawn2 = self.make_withdrawn_project(project_id="PF-WD2", project_name="另一撤场小区")
+        withdrawn2 = self.make_withdrawn_project(project_id="PF-WD2", project_name="另一撤场站点")
         response = self.client.patch(
             f"{CAR_LIST}{historical.pk}/", {"project_id": withdrawn2.project_id}, format="json"
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
-            response.json()["project_id"][0], "项目「已撤小区」已撤场，不能迁出文件"
+            response.json()["project_id"][0], "项目「已撤站点」已撤场，不能迁出文件"
         )
 
         # 两端均运营中 → 允许迁移。
-        target = self.make_project(project_id="PF-OP2", project_name="另一在营小区")
+        target = self.make_project(project_id="PF-OP2", project_name="另一在营站点")
         response = self.client.patch(f"{CAR_LIST}{moving.pk}/", {"project_id": target.project_id}, format="json")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["project_id"], target.project_id)
@@ -670,7 +670,7 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
 
     def test_PF_11(self):
         """created_by 创建时写入、之后只读；列表带 created_by_name；审计用业务值。"""
-        project = self.make_project(project_id="PF-AUD", project_name="审计小区")
+        project = self.make_project(project_id="PF-AUD", project_name="审计站点")
 
         response = self.create_file(project, file_date="2026-01-01", valid_until="2026-12-31")
         self.assertEqual(response.status_code, 201)
@@ -705,12 +705,12 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
         self.assertEqual(response.json()["created_by_name"], "档案员")
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {issue_token(self.user)}")
 
-        # 审计：create 一条，changes 用业务值、record_desc 用「小区名称 - 文件名称」。
+        # 审计：create 一条，changes 用业务值、record_desc 用「站点名称 - 文件名称」。
         create_log = OperationLog.objects.get(
             action="create", table_name="car_project_files", record_id=pk
         )
         changes = json.loads(create_log.changes)
-        self.assertEqual(create_log.record_desc, "审计小区 - 产权证")
+        self.assertEqual(create_log.record_desc, "审计站点 - 产权证")
         self.assertEqual(changes["project_id"], {"old": None, "new": "PF-AUD"})
         self.assertEqual(changes["file_type"], {"old": None, "new": "产权证"})
         self.assertEqual(changes["file_date"], {"old": None, "new": "2026-01-01"})
@@ -730,7 +730,7 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         update_log = OperationLog.objects.filter(action="update", record_id=pk).latest("id")
         self.assertEqual(json.loads(update_log.changes)["title"], {"old": "产权证", "new": "新产权证"})
-        self.assertEqual(update_log.record_desc, "审计小区 - 新产权证")
+        self.assertEqual(update_log.record_desc, "审计站点 - 新产权证")
 
         # 删除留 delete 日志，旧值用业务值。
         response = self.client.delete(f"{CAR_LIST}{pk}/")
@@ -739,7 +739,7 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
         changes = json.loads(delete_log.changes)
         self.assertEqual(changes["project_id"], {"old": "PF-AUD", "new": None})
         self.assertEqual(changes["file_type"], {"old": "产权证", "new": None})
-        self.assertEqual(delete_log.record_desc, "审计小区 - 新产权证")
+        self.assertEqual(delete_log.record_desc, "审计站点 - 新产权证")
         self.assertEqual(delete_log.table_name, "car_project_files")
 
     def test_PF_12(self):
@@ -784,7 +784,7 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["file_type"], ["必须传类型 id"])
 
-        # 搜索：文件名称、编号、三方、小区名称/ID。
+        # 搜索：文件名称、编号、三方、站点名称/ID。
         response = self.client.get(f"{CAR_LIST}?search=检测")
         self.assertEqual({r["id"] for r in response.json()["results"]}, {jan.pk})
         response = self.client.get(f"{CAR_LIST}?search=NO-AAA")
@@ -819,7 +819,7 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
 
     def test_PF_13(self):
         """删除按 FL-11 查同表引用；替换「写新 → 保存 → 删旧」；下载与磁盘处理。"""
-        project = self.make_project(project_id="PF-DISK", project_name="磁盘小区")
+        project = self.make_project(project_id="PF-DISK", project_name="磁盘站点")
 
         # --- 删除：最后一个引用消失才删盘 ---
         response = self.create_file(project)
@@ -901,11 +901,11 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
     def test_PF_14(self):
         """两条线各一张文件表：同一 project_id 互不影响，汽车文件不出现在单车列表。"""
         bike_file = self.make_file(
-            self.make_project(model=BikeProject, project_id="SHARED-1", project_name="共用小区"),
+            self.make_project(model=BikeProject, project_id="SHARED-1", project_name="共用站点"),
             model=BikeProjectFile,
             title="单车产权证",
         )
-        shared_project = self.make_project(project_id="SHARED-1", project_name="共用小区")
+        shared_project = self.make_project(project_id="SHARED-1", project_name="共用站点")
         car_file = self.make_file(shared_project, title="汽车产权证")
 
         response = self.client.get(CAR_LIST)
@@ -933,7 +933,7 @@ class ProjectFileTests(ProjectFileTestMixin, TestCase):
         self.assertEqual(BikeProjectFile.objects.get(pk=bike_file.pk).title, "单车产权证")
 
         # 单车线新建的文件不落到汽车表。
-        bike_project = BikeProject.objects.create(project_id="SHARED-2", project_name="单车独有小区")
+        bike_project = BikeProject.objects.create(project_id="SHARED-2", project_name="单车独有站点")
         response = self.create_file(bike_project, url=BIKE_LIST, title="单车新增")
         self.assertEqual(response.status_code, 201)
         self.assertEqual(CarProjectFile.objects.count(), 2)

@@ -196,7 +196,7 @@ watch(
           <el-input
             v-model="filters.search"
             clearable
-            placeholder="小区名称/ID、备注"
+            placeholder="站点名称/ID、备注"
             @keyup.enter="applyFilters"
             @clear="applyFilters"
           />
@@ -212,11 +212,11 @@ watch(
           </el-select>
         </div>
         <div class="filter-item">
-          <label>所属小区</label>
+          <label>所属站点</label>
           <ProjectOptionsSelect
             v-model="filters.project_id"
             :line="line"
-            placeholder="按小区ID或名称筛选"
+            placeholder="按站点ID或名称筛选"
             @change="applyFilters"
           />
         </div>
@@ -274,7 +274,7 @@ watch(
         empty-text="暂无符合条件的结算"
         @sort-change="handleSortChange"
       >
-        <el-table-column label="小区" min-width="150" fixed="left">
+        <el-table-column label="站点" min-width="150" fixed="left">
           <template #default="{ row }">
             <span class="project-name">{{ row.project_name }}</span>
             <small class="cell-sub">{{ row.project_id }}</small>

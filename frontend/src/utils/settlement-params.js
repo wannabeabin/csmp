@@ -135,7 +135,7 @@ export function settlementDepositError(form, feeTypeName) {
 // 提交前的整体校验：返回 {字段: 消息}，用于在对应控件下展示（不吞字段级错误）。
 export function validateSettlementForm(form, feeTypeName) {
   const errors = {}
-  if (!String(form.project_id ?? '').trim()) errors.project_id = '请选择所属小区'
+  if (!String(form.project_id ?? '').trim()) errors.project_id = '请选择所属站点'
   if (!form.period_start) errors.period_start = '请选择结算开始日期'
   if (!form.period_end) errors.period_end = '请选择结算结束日期'
   const periodError = settlementPeriodError(form)

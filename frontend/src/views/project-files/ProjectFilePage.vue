@@ -193,7 +193,7 @@ watch(
     <div class="page-heading">
       <div>
         <h1>{{ lineName }}项目文件</h1>
-        <p>按小区归档{{ lineName }}站点的合同扫描件、产权证明与检测报告，新增必须带附件</p>
+        <p>按站点归档{{ lineName }}站点的合同扫描件、产权证明与检测报告，新增必须带附件</p>
       </div>
       <div class="page-actions">
         <el-button :icon="Download" :loading="exporting" @click="exportRecords">
@@ -210,7 +210,7 @@ watch(
           <el-input
             v-model="filters.search"
             clearable
-            placeholder="文件名称、编号、三方、小区名称/ID"
+            placeholder="文件名称、编号、三方、站点名称/ID"
             @keyup.enter="applyFilters"
             @clear="applyFilters"
           />
@@ -220,11 +220,11 @@ watch(
           <BusinessTypeSelect v-model="filters.file_type" scope="project_file" placeholder="全部文件性质" @change="applyFilters" />
         </div>
         <div class="filter-item">
-          <label>所属小区</label>
+          <label>所属站点</label>
           <ProjectOptionsSelect
             v-model="filters.project_id"
             :line="line"
-            placeholder="按小区ID或名称筛选"
+            placeholder="按站点ID或名称筛选"
             @change="applyFilters"
           />
         </div>
@@ -254,7 +254,7 @@ watch(
         empty-text="暂无符合条件的项目文件"
         @sort-change="handleSortChange"
       >
-        <el-table-column label="小区ID" width="130" fixed="left">
+        <el-table-column label="站点ID" width="130" fixed="left">
           <template #default="{ row }">
             <span class="project-name">{{ row.project_id }}</span>
             <small class="cell-sub">{{ row.project_name }}</small>

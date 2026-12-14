@@ -77,7 +77,7 @@ function locateProject(item) {
   if (!item) return
   filters.search = item.project_id
   applyFilters()
-  ElMessage.info(`已按小区ID「${item.project_id}」筛选`)
+  ElMessage.info(`已按站点ID「${item.project_id}」筛选`)
 }
 
 function handleSortChange({ prop, order }) {
@@ -204,7 +204,7 @@ watch(() => props.line, () => {
     <div class="page-heading">
       <div>
         <h1>{{ lineName }}项目</h1>
-        <p>维护{{ lineName }}充电站点的小区主数据、经营状态与负责人信息</p>
+        <p>维护{{ lineName }}充电站点的站点主数据、经营状态与负责人信息</p>
       </div>
       <div class="page-actions">
         <el-button :icon="Download" :loading="exporting" @click="exportProjects">
@@ -221,7 +221,7 @@ watch(() => props.line, () => {
           <el-input
             v-model="filters.search"
             clearable
-            placeholder="小区ID、名称、地址或标识"
+            placeholder="站点ID、名称、地址或标识"
             @keyup.enter="applyFilters"
             @clear="applyFilters"
           />
@@ -275,12 +275,12 @@ watch(() => props.line, () => {
         empty-text="暂无符合条件的项目"
         @sort-change="handleSortChange"
       >
-        <el-table-column prop="project_id" label="小区ID" width="155" fixed="left">
+        <el-table-column prop="project_id" label="站点ID" width="155" fixed="left">
           <template #default="{ row }">
             <button class="project-id-link" type="button" @click="openDetail(row)">{{ row.project_id }}</button>
           </template>
         </el-table-column>
-        <el-table-column prop="project_name" label="小区名称" min-width="180" fixed="left" sortable="custom">
+        <el-table-column prop="project_name" label="站点名称" min-width="180" fixed="left" sortable="custom">
           <template #default="{ row }"><span class="project-name">{{ row.project_name }}</span></template>
         </el-table-column>
         <el-table-column prop="platform_tag" label="标识" width="115" />

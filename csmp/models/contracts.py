@@ -1,4 +1,4 @@
-"""合同：押金约定金额与设备数量的唯一承载表，支持跨小区批量。"""
+"""合同：押金约定金额与设备数量的唯一承载表，支持跨站点批量。"""
 from __future__ import annotations
 
 import datetime

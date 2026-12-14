@@ -5,11 +5,11 @@ import { ElMessage } from 'element-plus'
 import { getProjectOptions } from '@/api/projects'
 import { getErrorMessage } from '@/utils/errors'
 
-// 批量新增的小区多选：与单条合同的项目下拉同一数据源（/options/，含已撤场），
+// 批量新增的站点多选：与单条合同的项目下拉同一数据源（/options/，含已撤场），
 // 已撤场项目仍显示但置灰不可选（原文 5.1 / 前端任务书 5.1）。
 const props = defineProps({
   line: { type: String, required: true },
-  placeholder: { type: String, default: '搜索小区ID或名称，可多选' },
+  placeholder: { type: String, default: '搜索站点ID或名称，可多选' },
 })
 const emit = defineEmits(['select'])
 const model = defineModel({ type: Array, default: () => [] })
@@ -43,7 +43,7 @@ async function loadOptions(keyword = '') {
     }
   } catch (error) {
     options.value = []
-    ElMessage.error(getErrorMessage(error, '小区下拉加载失败'))
+    ElMessage.error(getErrorMessage(error, '站点下拉加载失败'))
   } finally {
     loading.value = false
   }

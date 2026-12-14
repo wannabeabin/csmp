@@ -35,7 +35,7 @@ class SettlementTestMixin:
 
     def make_project(self, model=CarProject, **overrides):
         self.seq += 1
-        values = {"project_id": f"ST-{self.seq:03d}", "project_name": f"小区{self.seq}"}
+        values = {"project_id": f"ST-{self.seq:03d}", "project_name": f"站点{self.seq}"}
         values.update(overrides)
         return model.objects.create(**values)
 
@@ -334,7 +334,7 @@ class SettlementTests(SettlementTestMixin, TestCase):
 
         resp = self.create_settlement(p1, contract_code="HT-ONLY-P2")
         self.assertEqual(resp.status_code, 400)
-        self.assertEqual(resp.json()["contract_code"], ["合同 HT-ONLY-P2 不属于所选项目，请检查小区与合同编号"])
+        self.assertEqual(resp.json()["contract_code"], ["合同 HT-ONLY-P2 不属于所选项目，请检查站点与合同编号"])
 
         resp = self.create_settlement(p1, contract_code="NO-SUCH")
         self.assertEqual(resp.status_code, 400)

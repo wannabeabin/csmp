@@ -388,7 +388,7 @@ def _validated_data(
         if instance is not None:
             duplicates = duplicates.exclude(pk=instance.pk)
         if duplicates.exists():
-            errors["project_id"] = ["该小区ID已存在"]
+            errors["project_id"] = ["该站点ID已存在"]
 
     candidate_built_at = values.get("built_at", instance.built_at if instance is not None else None)
     candidate_end_at = values.get("end_at", instance.end_at if instance is not None else None)
@@ -442,7 +442,7 @@ class ProjectListView(ProjectBaseView):
             with transaction.atomic():
                 item = self.model.objects.create(**values)
         except IntegrityError:
-            raise ValidationError({"project_id": ["该小区ID已存在"]})
+            raise ValidationError({"project_id": ["该站点ID已存在"]})
         snapshot = _snapshot(item)
         write_log(
             action="create",
@@ -488,7 +488,7 @@ class ProjectDetailView(ProjectBaseView):
             with transaction.atomic():
                 item.save()
         except IntegrityError:
-            raise ValidationError({"project_id": ["该小区ID已存在"]})
+            raise ValidationError({"project_id": ["该站点ID已存在"]})
         write_log(
             action="update",
             table_name=self.config["table_name"],

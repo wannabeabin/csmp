@@ -51,7 +51,7 @@ class InvestmentTestMixin:
 
     def make_project(self, model=CarProject, **overrides):
         self.seq += 1
-        values = {"project_id": f"IV-{self.seq:03d}", "project_name": f"小区{self.seq}"}
+        values = {"project_id": f"IV-{self.seq:03d}", "project_name": f"站点{self.seq}"}
         values.update(overrides)
         return model.objects.create(**values)
 
@@ -378,7 +378,7 @@ class InvestmentTests(InvestmentTestMixin, TestCase):
         """created_by 创建时写入当前用户，之后只读；列表返回 created_by_name。
 
         顺带覆盖任务卡的通用契约：审计 create/update/delete，无变化不写，
-        changes 用小区ID/类型名称/金额等业务值。
+        changes 用站点ID/类型名称/金额等业务值。
         """
         project = self.make_project()
 
@@ -443,8 +443,8 @@ class InvestmentTests(InvestmentTestMixin, TestCase):
 
     def test_IV_10(self):
         """默认 paid_date 降序、created_at 降序；筛选、搜索、排序按 AP-17。"""
-        p1 = self.make_project(project_id="ORD-1", project_name="东部小区")
-        p2 = self.make_project(project_id="ORD-2", project_name="西部小区")
+        p1 = self.make_project(project_id="ORD-1", project_name="东部站点")
+        p2 = self.make_project(project_id="ORD-2", project_name="西部站点")
         mar = self.make_investment(p1, amount="100.00", paid_date=date(2026, 3, 1), payment_reference="WX-AAA")
         jan = self.make_investment(
             p1, investment_type=self.device_type, amount="200.00", paid_date=date(2026, 1, 15)
@@ -485,7 +485,7 @@ class InvestmentTests(InvestmentTestMixin, TestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertIn("paid_date_from", resp.json())
 
-        # 搜索覆盖小区名称/ID、备注、付款流水号。
+        # 搜索覆盖站点名称/ID、备注、付款流水号。
         resp = self.client.get(f"{CAR_LIST}?search=东部")
         self.assertEqual({r["id"] for r in resp.json()["results"]}, {mar.pk, jan.pk, same_a.pk, same_b.pk})
         resp = self.client.get(f"{CAR_LIST}?search={p2.project_id}")
@@ -574,7 +574,7 @@ class InvestmentTests(InvestmentTestMixin, TestCase):
     def test_IV_13(self):
         """撤场闸门：新建 400；迁入、迁出 400；保留原项目仍可编辑。"""
         withdrawn = self.make_project(
-            project_id="IV-WD", project_name="已撤小区", status="已撤场", end_at=timezone.now()
+            project_id="IV-WD", project_name="已撤站点", status="已撤场", end_at=timezone.now()
         )
         operating = self.make_project(project_id="IV-OP")
 
@@ -582,7 +582,7 @@ class InvestmentTests(InvestmentTestMixin, TestCase):
         self.assertEqual(resp.status_code, 400)
         message = resp.json()["project_id"][0]
         self.assertIn("已撤场", message)
-        self.assertIn("已撤小区", message)
+        self.assertIn("已撤站点", message)
         self.assertIn("不能新增投入", message)
 
         # 保留在原撤场项目下的历史记录仍可编辑。
@@ -614,7 +614,7 @@ class InvestmentTests(InvestmentTestMixin, TestCase):
 
         # 源与目标均已撤场时先报源（迁出，CS-02）。
         withdrawn2 = self.make_project(
-            project_id="IV-WD2", project_name="另一撤场小区", status="已撤场", end_at=timezone.now()
+            project_id="IV-WD2", project_name="另一撤场站点", status="已撤场", end_at=timezone.now()
         )
         resp = self.client.patch(
             f"{CAR_LIST}{historical.pk}/", {"project_id": withdrawn2.project_id}, format="json"
@@ -678,7 +678,7 @@ class InvestmentTests(InvestmentTestMixin, TestCase):
         self.assertEqual(set(resp.json()["summary"].keys()), {"count", "total_amount"})
 
     def test_IV_14b(self):
-        """归类维度固定为小区 + 投入类型 + 付款日期，不引入合同维度。"""
+        """归类维度固定为站点 + 投入类型 + 付款日期，不引入合同维度。"""
         p1 = self.make_project(project_id="DIM-1")
         p2 = self.make_project(project_id="DIM-2")
         a = self.make_investment(p1, amount="100.00", paid_date=date(2026, 1, 10))

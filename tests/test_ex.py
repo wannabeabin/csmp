@@ -101,7 +101,7 @@ class ExportTestBase(TestCase):
         self.seq += 1
         values = {
             "project_id": f"EX-{self.seq:03d}",
-            "project_name": f"小区{self.seq}",
+            "project_name": f"站点{self.seq}",
             "province": "浙江省",
             "city": "杭州市",
             "district": "西湖区",
@@ -215,7 +215,7 @@ class ExportTestBase(TestCase):
             "action": "update",
             "table_name": "car_settlements",
             "record_id": 1,
-            "record_desc": "小区1 - 服务费",
+            "record_desc": "站点1 - 服务费",
             "changes": json.dumps({"amount": {"old": "1.00", "new": "2.00"}}, ensure_ascii=False),
             "ip_address": "127.0.0.1",
         }
@@ -224,8 +224,8 @@ class ExportTestBase(TestCase):
 
     def make_every_resource(self):
         """13 个端点各造一条数据，供列契约与文件名测试共用。"""
-        car_project = self.make_project(project_name="汽车小区")
-        bike_project = self.make_project(model=BikeProject, project_name="单车小区")
+        car_project = self.make_project(project_name="汽车站点")
+        bike_project = self.make_project(model=BikeProject, project_name="单车站点")
         car_contract = self.make_contract(car_project, code="CAR-HT-1")
         bike_contract = self.make_contract(bike_project, code="BIKE-HT-1", model=BikeContract)
         self.make_settlement(car_project, contract=car_contract)
@@ -281,7 +281,7 @@ class ExportTests(ExportTestBase):
 
         sheet, _response = self.sheet("car-projects")
         header = self.header(sheet)
-        project_id_column = header.index("小区ID")
+        project_id_column = header.index("站点ID")
         exported_ids = [row[project_id_column] for row in self.rows(sheet)]
         listed_ids = [item["project_id"] for item in list_body["results"]]
         self.assertEqual(exported_ids, listed_ids)  # 一条不少、一条不多、顺序一致
@@ -298,9 +298,9 @@ class ExportTests(ExportTestBase):
         self.assertEqual(filtered["count"], 5)
 
         # 同一套搜索与排序。
-        searched = self.client.get("/api/car-projects/?search=小区1&ordering=project_name&page_size=200").json()
+        searched = self.client.get("/api/car-projects/?search=站点1&ordering=project_name&page_size=200").json()
         searched_sheet, _response = self.sheet(
-            "car-projects", search="小区1", ordering="project_name"
+            "car-projects", search="站点1", ordering="project_name"
         )
         self.assertEqual(
             [row[project_id_column] for row in self.rows(searched_sheet)],
@@ -354,7 +354,7 @@ class ExportTests(ExportTestBase):
 
     def test_EX_03(self):
         """每列取接口输出的字段值：类型名、负责人、布尔与列表完全一致，不直接读库。"""
-        project = self.make_project(project_name="取值小区")
+        project = self.make_project(project_name="取值站点")
         self.make_contract(project, code="CAR-HT-3")
 
         listing = self.client.get("/api/car-contracts/?page_size=1").json()["results"][0]
@@ -427,7 +427,7 @@ class ExportTests(ExportTestBase):
         header = self.header(sheet)
         row = self.row(sheet)
         for label, original in (
-            ("小区名称", dangerous),
+            ("站点名称", dangerous),
             ("备注", "+备注以加号开头"),
             ("详细地址", "@地址"),
             ("标识", "-1"),
@@ -496,17 +496,17 @@ class ExportTests(ExportTestBase):
     def test_EX_07(self):
         """枚举导出中文值；项目「标识」「合作模式」为空时导出「未设置」。"""
         self.make_project(
-            project_name="未设置小区", platform_tag=None, cooperation_mode=None, status="运营中"
+            project_name="未设置站点", platform_tag=None, cooperation_mode=None, status="运营中"
         )
-        project = self.make_project(project_name="有标识小区", platform_tag="微信", cooperation_mode="直营")
+        project = self.make_project(project_name="有标识站点", platform_tag="微信", cooperation_mode="直营")
         self.make_contract(project, code="CAR-HT-7", status="已终止")
 
         sheet, _response = self.sheet("car-projects")
-        rows = {self.row(sheet, index)["小区名称"]: self.row(sheet, index) for index in (1, 2)}
-        self.assertEqual(rows["未设置小区"]["标识"], "未设置")
-        self.assertEqual(rows["未设置小区"]["合作模式"], "未设置")
-        self.assertEqual(rows["有标识小区"]["标识"], "微信")
-        self.assertEqual(rows["有标识小区"]["状态"], "运营中")
+        rows = {self.row(sheet, index)["站点名称"]: self.row(sheet, index) for index in (1, 2)}
+        self.assertEqual(rows["未设置站点"]["标识"], "未设置")
+        self.assertEqual(rows["未设置站点"]["合作模式"], "未设置")
+        self.assertEqual(rows["有标识站点"]["标识"], "微信")
+        self.assertEqual(rows["有标识站点"]["状态"], "运营中")
 
         contract_sheet, _response = self.sheet("car-contracts")
         self.assertEqual(self.row(contract_sheet)["状态"], "已终止")
@@ -617,7 +617,7 @@ class ExportTests(ExportTestBase):
 
     def test_EX_12(self):
         """排除系统字段；外键取名称；项目派生字段只随项目；三张附件表导出文件名。"""
-        project = self.make_project(project_name="映射小区")
+        project = self.make_project(project_name="映射站点")
         contract = self.make_contract(project, code="CAR-HT-12")
         self.make_settlement(project, contract=contract)
         self.make_project_file(project)
@@ -646,7 +646,7 @@ class ExportTests(ExportTestBase):
         ):
             self.assertNotIn(absent, headers, absent)
         self.assertIn("文件名", headers)
-        self.assertIn("小区ID", headers)
+        self.assertIn("站点ID", headers)
         self.assertIn("合同类型", headers)
         self.assertNotIn("合同类型ID", headers)
         self.assertEqual(self.row(contract_sheet)["合同类型"], "项目合同")
@@ -654,7 +654,7 @@ class ExportTests(ExportTestBase):
         # 项目资源自己的派生字段照常导出。
         project_sheet, _response = self.sheet("car-projects", admin=True)
         project_headers = self.header(project_sheet)
-        for present in ("小区名称", "省", "市", "区县", "详细地址", "公众号", "项目负责人"):
+        for present in ("站点名称", "省", "市", "区县", "详细地址", "公众号", "项目负责人"):
             self.assertIn(present, project_headers, present)
 
         # 结算：费用类型取名称、收付双方文本快照原样导出，不出现项目派生字段。
@@ -715,7 +715,7 @@ class ExportTests(ExportTestBase):
         self.assertEqual(row["操作人用户名"], "历史账号")
         self.assertEqual(row["操作类型"], "修改")  # 中文，不是 update
         self.assertEqual(row["表名"], "car_settlements")
-        self.assertEqual(row["记录描述"], "小区1 - 服务费")
+        self.assertEqual(row["记录描述"], "站点1 - 服务费")
         # Q-09：原样 JSON 字符串，可与库内文本逐字比对。
         self.assertEqual(row["变更内容"], log.changes)
         self.assertEqual(json.loads(row["变更内容"]), {"amount": {"old": "1.00", "new": "2.00"}})

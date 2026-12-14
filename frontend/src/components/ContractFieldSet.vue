@@ -2,7 +2,7 @@
 import BusinessTypeSelect from '@/components/BusinessTypeSelect.vue'
 import { CONTRACT_STATUSES } from '@/utils/contract-params'
 
-// 合同业务字段区块：所属小区由调用方通过 #project 插槽提供，
+// 合同业务字段区块：所属站点由调用方通过 #project 插槽提供，
 // 单条新建/编辑与批量新增因此共用同一份字段清单与布局（字段口径见原文 5.2）。
 const props = defineProps({
   form: { type: Object, required: true },
@@ -18,7 +18,7 @@ const form = props.form
   <div class="form-grid">
     <slot name="project" />
     <el-form-item label="合同编号" prop="contract_code" :error="fieldErrors.contract_code" required>
-      <el-input v-model="form.contract_code" maxlength="50" placeholder="同一小区内唯一，不同小区可重复" />
+      <el-input v-model="form.contract_code" maxlength="50" placeholder="同一站点内唯一，不同站点可重复" />
     </el-form-item>
     <el-form-item label="合同名称" prop="contract_name" :error="fieldErrors.contract_name">
       <el-input v-model="form.contract_name" maxlength="200" placeholder="选填" />
@@ -36,7 +36,7 @@ const form = props.form
         <el-option v-for="item in CONTRACT_STATUSES" :key="item" :label="item" :value="item" />
       </el-select>
     </el-form-item>
-    <el-form-item label="设备数量（本小区）" prop="device_count" :error="fieldErrors.device_count">
+    <el-form-item label="设备数量（本站点）" prop="device_count" :error="fieldErrors.device_count">
       <el-input-number
         v-model="form.device_count"
         :min="0"
@@ -58,7 +58,7 @@ const form = props.form
     <el-form-item label="丙方" prop="party_c" :error="fieldErrors.party_c">
       <el-input v-model="form.party_c" maxlength="100" placeholder="选填" />
     </el-form-item>
-    <el-form-item label="押金金额（本小区）" prop="deposit_amount" :error="fieldErrors.deposit_amount">
+    <el-form-item label="押金金额（本站点）" prop="deposit_amount" :error="fieldErrors.deposit_amount">
       <el-input v-model="form.deposit_amount" placeholder="无押金填 0.00" />
     </el-form-item>
     <el-form-item label="签订日期" prop="sign_date" :error="fieldErrors.sign_date">

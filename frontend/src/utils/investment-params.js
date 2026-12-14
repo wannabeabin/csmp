@@ -89,7 +89,7 @@ export function investmentPaidRangeError(filters) {
 
 export function validateInvestmentForm(form) {
   const errors = {}
-  if (!String(form.project_id ?? '').trim()) errors.project_id = '请选择所属小区'
+  if (!String(form.project_id ?? '').trim()) errors.project_id = '请选择所属站点'
   if (!form.investment_type) errors.investment_type = '请选择投入类型'
   const amountError = investmentAmountError(form)
   if (amountError) errors.amount = amountError

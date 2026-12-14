@@ -144,7 +144,7 @@ describe('批量错误展示（CT-25 / CT-32）', () => {
         data: {
           error: '批量新增失败',
           errors: [
-            { project_id: 'P001', detail: { contract_code: ['小区 P001 下已存在合同编号 HT-1'] } },
+            { project_id: 'P001', detail: { contract_code: ['站点 P001 下已存在合同编号 HT-1'] } },
             { project_id: 'P002', detail: { device_count: ['设备数量必须是非负整数'] } },
           ],
         },
@@ -156,7 +156,7 @@ describe('批量错误展示（CT-25 / CT-32）', () => {
     expect(rows[0]).toEqual({
       id: null,
       project_id: 'P001',
-      details: ['合同编号：小区 P001 下已存在合同编号 HT-1'],
+      details: ['合同编号：站点 P001 下已存在合同编号 HT-1'],
     })
     expect(rows[1].details[0]).toBe('设备数量：设备数量必须是非负整数')
   })
@@ -199,7 +199,7 @@ describe('批量错误展示（CT-25 / CT-32）', () => {
   })
 
   it('明细支持嵌套数组与 error 键', () => {
-    expect(formatBatchDetail({ error: ['改小区请用单条编辑'] })).toEqual(['改小区请用单条编辑'])
+    expect(formatBatchDetail({ error: ['改站点请用单条编辑'] })).toEqual(['改站点请用单条编辑'])
     expect(formatBatchDetail({ file: ['附件必填'] })).toEqual(['附件：附件必填'])
     expect(formatBatchDetail({ unknown_field: ['x'] })).toEqual(['unknown_field：x'])
     expect(formatBatchDetail(null)).toEqual([])

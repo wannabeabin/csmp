@@ -109,7 +109,7 @@ class CrossCuttingTestMixin:
 
     def make_project(self, model=CarProject, **overrides):
         self.seq += 1
-        values = {"project_id": f"CS-{self.seq:03d}", "project_name": f"小区{self.seq}"}
+        values = {"project_id": f"CS-{self.seq:03d}", "project_name": f"站点{self.seq}"}
         values.update(overrides)
         return model.objects.create(**values)
 
@@ -814,7 +814,7 @@ class PartyColumnsTests(CrossCuttingTestMixin, TestCase):
                 self.assertEqual(response.status_code, 400, f"{url} {param}")
                 self.assertIn(param, response.json())
 
-        # 搜索不按收付方文字匹配（只覆盖小区、备注等已登记字段）。
+        # 搜索不按收付方文字匹配（只覆盖站点、备注等已登记字段）。
         self.assertEqual(
             self.client.get(SETTLEMENT_URL, {"search": "独特收款方XYZ"}).json()["count"], 0
         )
@@ -1050,7 +1050,7 @@ class AttachmentTests(CrossCuttingTestMixin, TestCase):
 
 
 class ContractMultiProjectTests(CrossCuttingTestMixin, TestCase):
-    """10.5 一份合同覆盖多个小区（CS-16 ~ CS-18）。"""
+    """10.5 一份合同覆盖多个站点（CS-16 ~ CS-18）。"""
 
     def test_CS_16(self):
         """合同编号同项目唯一、跨项目可重复；两条线互不影响。"""

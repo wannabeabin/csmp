@@ -177,7 +177,7 @@ watch(
     <div class="page-heading">
       <div>
         <h1>{{ lineName }}投入</h1>
-        <p>登记{{ lineName }}站点的前期与偶发投入，按小区 + 投入类型 + 付款日期归类，用于回本分析</p>
+        <p>登记{{ lineName }}站点的前期与偶发投入，按站点 + 投入类型 + 付款日期归类，用于回本分析</p>
       </div>
       <div class="page-actions">
         <el-button :icon="Download" :loading="exporting" @click="exportInvestments">
@@ -194,7 +194,7 @@ watch(
           <el-input
             v-model="filters.search"
             clearable
-            placeholder="小区名称/ID、备注、付款流水号"
+            placeholder="站点名称/ID、备注、付款流水号"
             @keyup.enter="applyFilters"
             @clear="applyFilters"
           />
@@ -204,11 +204,11 @@ watch(
           <BusinessTypeSelect v-model="filters.investment_type" scope="investment" placeholder="全部投入类型" />
         </div>
         <div class="filter-item">
-          <label>所属小区</label>
+          <label>所属站点</label>
           <ProjectOptionsSelect
             v-model="filters.project_id"
             :line="line"
-            placeholder="按小区ID或名称筛选"
+            placeholder="按站点ID或名称筛选"
             @change="applyFilters"
           />
         </div>
@@ -266,7 +266,7 @@ watch(
         empty-text="暂无符合条件的投入"
         @sort-change="handleSortChange"
       >
-        <el-table-column label="小区" min-width="150" fixed="left">
+        <el-table-column label="站点" min-width="150" fixed="left">
           <template #default="{ row }">
             <span class="project-name">{{ row.project_name }}</span>
             <small class="cell-sub">{{ row.project_id }}</small>

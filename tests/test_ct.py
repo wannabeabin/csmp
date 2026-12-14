@@ -60,7 +60,7 @@ class ContractTestMixin:
 
     def make_project(self, model=CarProject, **overrides):
         self.seq += 1
-        values = {"project_id": f"CT-{self.seq:03d}", "project_name": f"小区{self.seq}"}
+        values = {"project_id": f"CT-{self.seq:03d}", "project_name": f"站点{self.seq}"}
         values.update(overrides)
         return model.objects.create(**values)
 
@@ -603,7 +603,7 @@ class ContractTests(ContractTestMixin, TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 400)
-        self.assertIn("改小区请用单条编辑", response.json()["error"])
+        self.assertIn("改站点请用单条编辑", response.json()["error"])
 
     def test_CT_32(self):
         project = self.make_project()
@@ -746,7 +746,7 @@ class ContractDanglingTests(ContractTestMixin, TransactionTestCase):
     """CT-09 需要禁用外键约束制造悬空引用，使用 TransactionTestCase。"""
 
     def test_CT_09(self):
-        project = self.make_project(project_id="DANGLE", project_name="要删除的小区", province="广东省", city="深圳市", district="南山区", address="地址", wechat_public="公众号")
+        project = self.make_project(project_id="DANGLE", project_name="要删除的站点", province="广东省", city="深圳市", district="南山区", address="地址", wechat_public="公众号")
         contract = self.make_contract(project, "HT-DANGLE")
         if connection.vendor == "postgresql":
             # PG 不能像 SQLite 一样关闭外键检查；用会话级 replica 角色模拟悬空引用。

@@ -155,8 +155,8 @@ PROJECT_DOMAIN = Domain(
         "remark",
     ),
     labels={
-        "project_id": "小区ID",
-        "project_name": "小区名称",
+        "project_id": "站点ID",
+        "project_name": "站点名称",
         "platform_tag": "标识",
         "cooperation_mode": "合作模式",
         "wechat_public": "公众号",
@@ -194,7 +194,7 @@ CONTRACT_DOMAIN = Domain(
         "remark",
     ),
     labels={
-        "project_id": "小区ID",
+        "project_id": "站点ID",
         "contract_code": "合同编号",
         "contract_name": "合同名称",
         "contract_type": "合同类型",
@@ -235,7 +235,7 @@ SETTLEMENT_DOMAIN = Domain(
         "remark",
     ),
     labels={
-        "project_id": "小区ID",
+        "project_id": "站点ID",
         "contract_code": "合同编号",
         "period_start": "结算开始日期",
         "period_end": "结算结束日期",
@@ -276,7 +276,7 @@ INVESTMENT_DOMAIN = Domain(
         "remark",
     ),
     labels={
-        "project_id": "小区ID",
+        "project_id": "站点ID",
         "investment_type": "投入类型",
         "amount": "金额",
         "paid_date": "付款日期",
@@ -309,7 +309,7 @@ PROJECT_FILE_DOMAIN = Domain(
         "file_name",
     ),
     labels={
-        "project_id": "小区ID",
+        "project_id": "站点ID",
         "file_type": "文件性质",
         "title": "文件名称",
         "file_no": "文件编号",

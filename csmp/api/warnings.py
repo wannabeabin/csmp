@@ -3,7 +3,7 @@
 只读端点：不写审计日志，也不提供任何写方法（8.5、WN 段「只读」）。
 分页在**数据库侧**完成：两条线各自 `values()` 出与 8.5 一一对应的列，用
 `UNION ALL` 合并后直接 `ORDER BY` / `LIMIT`，不把全量合同读进内存再切片。
-计数与 `list` 同一口径——合同-小区副本行，一份合同覆盖三个小区就是三行、
+计数与 `list` 同一口径——合同-站点副本行，一份合同覆盖三个站点就是三行、
 计三次（WN-01）；两条线物理隔离（GL-01），这里只是把两份结果纵向拼起来。
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ LINE_CONFIG = (
 )
 
 # 剩余天数升序 = end_date 升序（今天固定），负数自然排最前；
-# 其后按车辆类型、合同编号、小区ID 升序，`id` 兜底保证翻页稳定（WN-03）。
+# 其后按车辆类型、合同编号、站点ID 升序，`id` 兜底保证翻页稳定（WN-03）。
 ORDERING = ("end_date", "vehicle_rank", "contract_code", "project_code", "id")
 
 
@@ -52,7 +52,7 @@ def _parse_days(request) -> int:
 
 
 def _line_rows(model, vehicle_type: str, rank: int, cutoff):
-    """单条线的预警行：一行 = 一条合同-小区副本（WN-01、WN-02）。"""
+    """单条线的预警行：一行 = 一条合同-站点副本（WN-01、WN-02）。"""
     return model.objects.filter(
         status=STATUS_ACTIVE,
         end_date__isnull=False,

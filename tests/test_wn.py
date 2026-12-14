@@ -49,7 +49,7 @@ ITEM_KEYS = {
 
 
 class WarningTestBase(TestCase):
-    """共享夹具：登录客户端、两条线的小区与合同、杂项备查。"""
+    """共享夹具：登录客户端、两条线的站点与合同、杂项备查。"""
 
     def setUp(self):
         self.client = APIClient()
@@ -72,7 +72,7 @@ class WarningTestBase(TestCase):
         self.seq += 1
         return model.objects.create(
             project_id=project_id or f"WN-{self.seq:03d}",
-            project_name=project_name or f"小区{self.seq}",
+            project_name=project_name or f"站点{self.seq}",
             owner=self.user,
         )
 
@@ -120,7 +120,7 @@ class WarningTestBase(TestCase):
 
 class ContractExpiryWarningTests(WarningTestBase):
     def test_WN_01(self):
-        """合并汽/单两线；默认 60 天；days 0~3650；计数按合同-小区副本行。"""
+        """合并汽/单两线；默认 60 天；days 0~3650；计数按合同-站点副本行。"""
         for _ in range(3):
             self.make_contract(
                 self.make_project(), "HT-COPY", self.today + timedelta(days=5)
@@ -140,7 +140,7 @@ class ContractExpiryWarningTests(WarningTestBase):
 
         body = self.fetch().json()
         self.assertEqual(body["warning_days"], 60)
-        # 一份合同覆盖 3 个小区 = 3 行、计 3 次，不去重
+        # 一份合同覆盖 3 个站点 = 3 行、计 3 次，不去重
         self.assertEqual(body["total_count"], 5)
         self.assertEqual(body["car_count"], 4)
         self.assertEqual(body["bike_count"], 1)
@@ -218,7 +218,7 @@ class ContractExpiryWarningTests(WarningTestBase):
         self.assertIn("HT-EXPIRED", wide)
 
     def test_WN_03(self):
-        """排序：剩余天数升序（负的最前）→ 车辆类型（汽在前）→ 合同编号 → 小区ID。"""
+        """排序：剩余天数升序（负的最前）→ 车辆类型（汽在前）→ 合同编号 → 站点ID。"""
         project_aaa = self.make_project(project_id="AAA")
         project_zzz = self.make_project(project_id="ZZZ")
         project_mix = self.make_project(project_id="MIX")
@@ -245,7 +245,7 @@ class ContractExpiryWarningTests(WarningTestBase):
             ("汽车", "P-EX2"),   # 剩余 -2
             ("汽车", "Q-01"),    # 剩余 3，合同编号升序
             ("汽车", "Q-02"),
-            ("汽车", "R-01"),    # 剩余 4，同编号按小区ID：AAA 先于 ZZZ
+            ("汽车", "R-01"),    # 剩余 4，同编号按站点ID：AAA 先于 ZZZ
             ("汽车", "R-01"),
             ("单车", "S-01"),
         ]

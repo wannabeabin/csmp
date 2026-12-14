@@ -15,13 +15,13 @@ describe('后端错误映射', () => {
   it('提取字段错误供表单控件展示', () => {
     const error = new ApiError('', {
       status: 400,
-      data: { project_id: ['该小区ID已存在'], non_field_errors: ['请检查输入'] },
+      data: { project_id: ['该站点ID已存在'], non_field_errors: ['请检查输入'] },
     })
     expect(getFieldErrors(error)).toEqual({
-      project_id: '该小区ID已存在',
+      project_id: '该站点ID已存在',
       non_field_errors: '请检查输入',
     })
-    expect(getErrorMessage(error)).toContain('该小区ID已存在')
+    expect(getErrorMessage(error)).toContain('该站点ID已存在')
   })
 
   it('登录 401 与停用 403 不显示裸 JSON', () => {

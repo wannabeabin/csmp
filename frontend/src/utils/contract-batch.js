@@ -2,7 +2,7 @@ import { getErrorMessage } from './errors'
 import { buildContractPayload } from './contract-params'
 
 // 批量更新 data 的字段清单（CT-31）：只允许合同自身的业务字段与 contract_code。
-// project_id 不在其中——批量层没有逐条确认改小区的对象，出现即被后端 400（改小区走单条编辑）。
+// project_id 不在其中——批量层没有逐条确认改站点的对象，出现即被后端 400（改站点走单条编辑）。
 export const BATCH_UPDATE_FIELDS = [
   { key: 'contract_code', label: '合同编号', control: 'text', maxlength: 50 },
   { key: 'contract_name', label: '合同名称', control: 'text', maxlength: 200 },
@@ -26,8 +26,8 @@ const FIELD_LABELS = Object.fromEntries(
   BATCH_UPDATE_FIELDS.map((field) => [field.key, field.label]),
 )
 Object.assign(FIELD_LABELS, {
-  project_id: '小区ID',
-  project_ids: '小区',
+  project_id: '站点ID',
+  project_ids: '站点',
   file: '附件',
   id: '记录ID',
   data: '更新内容',

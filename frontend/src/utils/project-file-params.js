@@ -95,7 +95,7 @@ export function projectFileDateError(form) {
 // 提交前整体校验：返回 {字段: 消息}，由表单在对应控件下展示。
 export function validateProjectFileForm(form) {
   const errors = {}
-  if (!String(form.project_id ?? '').trim()) errors.project_id = '请选择所属小区'
+  if (!String(form.project_id ?? '').trim()) errors.project_id = '请选择所属站点'
   if (!form.file_type) errors.file_type = '请选择文件性质'
   if (!String(form.title ?? '').trim()) errors.title = '请输入文件名称'
   const dateError = projectFileDateError(form)

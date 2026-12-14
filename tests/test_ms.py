@@ -656,7 +656,7 @@ class MiscRecordTests(MiscRecordTestMixin, TestCase):
     def test_MS_09(self):
         """结构、附件处理、审计与项目文件同构；PUT/PATCH 语义与错误文案逐条对齐。"""
         # --- 响应结构同构：字段集合只差项目管理与两处字段更名 ---
-        project = CarProject.objects.create(project_id="PF-ISO", project_name="对照小区")
+        project = CarProject.objects.create(project_id="PF-ISO", project_name="对照站点")
         car_file = CarProjectFile.objects.create(
             project=project,
             file_type=self.project_file_type,
@@ -912,7 +912,7 @@ class MiscRecordTests(MiscRecordTestMixin, TestCase):
             self.assertNotIn(key, body)
 
         # 项目侧删除/撤场与统计不受杂项影响：撤场项目仍然可删，杂项记录留在原处。
-        project = CarProject.objects.create(project_id="PRJ-10", project_name="无关联小区")
+        project = CarProject.objects.create(project_id="PRJ-10", project_name="无关联站点")
         response = self.client.delete(f"/api/car-projects/{project.pk}/")
         self.assertEqual(response.status_code, 204)
         self.assertTrue(MiscRecord.objects.filter(pk=pk).exists())
