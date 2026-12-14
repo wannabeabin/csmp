@@ -1,0 +1,11 @@
+工作目录：C:\Users\12621\Documents\Trae-CN\temp_20261210_01\.worktrees\M08
+
+请严格按以下任务卡执行，不要修改卡外文件：
+1. 先读 AGENTS.md、tasks/M08-类型字典.md、spec/packs/M08-类型字典.md、spec/packs/00-公共规则.md。
+2. 只新建/修改：csmp/api/types.py、csmp/api/type_urls.py、tests/test_bt.py。
+3. 实现 BT-01 ~ BT-12 共 13 条；测试函数名必须是 test_BT_01 ... test_BT_12（含 BT-02a 等后缀）。
+4. 不要改 csmp/urls.py、csmp/models/、迁移、settings.py、已有测试；路由由 csmp/api/router.py 自动发现。
+5. 完成后运行并保证全绿：
+   python manage.py test tests.test_bt --settings=config.test_settings
+   python tools/check_coverage.py --module M08
+6. 报告改动文件、测试结果、覆盖率、未决问题；不要提交 git。

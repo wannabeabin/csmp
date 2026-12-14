@@ -1,0 +1,14 @@
+工作目录：C:\Users\12621\Documents\Trae-CN\temp_20261210_01\.worktrees\M03
+
+请严格按以下任务卡执行，不要修改卡外文件：
+1. 先读 AGENTS.md、tasks/M03-结算管理.md、spec/packs/M03-结算管理.md、spec/packs/00-公共规则.md。
+2. 只新建/修改：csmp/api/settlements.py、csmp/api/settlement_urls.py、csmp/api/gates.py、tests/test_st.py。
+3. 实现 ST-01 ~ ST-21 共 22 条（含 ST-17a）；测试函数名必须是 test_ST_01 ... test_ST_21（含 test_ST_17a）。
+4. 类型校验复用 csmp.api.types.validate_business_type；撤场闸门放 csmp/api/gates.py，M04/M05 以后复用，不得内联第二套。
+5. 不要改 csmp/urls.py、csmp/models/、迁移、settings.py、已有测试；路由由 csmp/api/router.py 自动发现。
+6. 押金规则：scope=settlement 且名称精确为「押金」时，is_paid=false 的 amount 必须为 0；不新增退款接口。
+7. 完成后运行并保证全绿：
+   python manage.py test tests.test_st --settings=config.test_settings
+   python tools/check_coverage.py --module M03
+   python tools/check_schema.py --strict
+8. 报告改动文件、测试结果、覆盖率、未决问题；不要提交 git。
